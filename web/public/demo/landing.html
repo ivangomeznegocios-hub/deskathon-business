@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dulce Lupita · Pasteles de boda en Puebla (demostración)</title>
+    <style>
+      body { margin: 0; font-family: Georgia, serif; background: #fff4ec; color: #5b1a3a; }
+      header { padding: 48px 24px; text-align: center; background: #d9467a; color: #fff; }
+      h1 { margin: 0 0 8px; font-size: 34px; }
+      main { max-width: 640px; margin: 0 auto; padding: 24px; font-family: system-ui, sans-serif; }
+      .tarjeta { background: #fff; border-radius: 16px; padding: 20px; margin-bottom: 16px; box-shadow: 0 4px 16px rgba(91, 26, 58, 0.08); }
+      label { display: block; margin: 12px 0 4px; font-weight: 600; }
+      select { width: 100%; min-height: 44px; font-size: 16px; border-radius: 10px; border: 1px solid #e6d5c3; padding: 0 12px; }
+      .boton { display: block; text-align: center; min-height: 48px; line-height: 48px; margin-top: 16px; border-radius: 999px; background: #25d366; color: #fff; font-weight: 700; text-decoration: none; }
+      small { color: #7a5a66; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Dulce Lupita</h1>
+      <p>Pasteles que cuentan tu historia</p>
+    </header>
+    <main>
+      <div class="tarjeta">
+        <h2>Cotiza tu pastel</h2>
+        <label for="pisos">¿Cuántos pisos?</label>
+        <select id="pisos"><option>1 piso</option><option>2 pisos</option><option>3 pisos</option></select>
+        <label for="invitados">¿Para cuántos invitados?</label>
+        <select id="invitados"><option>Hasta 50</option><option>50 a 100</option><option>Más de 100</option></select>
+        <a class="boton" id="wa" href="#">Pedir cotización por WhatsApp</a>
+        <small>Página de demostración: los datos son de ejemplo.</small>
+      </div>
+    </main>
+    <script>
+      const armar = () => {
+        const texto = 'Hola, quiero cotizar un pastel de ' + document.getElementById('pisos').value + ' para ' + document.getElementById('invitados').value.toLowerCase() + ' invitados.';
+        document.getElementById('wa').href = 'https://wa.me/5212221234567?text=' + encodeURIComponent(texto);
+      };
+      document.querySelectorAll('select').forEach((s) => s.addEventListener('change', armar));
+      armar();
+    </script>
+  </body>
+</html>

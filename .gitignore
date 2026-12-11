@@ -1,0 +1,30 @@
+# Dependencias y compilados
+node_modules/
+dist/
+web/dist/
+dist-servidor/
+.vercel/
+/panel/
+tmp/
+.datos/
+*.tsbuildinfo
+
+# Llaves y secretos: NUNCA se suben (el repo es público)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+credentials*.json
+secret*.json
+secretos*
+*.secret
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/

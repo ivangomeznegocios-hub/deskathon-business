@@ -1,0 +1,119 @@
+/*
+ * TOKENS VISUALES · tal cual el documento visual §6. No cambies valores: úsalos.
+ * Las fuentes van dentro del proyecto (el panel de Deska no puede pedirlas a Google).
+ */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('./fuentes/plus-jakarta-sans.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Pixelify Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url('./fuentes/pixelify-sans.woff2') format('woff2');
+}
+
+:root {
+  /* Mundo pixel: superficie y tierra */
+  --cielo: #cfefff;
+  --nube: #ffffff;
+  --pasto: #6bcb5b;
+  --pasto-sombra: #4da344;
+  --monticulo: #c48b56;
+  --tierra-1: #b87d4b;
+  --tunel-1: #7a4e2d;
+  --tierra-2: #9a6338;
+  --tunel-2: #633c20;
+  --tierra-3: #7b4b2a;
+  --tunel-3: #4e2d16;
+  --camara-iluminada: #fff8ee;
+  --camara-apagada: #5b3820;
+
+  /* Tarjetas modernas, chat y vistas previas */
+  --tarjeta: #fffdf9;
+  --fondo-suave: #f7f2ea;
+  --borde: #e6d5c3;
+  --texto: #231f20;
+  --texto-2: #5c534e;
+
+  /* Semáforo accesible: siempre color + forma + ícono */
+  --verde: #16a34a;
+  --ambar: #d97706;
+  --rojo: #dc2626;
+  --gris: #94a3b8;
+
+  /* Elenco */
+  --gerenta: #f59e0b;
+  --marca: #ec4899;
+  --redes: #8b5cf6;
+  --visibilidad: #0ea5e9;
+  --publicidad: #f97316;
+  --infraestructura: #10b981;
+  --asesor: #3b6ea8;
+
+  /* Tipografía */
+  --fuente-pixel: 'Pixelify Sans', 'Silkscreen', ui-monospace, monospace;
+  --fuente: 'Plus Jakarta Sans', 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --texto-base: 16px;
+  --texto-chico: 15px;
+
+  /* Medidas */
+  --toque: 44px;
+  --radio: 16px;
+  --radio-chico: 10px;
+  --sombra: 0 6px 24px rgba(35, 31, 32, 0.1);
+  --transicion: 280ms ease;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#raiz {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--fuente);
+  font-size: var(--texto-base);
+  line-height: 1.45;
+  color: var(--texto);
+  background: var(--fondo-suave);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+/* Sin movimiento continuo cuando el sistema lo pide o con "Modo tranquilo" (clase en <html>). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+html.modo-tranquilo *,
+html.modo-tranquilo *::before,
+html.modo-tranquilo *::after {
+  animation-play-state: paused !important;
+}
