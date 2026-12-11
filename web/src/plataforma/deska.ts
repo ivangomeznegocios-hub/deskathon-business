@@ -194,8 +194,9 @@ const NO_SE_GUARDO: Record<string, string> = {
 /* ───────────── Visibilidad ───────────── */
 
 function estaVisible(): boolean {
-  const d = sdk();
-  return d?.visible !== false && document.visibilityState !== 'hidden';
+  // Solo vale el aviso de Deska. Dentro de sus marcos `document.visibilityState` puede decir "hidden"
+  // aunque el panel se esté viendo (pasa en su navegador de vista previa), y eso dejaría todo congelado.
+  return sdk()?.visible !== false;
 }
 
 /* ───────────── El panel ───────────── */

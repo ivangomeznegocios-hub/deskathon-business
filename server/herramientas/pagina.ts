@@ -26,6 +26,8 @@ export interface LecturaPaginaAmplia extends LecturaPagina {
   estadoHttp: number | null;
   /** Por qué no abrió (en palabras), si no abrió. */
   motivo: string | null;
+  /** Cuántas veces se intentó abrir antes de darla por no abierta (2 = se reintentó). */
+  intentos?: number;
   /** Milisegundos que tardó en contestar desde nuestro servidor. */
   respuestaMs: number | null;
   nombreSitio: string | null;

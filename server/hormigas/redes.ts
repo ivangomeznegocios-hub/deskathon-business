@@ -269,6 +269,7 @@ function dictamenCuales(r: Revision, d: DatosRedes): Dictamen {
     ),
   );
   const detalle = sug.map((x) => `${conjunto.has(x) ? '✓' : '·'} ${nombreRed(x)}: ${PORQUE[x]}.`).join('\n');
+  if (tiene.length === 0 && paginaSinAbrir(r, d)) return grisPorPagina('redes.cuales');
   if (enLasQueSirven.length === 0) {
     return {
       camara: 'redes.cuales',
@@ -328,6 +329,23 @@ function dichaSinEnlace(r: Revision, d: DatosRedes): RedSocial | null {
   return null;
 }
 
+/** ¿Tiene página confirmada que no se pudo abrir? Ahí podrían estar sus redes: no se afirma que no tiene. */
+function paginaSinAbrir(r: Revision, d: DatosRedes | undefined): boolean {
+  return activosDe(r, 'sitio').length > 0 && !d?.sitio?.abre;
+}
+
+function grisPorPagina(camara: string): Dictamen {
+  return {
+    camara,
+    semaforo: 'gris',
+    resumen: 'No pude abrir tu página para ver tus redes.',
+    porque: 'No pude abrir tu página para ver tus redes, y no tengo enlaces confirmados de tus perfiles.',
+    evidencias: [],
+    firmeza: 'sugerido',
+    necesita: { tipo: 'dato', texto: 'Pásame el enlace de tus redes (Instagram, Facebook o TikTok), o una captura de tu perfil' },
+  };
+}
+
 /** Sin redes confirmadas: si el dueño dijo que sí usa alguna, se le pide el enlace (gris); si no, es rojo. */
 function sinRedes(r: Revision, camara: string, resumen: string): Dictamen {
   const d = datos.get(r);
@@ -343,6 +361,7 @@ function sinRedes(r: Revision, camara: string, resumen: string): Dictamen {
       necesita: { tipo: 'dato', texto: `Pásame el enlace de tu perfil de ${nombreRed(dicha)} (o una captura de tu perfil)` },
     };
   }
+  if (paginaSinAbrir(r, d)) return grisPorPagina(camara);
   return {
     camara,
     semaforo: 'rojo',

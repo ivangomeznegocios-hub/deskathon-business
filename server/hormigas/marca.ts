@@ -148,13 +148,15 @@ function dictamenTextos(r: Revision, d: DatosMarca): Dictamen | null {
         firmeza: 'sugerido',
       };
     }
+    // No se leyó nada suyo, pero sí tiene página o perfiles: no se afirma nada (queda en gris).
+    if (revisados.length === 0 && activosDe(r, ['sitio', 'instagram', 'facebook', 'tiktok', 'google_maps']).length > 0) return null;
     // Solo se nombra lo que sí se revisó.
     const donde =
       revisados.length > 1
         ? `Ni en ${revisados.slice(0, -1).join(', ni en ')} ni en ${revisados[revisados.length - 1]} hay`
         : revisados.length === 1
           ? `En ${revisados[0]} no hay`
-          : 'No encontramos';
+          : 'Todavía no hay en internet';
     return {
       camara: 'marca.textos',
       semaforo: 'rojo',

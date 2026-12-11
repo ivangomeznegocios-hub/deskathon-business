@@ -138,17 +138,35 @@ export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Pro
     return { activo: null, lectura: null };
   }
   const previa = r.ctx.lecturas.sitio as LecturaPaginaAmplia | undefined;
+  const mismaFresca = !!previa && misma(previa.url, activo.url) && fresca(previa.leidoEn);
   // Si hace falta la velocidad, solo sirve una lectura que sí la intentó medir (no una que ni la pidió).
   const sinPedirVelocidad = !previa?.velocidadMovil && /no se pidió medir/i.test(previa?.motivoVelocidad ?? '');
   const traeVelocidad = !!previa && (previa.velocidadMovil != null || ('motivoVelocidad' in previa && !sinPedirVelocidad));
-  if (previa && misma(previa.url, activo.url) && fresca(previa.leidoEn) && (!o.velocidad || !previa.abre || traeVelocidad)) {
+  // Una lectura que no abrió solo se reusa si ya se intentó dos veces y hace muy poco (pudo ser un tropiezo).
+  const fallaConfirmada = !!previa && !previa.abre && (previa.intentos ?? 1) >= 2 && fresca(previa.leidoEn, 5 * 60_000);
+  if (previa && mismaFresca && (previa.abre ? !o.velocidad || traeVelocidad : fallaConfirmada)) {
     sitioDeLaCorrida.set(r, previa);
     registrarSitio(r, previa);
     r.nota(`Página ${activo.url}: uso la lectura de hace un rato (${previa.abre ? 'abrió' : 'no abrió'}).`);
     return { activo, lectura: previa };
   }
   await r.avance(o.velocidad ? 'Midiendo tu página…' : 'Leyendo tu página…');
-  const l = await leerPagina(activo.url, { archivos: r.ctx.archivos, velocidad: o.velocidad, tiempoMs: tiempoLectura(r, o.velocidad ? 80_000 : 25_000) });
+  const leer = (velocidad: boolean, ms: number) => leerPagina(activo.url, { archivos: r.ctx.archivos, velocidad, tiempoMs: ms });
+  let l = await leer(o.velocidad, tiempoLectura(r, o.velocidad ? 80_000 : 25_000));
+  if (!l.abre && previa?.abre && mismaFresca) {
+    // Hace un rato sí abrió: un tropiezo ahora no quiere decir que esté caída.
+    r.nota(`Página ${activo.url}: esta vez no respondió (${l.motivo}); uso la lectura de hace un rato, que sí abrió.`);
+    const usada: LecturaPaginaAmplia = { ...previa, motivoVelocidad: previa.velocidadMovil != null ? previa.motivoVelocidad : 'Esta vez no se pudo medir la velocidad.' };
+    sitioDeLaCorrida.set(r, usada);
+    registrarSitio(r, usada);
+    return { activo, lectura: usada };
+  }
+  if (!l.abre && l.estadoHttp == null && r.ctx.quedaMs() > 90_000) {
+    // No contestó (tiempo o red): un segundo intento antes de decir que no abre.
+    r.nota(`Página ${activo.url}: no respondió (${l.motivo}); lo intento otra vez.`);
+    const otra = await leer(false, tiempoLectura(r, 25_000));
+    l = otra.abre ? (o.velocidad ? { ...otra, motivoVelocidad: 'Esta vez no se pudo medir la velocidad.' } : otra) : { ...otra, intentos: 2 };
+  }
   sitioDeLaCorrida.set(r, l);
   registrarSitio(r, l);
   await r.ctx.guardarLectura('sitio', l).catch(() => undefined);

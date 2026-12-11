@@ -316,3 +316,19 @@ describe('tiempos', () => {
     }
   });
 });
+
+describe('infraestructura', () => {
+  it('si su página no abrió (dos intentos), eso es rojo; lo que depende de la página queda en gris, sin adivinar', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    const web = 'https://dulcelupita.mx/';
+    l.sitio = { ...sitioQueEnlaza(web, []), abre: false, titulo: null, motivo: 'La página no respondió.', intentos: 2 } as never;
+    const activos: Activo[] = [{ id: 'act-web', tipo: 'sitio', url: web, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null }];
+    const r = await correr('infraestructura', { lecturas: l, activos, negocio: { whatsapp: null, perfil: { atiendeEnZona: true } } });
+    expect(r.cierres.get('infra.pagina')?.semaforo).toBe('rojo');
+    expect(r.hallazgos.find((h) => h.camaraId === 'cam-infra.pagina')?.resumen).toMatch(/dos veces/);
+    for (const c of ['infra.cotizador', 'infra.whatsapp', 'infra.liga']) expect(r.cierres.get(c)?.semaforo, c).toBe('gris');
+    comprobarReglas(r);
+  });
+});

@@ -130,12 +130,17 @@ let idNegocio: string | null = null;
 let reloj: ReturnType<typeof setTimeout> | null = null;
 let ultimaFoto = 0;
 let fallos = 0;
+/** Con la ventana oculta se sigue preguntando, pero despacio: nada se queda congelado si el navegador
+ *  avisa mal que está oculto, y al volver ya está al día. */
+const OCULTO_CADA_MS = 8000;
+let ultimoSondeo = 0;
 
 async function latido(): Promise<void> {
   reloj = null;
   const id = idNegocio;
   if (!id) return;
-  if (plataforma.visible()) {
+  if (plataforma.visible() || (!ES_SIMULADO && Date.now() - ultimoSondeo >= OCULTO_CADA_MS)) {
+    ultimoSondeo = Date.now();
     try {
       const actual = almacenEstado.leer();
       if (!actual || Date.now() - ultimaFoto > FOTO_CADA_MS) {

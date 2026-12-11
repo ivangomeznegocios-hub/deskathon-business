@@ -129,11 +129,23 @@ function dictamenPagina(r: Revision, d: DatosInfra): Dictamen | null {
   }
   const s = d.sitio;
   if (!s || !s.abre) {
+    // Solo se afirma que no abre si la falla es clara (la página contestó con un problema) o se repitió.
+    const dosVeces = (s?.intentos ?? 1) >= 2;
+    if (!s || (s.estadoHttp == null && !dosVeces)) {
+      return {
+        camara: 'infra.pagina',
+        semaforo: 'gris',
+        resumen: `Tu página ${d.sitioUrl} no respondió esta vez; necesito volver a probarla.`,
+        porque: 'Tu página no respondió cuando la probamos; necesito volver a probarla antes de decirte algo.',
+        evidencias: [],
+        firmeza: 'sugerido',
+      };
+    }
     return {
       camara: 'infra.pagina',
       semaforo: 'rojo',
-      resumen: `Tu página ${d.sitioUrl} no abrió cuando la probamos: quien la visite hoy no ve nada.`,
-      evidencias: [ev.medicion('Prueba de tu página', `Abrimos ${d.sitioUrl} el ${fecha}: ${s?.motivo ?? 'no respondió'}`, d.sitioUrl)],
+      resumen: `Tu página ${d.sitioUrl} no abrió cuando la probamos${dosVeces ? ' (lo intentamos dos veces)' : ''}: así, quien la visite no ve nada.`,
+      evidencias: [ev.medicion('Prueba de tu página', `Abrimos ${d.sitioUrl} el ${fecha}${dosVeces ? ', dos veces' : ''}: ${s.motivo ?? 'no respondió'}`, d.sitioUrl)],
       firmeza: 'sugerido',
     };
   }
@@ -186,6 +198,10 @@ function dictamenCotizador(r: Revision, d: DatosInfra): Dictamen | null {
     if (s.formularios > 0 || s.senales.agenda) return { camara: 'infra.cotizador', semaforo: 'amarillo', resumen: 'Tu página tiene un formulario de contacto, pero no un cotizador: el cliente no sabe qué datos darte para recibir precio.', evidencias: [ev.enlace('Tu página', url, 'Hay formulario de contacto; no hay cotizador ni precios.')], firmeza: 'sugerido' };
     if (s.whatsapp || s.telefonos.length) return { camara: 'infra.cotizador', semaforo: 'rojo', resumen: 'Para saber un precio, hoy el cliente tiene que llamarte o escribirte: tu página no tiene cotizador.', evidencias: [ev.enlace('Tu página', url, 'Sin precios, sin formulario de cotización; solo datos de contacto.')], firmeza: 'sugerido' };
     return { camara: 'infra.cotizador', semaforo: 'rojo', resumen: 'Tu página no tiene forma de pedir precio ni cotización.', evidencias: [ev.enlace('Tu página', url, 'Sin precios, sin formulario y sin cotizador.')], firmeza: 'sugerido' };
+  }
+  // Tiene página, pero no se pudo abrir: no se sabe si tiene cotizador.
+  if (d.sitioUrl) {
+    return { camara: 'infra.cotizador', semaforo: 'gris', resumen: 'No pude abrir tu página para ver si tiene cotizador.', porque: 'No pude abrir tu página para ver si tiene cotizador.', evidencias: [], firmeza: 'sugerido' };
   }
   const ig = d.instagram;
   if (ig?.descripcion) {
@@ -250,6 +266,19 @@ function dictamenWhatsapp(r: Revision, d: DatosInfra): Dictamen | null {
     };
   }
   if (d.redesSinLeer.length && !s) return null;
+  if (!s && perfiles.length === 0) {
+    // No se pudo leer nada suyo: si tiene página o redes, no se afirma nada; si no tiene nada en internet, sí.
+    if (d.sitioUrl || activosDe(r, ['instagram', 'facebook', 'tiktok']).length) {
+      return { camara: 'infra.whatsapp', semaforo: 'gris', resumen: 'No pude abrir tu página ni tus perfiles para buscar tu botón de WhatsApp.', porque: 'No pude abrir tu página ni tus perfiles para buscar tu botón de WhatsApp.', evidencias: [], firmeza: 'sugerido' };
+    }
+    return {
+      camara: 'infra.whatsapp',
+      semaforo: 'rojo',
+      resumen: tuyo ? 'Tienes WhatsApp, pero en internet no hay un botón para escribirte en un toque: todavía no tienes página ni perfiles con esa liga.' : 'En internet no hay un botón para escribirte por WhatsApp: todavía no tienes página ni perfiles con esa liga.',
+      evidencias: [ev.medicion('Revisión de tus enlaces', `Revisamos tus enlaces confirmados el ${r.fecha}: no hay página ni perfiles con liga a WhatsApp.`), ...(tuyo ? [ev.dueno(`Tu WhatsApp: ${formatoTelefono(tuyo)}.`)] : [])],
+      firmeza: 'sugerido',
+    };
+  }
   // Solo se nombra lo que de verdad se revisó.
   const donde = s && perfiles.length ? 'ni en tu página ni en tus perfiles' : s ? 'en tu página' : 'en tus perfiles';
   const sinLeer = d.redesSinLeer.map((x) => (x === 'instagram' ? 'Instagram' : x === 'tiktok' ? 'TikTok' : 'Facebook'));
@@ -290,6 +319,18 @@ function dictamenLiga(r: Revision, d: DatosInfra): Dictamen | null {
         evidencias: [],
         firmeza: 'firme',
         necesita: { tipo: 'captura', texto: `Mándame una captura de tu perfil de ${d.redesSinLeer[0] === 'instagram' ? 'Instagram' : 'TikTok'} donde se vea tu descripción y tu liga` },
+      };
+    }
+    // Tiene página pero no abrió: no se sabe si ahí enlaza sus redes.
+    if (d.sitioUrl && !d.sitio?.abre) {
+      return {
+        camara: 'infra.liga',
+        semaforo: 'gris',
+        resumen: 'No pude abrir tu página para ver tus redes y su liga.',
+        porque: 'No pude abrir tu página para ver tus redes y su liga.',
+        evidencias: [],
+        firmeza: 'sugerido',
+        necesita: { tipo: 'dato', texto: 'Pásame el enlace de tu Instagram o tu TikTok (o una captura de tu perfil donde se vea tu liga)' },
       };
     }
     return {
