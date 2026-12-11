@@ -1,0 +1,333 @@
+/**
+ * Datos base del negocio para el carril F (segunda vuelta).
+ * Convierte lo poco o mucho que sabemos (nombre, frase, giro, productos, ciudad, contacto) en
+ * piezas limpias y gramaticales que usan los textos armados por código (respaldo cuando la IA
+ * no está o falla) y que ayudan a la IA a no confundirse de giro.
+ *
+ * Nada aquí inventa datos: solo reordena lo confirmado y elige palabras según el tipo de negocio.
+ */
+import type { ContextoConstruccion } from '../../tipos';
+import { enlaceWhatsapp, formatearTelefonoMx, urlPrincipalNegocio } from './comun';
+
+export type Arquetipo = 'comida' | 'belleza' | 'salud' | 'servicio' | 'educacion' | 'a_pedido' | 'tienda' | 'empresas' | 'general';
+
+export interface Vocabulario {
+  /** "pedido", "servicio", "cita", "proyecto", "compra", "clase". */
+  unidad: string;
+  /** "tu pedido", "tu servicio"… */
+  tuUnidad: string;
+  /** Verbo para pedir: "pedir", "agendar", "cotizar". */
+  verbo: string;
+  /** Título del día 5: "Cómo pedir", "Cómo agendar", "Cómo cotizar". */
+  comoPedir: string;
+  /** A quién le habla: "clientes", "marcas y empresas". */
+  publico: string;
+  /** Cómo se llama a quien compra en singular: "cliente", "marca". */
+  cliente: string;
+  /** Pasos del "cómo pedir" (3, cortos, sin promesas). */
+  pasos: [string, string, string];
+  /** Consejo útil (título + 3 puntos), válido para cualquier negocio de ese tipo. */
+  consejo: { titulo: string; puntos: [string, string, string] };
+  /** Antes y después del proceso (sin promesas). */
+  proceso: { titulo: string; antes: string; despues: string };
+  /** Pregunta para conversar el domingo. */
+  pregunta: string;
+}
+
+export interface Contacto {
+  tipo: 'whatsapp' | 'pagina' | 'mensaje';
+  /** Llamado largo para textos: "Escríbenos por WhatsApp". */
+  llamada: string;
+  /** Llamado corto para imágenes (≤ 22 caracteres). */
+  corta: string;
+  url: string | null;
+}
+
+export interface DatosBase {
+  nombre: string;
+  ciudad: string | null;
+  /** " en Puebla" o "". */
+  enCiudad: string;
+  /** Qué ofrece, frase nominal en minúsculas: "arreglo de bicicletas", "pasteles para bodas". */
+  oferta: string;
+  /** Igual, con mayúscula inicial. */
+  ofertaTitulo: string;
+  /** Productos o servicios confirmados (nombres). */
+  productos: string[];
+  arquetipo: Arquetipo;
+  vocab: Vocabulario;
+  esEmpresas: boolean;
+  contacto: Contacto;
+  eslogan: string | null;
+  horario: string | null;
+  telefono: string | null;
+  direccion: string | null;
+}
+
+const MINUSCULAS_SIEMPRE = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'para', 'por', 'en', 'con', 'y', 'a', 'al', 'o', 'u', 'e']);
+
+export function normalizar(t: string): string {
+  return t
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function capitalizar(t: string): string {
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+}
+
+/** Primera letra en minúscula salvo siglas o nombres propios evidentes. */
+function minusculaInicial(t: string): string {
+  if (!t) return t;
+  const primera = t.split(/\s+/)[0] ?? '';
+  if (/^[A-ZÁÉÍÓÚÑ]{2,}$/.test(primera)) return t;
+  return t.charAt(0).toLowerCase() + t.slice(1);
+}
+
+/** Verbos en primera persona → cómo se nombra el servicio. '' = se quita el verbo y queda el objeto. */
+const VERBOS: Record<string, string> = {
+  arreglo: 'arreglo de', reparo: 'reparación de', compongo: 'reparación de', instalo: 'instalación de', limpio: 'limpieza de',
+  lavo: 'lavado de', pinto: 'pintura de', corto: 'corte de', cuido: 'cuidado de', mantengo: 'mantenimiento de',
+  organizo: 'organización de', construyo: 'construcción de', diseno: 'diseño de', fabrico: 'fabricación de',
+  entrego: 'entrega de', transporto: 'transporte de', asesoro: 'asesoría a', enseno: 'clases de', maquilo: 'maquila de',
+  rento: 'renta de', distribuyo: 'distribución de', imprimo: 'impresión de', bordo: 'bordado de', decoro: 'decoración de',
+  remodelo: 'remodelación de', restauro: 'restauración de', afino: 'afinación de', tatuo: 'tatuajes', fotografio: 'fotografía de',
+  vendo: '', hago: '', preparo: '', horneo: '', cocino: '', ofrezco: '', doy: '', imparto: '', produzco: '', importo: '',
+  elaboro: '', creo: '', tengo: '', manejo: '', comercializo: '', surto: '', traigo: '',
+};
+
+function quitarArticuloInicial(t: string): string {
+  return t.replace(/^(un|una|unos|unas|el|la|los|las|mi|mis|nuestro|nuestra)\s+/i, '');
+}
+
+/** "Arreglo bicicletas en Puebla, se llama Bici Clínica" → "arreglo de bicicletas". */
+export function ofertaDesdeFrase(frase: string, nombre: string | null, ciudad: string | null): string | null {
+  let t = frase.trim();
+  if (!t) return null;
+  // Quita "se llama X", "mi negocio se llama X", "y se llama X", "llamado X"
+  t = t.replace(/[,;.]?\s*(y\s+)?(mi\s+(negocio|empresa|tienda|marca)\s+)?(se\s+llama|llamad[oa]|de\s+nombre)\s+.+$/i, '');
+  if (nombre) {
+    const n = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp(`[,;.]?\\s*${n}\\s*$`, 'i'), '');
+  }
+  // Quita "en <ciudad>" al final (o donde esté)
+  if (ciudad) {
+    const c = ciudad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp(`\\s+(en|de)\\s+${c}\\b`, 'i'), '');
+  }
+  t = t.replace(/^(hola[,!.\s]*)?(yo\s+|nosotros\s+)?(soy|somos)\s+(un|una)?\s*/i, '').trim();
+  const palabras = t.split(/\s+/);
+  const primera = normalizar(palabras[0] ?? '');
+  if (primera in VERBOS) {
+    const resto = quitarArticuloInicial(palabras.slice(1).join(' '));
+    const prefijo = VERBOS[primera];
+    t = prefijo ? `${prefijo} ${resto}` : resto;
+  }
+  t = t.replace(/[.,;:!¡¿?\s]+$/g, '').trim();
+  if (t.length < 3) return null;
+  return minusculaInicial(t);
+}
+
+function limpiarOferta(t: string | null | undefined): string | null {
+  if (!t) return null;
+  const limpio = t.trim().replace(/\.+$/, '').replace(/\s+/g, ' ');
+  if (limpio.length < 3) return null;
+  const palabras = limpio.split(/\s+/);
+  const primera = normalizar(palabras[0] ?? '');
+  if (primera in VERBOS) {
+    const resto = quitarArticuloInicial(palabras.slice(1).join(' '));
+    const prefijo = VERBOS[primera];
+    return minusculaInicial(prefijo ? `${prefijo} ${resto}` : resto);
+  }
+  return minusculaInicial(limpio);
+}
+
+/** Texto donde buscar el tipo de negocio, sin el nombre (para que "Bici Clínica" no parezca clínica). */
+function textoDeGiro(ctx: ContextoConstruccion): string {
+  const n = ctx.negocio;
+  let base = [n.giro, n.perfil.queVende, n.frase, ...(n.perfil.productos ?? []).map((p) => p.nombre)].filter(Boolean).join(' · ');
+  const nombre = n.nombre ?? ctx.kit.nombre;
+  if (nombre) base = base.split(nombre).join(' ');
+  return normalizar(base);
+}
+
+export function arquetipoDe(ctx: ContextoConstruccion): Arquetipo {
+  const g = textoDeGiro(ctx);
+  if (ctx.negocio.cliente === 'empresas') return 'empresas';
+  if (/maquil|manufactur|fabricante|fabrica de|industri|mayoreo|b2b|proveedor de|consultor|despacho|contab|agencia|software|logistic|outsourc/.test(g)) return 'empresas';
+  if (/pastel|reposter|panad|postre|comida|restaur|taco|\bcafe|cafeter|cocina|banquete|catering|helad|pizz|hamburg|bebida|antojit|marisc|carnes|dulce|galleta|chocolat|tamal|birria|pozole|cupcake/.test(g)) return 'comida';
+  if (/estetic|barber|salon de belleza|unas|\bspa\b|maquill|peluq|cejas|pestan|depil|masaje|belleza/.test(g)) return 'belleza';
+  if (/dental|dentist|medic|consultorio|nutri|psicol|fisio|veterin|optic|terapi|quiropr|podolog/.test(g)) return 'salud';
+  if (/arregl|repar|taller|mecanic|mantenim|instala|plomer|electric|carpint|herrer|limpieza|lavado|cerrajer|bicicl|\bbici|celular|computador|tapicer|jardin|mudanz|fumig|refacci|hojalat|vulcaniz|llanter|afinaci/.test(g)) return 'servicio';
+  if (/clase|curso|escuela|academia|tutor|idioma|ingles|regulariz|capacitaci|entrenad|gimnas|yoga|pilates|danza|baile/.test(g)) return 'educacion';
+  if (/personaliz|a la medida|a pedido|bordad|serigraf|impresi|\b3d\b|artesan|regalo|florer|flores|arreglos|evento|decoraci|fotograf|invitacion|recuerdo/.test(g)) return 'a_pedido';
+  if (/tienda|boutique|ropa|zapat|calzad|joyer|accesori|abarrot|papeler|ferreter|bazar|perfum|optica|libreri|juguet|muebl/.test(g)) return 'tienda';
+  return 'general';
+}
+
+function vocabulario(a: Arquetipo, oferta: string, esProduccion: boolean): Vocabulario {
+  switch (a) {
+    case 'comida':
+      return {
+        unidad: 'pedido', tuUnidad: 'tu pedido', verbo: 'pedir', comoPedir: 'Cómo hacer tu pedido', publico: 'clientes', cliente: 'cliente',
+        pasos: ['Escríbenos qué se te antoja y para cuántas personas', 'Te confirmamos detalles y fecha de entrega', 'Lo preparamos para tu día'],
+        consejo: { titulo: 'Para pedir sin prisas', puntos: ['Escríbenos con anticipación', 'Dinos para cuántas personas es', 'Si tienes una foto de referencia, compártela'] },
+        proceso: { titulo: 'De tu idea a tu mesa', antes: 'Nos cuentas tu idea y para cuántos es', despues: 'Lo preparamos para tu fecha' },
+        pregunta: '¿Para qué ocasión nos pedirías algo?',
+      };
+    case 'belleza':
+      return {
+        unidad: 'cita', tuUnidad: 'tu cita', verbo: 'agendar', comoPedir: 'Cómo agendar tu cita', publico: 'clientas y clientes', cliente: 'cliente',
+        pasos: ['Escríbenos qué servicio te interesa', 'Elegimos juntos día y hora', 'Llegas y nos encargamos del resto'],
+        consejo: { titulo: 'Antes de tu cita', puntos: ['Llega unos minutos antes', 'Trae una foto de lo que te gusta', 'Cuéntanos si tienes alguna sensibilidad'] },
+        proceso: { titulo: 'Así es tu visita', antes: 'Nos cuentas qué look buscas', despues: 'Sales lista o listo para tu día' },
+        pregunta: '¿Qué servicio te gustaría probar?',
+      };
+    case 'salud':
+      return {
+        unidad: 'cita', tuUnidad: 'tu cita', verbo: 'agendar', comoPedir: 'Cómo agendar tu cita', publico: 'pacientes', cliente: 'paciente',
+        pasos: ['Escríbenos para pedir informes', 'Elegimos juntos día y hora', 'Te atendemos con calma y sin prisas'],
+        consejo: { titulo: 'Antes de tu consulta', puntos: ['Anota tus dudas para no olvidarlas', 'Lleva tus estudios previos si los tienes', 'Llega unos minutos antes'] },
+        proceso: { titulo: 'Así es tu consulta', antes: 'Nos cuentas qué te preocupa', despues: 'Sales con tus dudas resueltas y un plan claro' },
+        pregunta: '¿Qué duda te gustaría que respondiéramos aquí?',
+      };
+    case 'servicio':
+      return {
+        unidad: 'servicio', tuUnidad: 'tu servicio', verbo: 'agendar', comoPedir: 'Cómo agendar tu servicio', publico: 'clientes', cliente: 'cliente',
+        pasos: ['Escríbenos y cuéntanos qué necesitas', 'Te decimos qué hay que hacer antes de empezar', 'Te avisamos en cuanto esté listo'],
+        consejo: { titulo: `Antes de contratar ${oferta.length <= 28 ? oferta : 'un servicio'}`, puntos: ['Pide que te expliquen qué se va a hacer', 'Pregunta el costo antes de empezar', 'Acuerda cuándo queda listo'] },
+        proceso: { titulo: 'Así trabajamos', antes: 'Nos cuentas qué está fallando', despues: 'Te lo entregamos listo y te explicamos qué se hizo' },
+        pregunta: '¿Qué te gustaría aprender a revisar tú mismo?',
+      };
+    case 'educacion':
+      return {
+        unidad: 'clase', tuUnidad: 'tu lugar', verbo: 'inscribirte', comoPedir: 'Cómo inscribirte', publico: 'alumnos', cliente: 'alumno',
+        pasos: ['Escríbenos para conocer horarios', 'Te contamos cómo son las clases', 'Apartas tu lugar y empiezas'],
+        consejo: { titulo: 'Antes de inscribirte', puntos: ['Pregunta por los horarios', 'Pide conocer cómo son las clases', 'Pregunta cómo se mide tu avance'] },
+        proceso: { titulo: 'Así avanzas', antes: 'Llegas con ganas de aprender', despues: 'Avanzas paso a paso, a tu ritmo' },
+        pregunta: '¿Qué te gustaría aprender este año?',
+      };
+    case 'a_pedido':
+      return {
+        unidad: 'pedido', tuUnidad: 'tu pedido', verbo: 'pedir', comoPedir: 'Cómo hacer tu pedido', publico: 'clientes', cliente: 'cliente',
+        pasos: ['Cuéntanos tu idea y para cuándo la necesitas', 'Te proponemos opciones y afinamos detalles', 'Lo hacemos y te avisamos cuando esté listo'],
+        consejo: { titulo: 'Para que quede como lo imaginas', puntos: ['Comparte una idea o foto de referencia', 'Dinos para cuándo lo necesitas', 'Pregunta por opciones de tamaño o material'] },
+        proceso: { titulo: 'De tu idea al resultado', antes: 'Nos cuentas tu idea', despues: 'Lo hacemos a tu medida' },
+        pregunta: '¿Qué te gustaría que hiciéramos para ti?',
+      };
+    case 'tienda':
+      return {
+        unidad: 'compra', tuUnidad: 'tu compra', verbo: 'pedir', comoPedir: 'Cómo comprar', publico: 'clientes', cliente: 'cliente',
+        pasos: ['Escríbenos qué estás buscando', 'Te confirmamos disponibilidad', 'Pasas por él o lo acordamos contigo'],
+        consejo: { titulo: 'Para encontrar lo que buscas', puntos: ['Pregúntanos por disponibilidad', 'Pide fotos o medidas', 'Escríbenos antes de venir'] },
+        proceso: { titulo: 'Así de fácil', antes: 'Nos dices qué buscas', despues: 'Te ayudamos a encontrarlo' },
+        pregunta: '¿Qué te gustaría encontrar con nosotros?',
+      };
+    case 'empresas':
+      return esProduccion
+        ? {
+            unidad: 'pedido', tuUnidad: 'tu pedido', verbo: 'cotizar', comoPedir: 'Cómo cotizar', publico: 'marcas y empresas', cliente: 'marca',
+            pasos: ['Mándanos tu diseño o idea y la cantidad', 'Te enviamos tu cotización con tiempos', 'Arrancamos tu pedido'],
+            consejo: { titulo: 'Para cotizar más rápido', puntos: ['Ten a la mano la cantidad aproximada', 'Dinos para qué fecha lo necesitas', 'Comparte una referencia de lo que buscas'] },
+            proceso: { titulo: 'De tu idea a tu pedido', antes: 'Nos compartes tu idea y cantidades', despues: 'Recibes tu pedido listo para tu marca' },
+            pregunta: '¿Qué estás planeando producir este año?',
+          }
+        : {
+            unidad: 'proyecto', tuUnidad: 'tu proyecto', verbo: 'cotizar', comoPedir: 'Cómo empezar', publico: 'empresas', cliente: 'empresa',
+            pasos: ['Cuéntanos qué necesita tu empresa', 'Te enviamos una propuesta clara', 'Arrancamos juntos'],
+            consejo: { titulo: 'Antes de contratar', puntos: ['Define qué resultado esperas', 'Pregunta cómo será el seguimiento', 'Pide la propuesta por escrito'] },
+            proceso: { titulo: 'Así trabajamos', antes: 'Nos cuentas tu reto', despues: 'Te entregamos un plan claro' },
+            pregunta: '¿Qué reto te gustaría resolver este año?',
+          };
+    default:
+      return {
+        unidad: 'pedido', tuUnidad: 'tu pedido', verbo: 'pedir', comoPedir: 'Cómo pedir', publico: 'clientes', cliente: 'cliente',
+        pasos: ['Escríbenos qué necesitas', 'Te damos detalles y opciones', 'Lo dejamos listo para ti'],
+        consejo: { titulo: 'Antes de escribirnos', puntos: ['Cuéntanos qué necesitas', 'Dinos para cuándo', 'Pregúntanos todo lo que quieras'] },
+        proceso: { titulo: 'Así trabajamos', antes: 'Nos cuentas qué necesitas', despues: 'Lo dejamos listo para ti' },
+        pregunta: '¿Qué te gustaría ver por aquí?',
+      };
+  }
+}
+
+export function contactoDe(ctx: ContextoConstruccion): Contacto {
+  const wa = enlaceWhatsapp(ctx);
+  if (wa) return { tipo: 'whatsapp', llamada: 'Escríbenos por WhatsApp', corta: 'Escríbenos por WhatsApp', url: wa };
+  const destino = urlPrincipalNegocio(ctx);
+  if (destino && (destino.origen === 'landing' || destino.origen === 'sitio' || destino.origen === 'liga')) {
+    return { tipo: 'pagina', llamada: 'Visita nuestra página y escríbenos', corta: 'Visita nuestra página', url: destino.url };
+  }
+  return { tipo: 'mensaje', llamada: 'Mándanos mensaje', corta: 'Mándanos mensaje', url: null };
+}
+
+export function datosBase(ctx: ContextoConstruccion): DatosBase {
+  const n = ctx.negocio;
+  const p = n.perfil;
+  const nombre = n.nombre?.trim() || ctx.kit.nombre?.trim() || 'Tu negocio';
+  const ciudad = n.ciudad?.trim() || null;
+  const productos = (p.productos ?? []).map((x) => x.nombre.trim()).filter(Boolean);
+  const oferta =
+    limpiarOferta(p.queVende) ??
+    ofertaDesdeFrase(n.frase ?? '', nombre, ciudad) ??
+    limpiarOferta(n.giro) ??
+    (productos.length > 0 ? minusculaInicial(productos.slice(0, 2).join(' y ')) : null) ??
+    'lo que hacemos';
+  const arquetipo = arquetipoDe(ctx);
+  const g = textoDeGiro(ctx);
+  const esProduccion = /maquil|manufactur|fabric|produc|imprent|serigraf|bordad|empaque|textil|player|uniform/.test(g);
+  const telefono = formatearTelefonoMx(p.telefono ?? n.whatsapp ?? null);
+  return {
+    nombre,
+    ciudad,
+    enCiudad: ciudad ? ` en ${ciudad}` : '',
+    oferta,
+    ofertaTitulo: capitalizar(oferta),
+    productos,
+    arquetipo,
+    vocab: vocabulario(arquetipo, oferta, esProduccion),
+    esEmpresas: arquetipo === 'empresas' || n.cliente === 'empresas',
+    contacto: contactoDe(ctx),
+    eslogan: ctx.kit.eslogan?.trim() || null,
+    horario: p.horario?.trim() || null,
+    telefono,
+    direccion: p.direccion?.trim() || null,
+  };
+}
+
+/** Título con mayúsculas solo al inicio, limpiando signos sobrantes. */
+export function tituloLimpio(t: string): string {
+  return capitalizar(t.trim().replace(/\s+/g, ' ').replace(/[.]+$/, ''));
+}
+
+/** Para hashtags: quita palabras vacías y une en CamelCase (máx. 3 palabras útiles). */
+export function hashtagDe(frase: string, maxPalabras = 3): string | null {
+  const palabras = normalizar(frase)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !MINUSCULAS_SIEMPRE.has(w) && !['tu', 'tus', 'su', 'sus', 'mi', 'mis', 'un', 'una', 'se', 'que', 'lo'].includes(w));
+  if (palabras.length === 0) return null;
+  const cuerpo = palabras
+    .slice(0, maxPalabras)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join('');
+  return cuerpo.length >= 3 ? `#${cuerpo.slice(0, 30)}` : null;
+}
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** "2026-08-19" → "19 de agosto"; si no es fecha, la devuelve igual. */
+export function fechaHumana(iso: string | null | undefined, conAnio = false): string | null {
+  if (!iso) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!m) return iso;
+  const mes = MESES[Number(m[2]) - 1];
+  if (!mes) return iso;
+  return `${Number(m[3])} de ${mes}${conAnio ? ` de ${m[1]}` : ''}`;
+}
+
+/** Cámaras de esta solución que quedaron en gris (no se pudo leer). */
+export function camarasEnGris(ctx: ContextoConstruccion): string[] {
+  return ctx.camaras.filter((c) => c.semaforo === 'gris').map((c) => c.titulo);
+}

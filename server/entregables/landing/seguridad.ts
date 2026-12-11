@@ -269,6 +269,8 @@ export interface FuentesResueltas {
   cssFontFace: string;
   pilaTitulos: string;
   pilaCuerpo: string;
+  /** Peso real disponible para títulos (700 si existe el archivo; si no, 400 para no forzar negritas falsas). */
+  pesoTitulos: 400 | 700;
 }
 
 function sanitizarNombreFamilia(familia: string | null | undefined): string {
@@ -310,11 +312,13 @@ export function resolverFuentesMarca(titulos: string | null | undefined, cuerpo:
 
   const respaldoTitulos = ESTILO_FAMILIA[famTitulos.toLowerCase()] ?? "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
   const respaldoCuerpo = ESTILO_FAMILIA[famCuerpo.toLowerCase()] ?? "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+  const titulosCon700 = archivos.some((f) => f.toLowerCase() === `${slugFuente(famTitulos)}-700.woff2`);
 
   return {
     cssFontFace: reglas.join('\n'),
     pilaTitulos: cargadas.has(famTitulos) ? `'${famTitulos}', ${respaldoTitulos}` : respaldoTitulos,
     pilaCuerpo: cargadas.has(famCuerpo) ? `'${famCuerpo}', ${respaldoCuerpo}` : respaldoCuerpo,
+    pesoTitulos: cargadas.has(famTitulos) && !titulosCon700 ? 400 : 700,
   };
 }
 

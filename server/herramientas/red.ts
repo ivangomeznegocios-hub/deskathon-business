@@ -80,18 +80,27 @@ function ipPrivada(ip: string): boolean {
   return true;
 }
 
-/** ¿La dirección apunta a internet público? (no a la máquina ni a redes internas). */
-export async function esDireccionPublica(u: URL): Promise<boolean> {
+/**
+ * ¿A dónde apunta la dirección? `publica` (internet), `privada` (la máquina o una red interna) o `lenta`
+ * (el nombre no se resolvió a tiempo: no se abre, para no arriesgarse ni quedarse esperando).
+ */
+async function revisarDireccion(u: URL): Promise<'publica' | 'privada' | 'lenta'> {
   const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
-  if (isIP(host)) return !ipPrivada(host);
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return 'privada';
+  if (isIP(host)) return ipPrivada(host) ? 'privada' : 'publica';
   try {
-    const ips = await lookup(host, { all: true });
-    return ips.length > 0 && ips.every((i) => !ipPrivada(i.address));
+    const ips = await conTope(lookup(host, { all: true }), 6_000, null);
+    if (!ips) return 'lenta';
+    return ips.length > 0 && ips.every((i) => !ipPrivada(i.address)) ? 'publica' : 'privada';
   } catch {
     // Si no resuelve, fetch fallará solo; no es una dirección interna.
-    return true;
+    return 'publica';
   }
+}
+
+/** ¿La dirección apunta a internet público? (no a la máquina ni a redes internas). */
+export async function esDireccionPublica(u: URL): Promise<boolean> {
+  return (await revisarDireccion(u)) === 'publica';
 }
 
 async function leerCuerpo(r: Response, maxBytes: number): Promise<{ bytes: Uint8Array; truncado: boolean }> {
@@ -135,8 +144,10 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
   try {
     for (let salto = 0; salto <= (o.maxRedirecciones ?? 6); salto++) {
       const u = new URL(actual);
-      if (!o.permitirInternas && !(await esDireccionPublica(u))) {
-        return { ok: false, motivo: 'direccion_privada', detalle: `${u.hostname} no es una dirección pública.`, ms: Date.now() - inicio };
+      if (!o.permitirInternas) {
+        const donde = await revisarDireccion(u);
+        if (donde === 'privada') return { ok: false, motivo: 'direccion_privada', detalle: `${u.hostname} no es una dirección pública.`, ms: Date.now() - inicio };
+        if (donde === 'lenta') return { ok: false, motivo: 'tiempo', detalle: `No encontramos el servidor de ${u.hostname} a tiempo.`, ms: Date.now() - inicio };
       }
       const r: Response = await fetch(actual, {
         method: o.metodo ?? 'GET',

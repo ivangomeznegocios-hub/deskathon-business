@@ -6,6 +6,7 @@ import type { Revisora } from '../tipos';
 import { hayApify, type LecturaPerfilAmplia } from '../herramientas/apify';
 import { dominioRegistrable, revisarDominio, type EstadoDominio } from '../herramientas/dominio';
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
+import { conTope } from '../herramientas/red';
 import { fechaLarga, sinAcentos, telefonoMx, telefonosEnTexto, formatoTelefono } from '../herramientas/texto';
 import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarRed, asegurarSitio, completarPerfil, perfilParaModelo, sitioParaModelo } from './lecturas';
@@ -80,12 +81,23 @@ async function leer(r: Revision): Promise<void> {
     }
   })();
   if (r.tiene('infra.dominio') || r.tiene('infra.pagina')) {
+    // Con tope: si el registro no contesta, el dominio queda sin confirmar (nunca se inventa).
+    const tope = Math.max(8_000, Math.min(30_000, r.ctx.quedaMs() - 120_000));
     if (host && !d.sitio?.subdominioGratis) {
       const dom = dominioRegistrable(host);
-      if (dom) d.dominio = await seguro(r, 'Dominio', () => revisarDominio(dom), null);
+      if (dom) {
+        await r.avance('Buscando tu dominio…');
+        d.dominio = await seguro(r, 'Dominio', () => conTope(revisarDominio(dom), tope, null), null);
+        if (!d.dominio) r.nota(`Dominio ${dom}: el registro no contestó a tiempo.`);
+      }
     } else {
       const slug = slugNombre(r.ctx.negocio.nombre);
-      if (slug) d.candidatos = await seguro(r, 'Dominios', () => Promise.all([`${slug}.com.mx`, `${slug}.mx`, `${slug}.com`].map((x) => revisarDominio(x))), []);
+      if (slug) {
+        await r.avance('Buscando dominios libres…');
+        const revisados = await seguro(r, 'Dominios', () => conTope(Promise.all([`${slug}.com.mx`, `${slug}.mx`, `${slug}.com`].map((x) => revisarDominio(x))), tope, null), null);
+        d.candidatos = revisados ?? [];
+        if (!revisados) r.nota('Dominios: el registro no contestó a tiempo.');
+      }
     }
     if (d.dominio) r.nota(`Dominio ${d.dominio.dominio}: ${d.dominio.estado}${d.dominio.registrador ? `, con ${d.dominio.registrador}` : ''}${d.dominio.vence ? `, vence ${d.dominio.vence}` : ''}.`);
     for (const c of d.candidatos) r.nota(`Dominio ${c.dominio}: ${c.estado}.`);

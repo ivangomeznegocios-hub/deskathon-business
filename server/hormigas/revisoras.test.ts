@@ -9,6 +9,7 @@ import { obtenerIA } from '../ia';
 import { USO_CERO, type IA } from '../ia/tipos';
 import type { Lecturas } from '../tipos';
 import { REVISORAS } from '.';
+import { correrRevisora } from './comun';
 import { invitaAComprar, redesSugeridas } from './redes';
 import { analizarHtml } from '../herramientas/pagina';
 import { mismaDireccion } from './visibilidad';
@@ -294,5 +295,24 @@ describe('marca', () => {
   it('lee la respuesta del registro anotada desde el chat', async () => {
     const r = await correr('marca', { negocio: { perfil: { atiendeEnZona: true, notas: { marca_registrada: 'sí, ya está' } } } });
     expect(r.cierres.get('marca.registro')?.semaforo).toBe('verde');
+  });
+});
+
+describe('tiempos', () => {
+  it('si una lectura se cuelga, cierra todo en gris a tiempo (sin adivinar con datos a medias)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      silencio();
+      const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas(), minutos: 1 });
+      const r = arnes.contextoRevision('infraestructura', {});
+      const promesa = correrRevisora(r.ctx, { hormiga: 'infraestructura', frases: {}, leer: () => new Promise<void>(() => undefined), dictaminar: async () => [], agente: async () => null });
+      await vi.advanceTimersByTimeAsync(25_000);
+      const rev = await promesa;
+      expect(r.sinCerrar()).toEqual([]);
+      expect([...r.cierres.values()].every((c) => c.semaforo === 'gris')).toBe(true);
+      expect(rev.notas.join(' ')).toMatch(/no terminó/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

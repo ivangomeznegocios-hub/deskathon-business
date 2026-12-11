@@ -138,7 +138,10 @@ export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Pro
     return { activo: null, lectura: null };
   }
   const previa = r.ctx.lecturas.sitio as LecturaPaginaAmplia | undefined;
-  if (previa && misma(previa.url, activo.url) && fresca(previa.leidoEn) && (!o.velocidad || previa.velocidadMovil != null || 'motivoVelocidad' in previa)) {
+  // Si hace falta la velocidad, solo sirve una lectura que sí la intentó medir (no una que ni la pidió).
+  const sinPedirVelocidad = !previa?.velocidadMovil && /no se pidió medir/i.test(previa?.motivoVelocidad ?? '');
+  const traeVelocidad = !!previa && (previa.velocidadMovil != null || ('motivoVelocidad' in previa && !sinPedirVelocidad));
+  if (previa && misma(previa.url, activo.url) && fresca(previa.leidoEn) && (!o.velocidad || !previa.abre || traeVelocidad)) {
     sitioDeLaCorrida.set(r, previa);
     registrarSitio(r, previa);
     r.nota(`Página ${activo.url}: uso la lectura de hace un rato (${previa.abre ? 'abrió' : 'no abrió'}).`);

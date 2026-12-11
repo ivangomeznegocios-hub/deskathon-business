@@ -49,42 +49,59 @@ export type IconoBloque = (typeof ICONOS_BLOQUE)[number];
 /* ═══════════════════════════ Esquema que llena la IA (landing) ═══════════════════════════ */
 
 export const EsquemaOpcionCotizador = z.object({
-  etiqueta: z.string().min(1).max(60),
-  valor: z.string().min(1).max(60),
+  etiqueta: z.string().min(1).max(60).describe('Lo que ve el cliente en el botón: corto, 1 a 4 palabras.'),
+  valor: z.string().min(1).max(60).describe('Lo que se escribe en el mensaje de WhatsApp (normalmente igual a la etiqueta).'),
   /** Solo se rellena si el precio fue confirmado por el dueño o en su lista; si no, null. */
-  precioConfirmadoNumero: z.number().positive().nullable(),
+  precioConfirmadoNumero: z
+    .number()
+    .positive()
+    .nullable()
+    .describe('Precio en pesos SOLO si viene tal cual en los precios confirmados del dueño. En cualquier otro caso: null.'),
 });
 
 export const EsquemaCampoCotizador = z.object({
-  id: z.string().min(1).max(32),
-  etiqueta: z.string().min(1).max(80),
+  id: z.string().min(1).max(32).describe('Clave corta sin espacios: "pisos", "cantidad", "fecha".'),
+  etiqueta: z.string().min(1).max(80).describe('La pregunta que ve el cliente: "¿Para cuántas personas?".'),
+  etiquetaCorta: z
+    .string()
+    .min(2)
+    .max(28)
+    .describe('Cómo aparece ese dato en el mensaje de WhatsApp, sin signos de pregunta: "Personas", "Fecha del evento".'),
   tipoCampo: z.enum(['opciones', 'texto', 'numero', 'fecha']),
-  opciones: z.array(EsquemaOpcionCotizador).max(8),
-  placeholder: z.string().max(80).nullable(),
+  opciones: z.array(EsquemaOpcionCotizador).max(8).describe('Solo para tipoCampo "opciones": de 3 a 6 opciones cortas.'),
+  placeholder: z.string().max(80).nullable().describe('Ejemplo dentro del campo de texto: "Ej. vainilla con frutos rojos".'),
   requerido: z.boolean(),
 });
 
 export const EsquemaLandingIA = z.object({
   variante: z.enum(VARIANTES_LANDING),
   seo: z.object({
-    titulo: z.string().min(3).max(75),
-    descripcion: z.string().min(10).max(170),
+    titulo: z.string().min(3).max(75).describe('Título para Google: "Nombre · qué vende en Ciudad".'),
+    descripcion: z.string().min(10).max(170).describe('Descripción para Google: qué vende, dónde y cómo pedirlo.'),
   }),
   heroe: z.object({
-    etiqueta: z.string().max(50).nullable(),
-    titular: z.string().min(4).max(95),
-    subtitulo: z.string().min(10).max(220),
-    ctaPrincipal: z.string().min(2).max(40),
-    ctaSecundario: z.string().max(40).nullable(),
+    etiqueta: z.string().max(50).nullable().describe('Rótulo corto arriba del título: giro y ciudad, p. ej. "Pastelería en Puebla".'),
+    titular: z
+      .string()
+      .min(4)
+      .max(95)
+      .describe('Título grande: qué vende, concreto y con gancho, de 3 a 9 palabras. Nada de frases vacías.'),
+    subtitulo: z
+      .string()
+      .min(10)
+      .max(220)
+      .describe('Una o dos frases: para quién es y qué hacer (p. ej. cotizar por WhatsApp). Sin repetir el título.'),
+    ctaPrincipal: z.string().min(2).max(40).describe('Botón principal, 2 a 4 palabras: "Cotiza tu pastel".'),
+    ctaSecundario: z.string().max(40).nullable().describe('Botón secundario, 2 a 4 palabras, o null.'),
   }),
   queHacemos: z.object({
     titulo: z.string().min(2).max(60),
-    introduccion: z.string().min(10).max(260),
+    introduccion: z.string().min(10).max(260).describe('2 o 3 frases naturales sobre qué hace el negocio y para quién, solo con datos confirmados.'),
     puntos: z
       .array(
         z.object({
-          titulo: z.string().min(2).max(60),
-          descripcion: z.string().min(6).max(170),
+          titulo: z.string().min(2).max(60).describe('Una razón concreta para elegirlo, de 2 a 5 palabras.'),
+          descripcion: z.string().min(6).max(170).describe('Una frase que lo explique sin prometer nada que no esté confirmado.'),
           icono: z.enum(ICONOS_BLOQUE),
         }),
       )
@@ -97,10 +114,10 @@ export const EsquemaLandingIA = z.object({
     items: z
       .array(
         z.object({
-          nombre: z.string().min(2).max(70),
+          nombre: z.string().min(2).max(70).describe('Producto o servicio confirmado (de la lista del dueño o de lo que dijo que vende).'),
           descripcion: z.string().min(4).max(190),
-          precioConfirmado: z.string().max(40).nullable(),
-          etiqueta: z.string().max(30).nullable(),
+          precioConfirmado: z.string().max(40).nullable().describe('Solo un precio confirmado, escrito igual. Si no hay: null.'),
+          etiqueta: z.string().max(30).nullable().describe('Etiqueta opcional muy corta ("El más pedido") solo si los datos lo respaldan; si no, null.'),
         }),
       )
       .min(1)
@@ -109,11 +126,15 @@ export const EsquemaLandingIA = z.object({
   cotizador: z.object({
     activo: z.boolean(),
     tipo: z.enum(TIPOS_COTIZADOR),
-    titulo: z.string().min(2).max(75),
+    titulo: z.string().min(2).max(75).describe('Título del cotizador: "Cotiza tu pastel en un minuto".'),
     subtitulo: z.string().min(6).max(200),
     campos: z.array(EsquemaCampoCotizador).min(2).max(5),
-    textoBoton: z.string().min(3).max(50),
-    prefijoMensaje: z.string().min(5).max(140),
+    textoBoton: z.string().min(3).max(50).describe('Texto del botón para enviar, corto: "Enviar por WhatsApp".'),
+    prefijoMensaje: z
+      .string()
+      .min(5)
+      .max(140)
+      .describe('Inicio del mensaje que manda el cliente, en su voz: "Hola, Dulce Lupita. Me gustaría cotizar:".'),
   }),
   preguntasFrecuentes: z.object({
     mostrar: z.boolean(),
@@ -122,15 +143,19 @@ export const EsquemaLandingIA = z.object({
       .array(
         z.object({
           pregunta: z.string().min(5).max(120),
-          respuesta: z.string().min(8).max(320),
+          respuesta: z
+            .string()
+            .min(8)
+            .max(320)
+            .describe('Respuesta honesta: si el dato no está confirmado (tiempos, envíos, anticipos, garantías), invita a preguntarlo por mensaje.'),
         }),
       )
       .max(6),
   }),
   contacto: z.object({
-    titulo: z.string().min(2).max(60),
+    titulo: z.string().min(2).max(60).describe('Invitación final: "¿Tienes una fecha en mente?".'),
     textoInvitacion: z.string().min(6).max(200),
-    mensajeWhatsappGeneral: z.string().min(5).max(160),
+    mensajeWhatsappGeneral: z.string().min(5).max(160).describe('Mensaje del botón general de WhatsApp, en voz del cliente.'),
   }),
   seccionesOcultas: z.array(z.enum(['cotizador', 'preguntas', 'resenas', 'mapa', 'galeria', 'redes'])),
 });
@@ -196,6 +221,8 @@ export interface ContenidoLanding {
     campos: {
       id: string;
       etiqueta: string;
+      /** Cómo aparece el dato en el mensaje ("Personas"). Opcional: las versiones viejas no lo traen. */
+      etiquetaCorta?: string | null;
       tipoCampo: 'opciones' | 'texto' | 'numero' | 'fecha';
       opciones: { etiqueta: string; valor: string; precioConfirmadoNumero: number | null }[];
       placeholder: string | null;
@@ -235,6 +262,10 @@ export interface ContenidoLanding {
     parrafos: string[];
   };
   seccionesOcultas: string[];
+  /** Imagen para compartir la página en redes y WhatsApp (ruta propia "/f/…"). Opcional. */
+  imagenCompartir?: string | null;
+  /** Se armó sin IA (la IA falló o se acabó el tiempo): solo con datos confirmados. Opcional. */
+  armadoSinIA?: boolean;
   generadoEn: string;
 }
 

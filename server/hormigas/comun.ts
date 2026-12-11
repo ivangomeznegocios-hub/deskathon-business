@@ -16,7 +16,7 @@ import { ELENCO, type Camara, type ClaveRama, type Hallazgo, type PeticionDueno,
 import type { FuenteWeb, HerramientaIA, OpcionesAgente, ParteIA } from '../ia/tipos';
 import { normalizarUrl } from '../nucleo/evidencia';
 import type { ContextoRevision, EvidenciaNueva, HallazgoNuevo } from '../tipos';
-import { fechaCorta } from '../herramientas/red';
+import { conTope, fechaCorta } from '../herramientas/red';
 
 /* ═══════════════════════════ Dictamen ═══════════════════════════ */
 
@@ -113,7 +113,11 @@ export class Revision {
     this.ctx.bitacora(`[${this.hormiga}] ${texto}`);
   }
 
+  /** Ya se entregó la revisión: lo que siga corriendo por detrás ya no mueve la pantalla. */
+  terminada = false;
+
   async avance(texto: string, progreso?: number): Promise<void> {
+    if (this.terminada) return;
     await this.ctx.avance(texto, progreso).catch(() => undefined);
   }
 
@@ -513,7 +517,18 @@ export async function correrRevisora(ctx: ContextoRevision, def: DefinicionRevis
   try {
     for (const c of ctx.camaras) await r.enTurno(c.clave, def.frases[c.clave] ?? 'Revisando con cuidado…');
     await r.avance('Leyendo lo que tienes…', 0.1);
-    await seguro(r, 'Lectura', () => def.leer(r), undefined);
+    // Tope a toda la lectura: si algo de internet se queda colgado, se cierra lo que falte en gris (sin adivinar
+    // con datos a medias) y se entrega a tiempo.
+    const presupuesto = Math.max(20_000, ctx.quedaMs() - 75_000);
+    const leyo = await conTope(
+      seguro(r, 'Lectura', () => def.leer(r), undefined).then(() => true),
+      presupuesto,
+      false,
+    );
+    if (!leyo) {
+      r.nota(`La lectura no terminó en ${Math.round(presupuesto / 1000)} s: cierro lo que falte en gris, sin adivinar.`);
+      return r;
+    }
     await r.avance('Ordenando lo que encontré…', 0.5);
     const dictamenes = await seguro(r, 'Dictamen', () => def.dictaminar(r), [] as (Dictamen | null)[]);
     await r.dictaminar(dictamenes);
@@ -528,6 +543,7 @@ export async function correrRevisora(ctx: ContextoRevision, def: DefinicionRevis
     await r.cerrarPendientes().catch(() => undefined);
     await r.enviarPedidos().catch(() => undefined);
     await r.avance('Revisión terminada', 1);
+    r.terminada = true;
   }
   return r;
 }
