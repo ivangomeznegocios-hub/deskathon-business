@@ -1,0 +1,262 @@
+/**
+ * Mini-chat de cada hormiguita, Inspectora y cierre del resumen (sin red: IA simulada o cliente falso).
+ */
+import jpeg from 'jpeg-js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Entregable } from '../../shared/contrato';
+import { KIT_DEMO } from '../arnes';
+import type { Bloque } from '../ia/apoyo';
+import { crearIARealCon, type ClienteIA } from '../ia/real';
+import { iaSimulada } from '../ia/simulador';
+import type { IA, OpcionesJuicio, Veredicto } from '../ia/tipos';
+import type { ContextoConstruccion, EntornoTrabajo, ResultadoConstruccion, Trabajo } from '../tipos';
+import { turnoHormiga } from './hormiga';
+import { RUBRICAS, inspeccionar, vistaEnTexto } from './inspectora';
+import { crearMemoria } from './memoria';
+import { cerrarResumen } from './resumen';
+
+beforeAll(() => {
+  process.env.IA_SILENCIO = '1';
+});
+
+function entorno(ia: IA): EntornoTrabajo {
+  const limite = Date.now() + 250_000;
+  return { ia, limite, quedaMs: () => limite - Date.now(), bitacora: () => undefined };
+}
+const trabajo = (negocioId: string, tipo: Trabajo['tipo'], hormiga: Trabajo['hormiga']): Trabajo => ({ id: 't', negocioId, tipo, hormiga, objetivoId: null, datos: {}, intentos: 0 });
+
+function fotoPrueba(): Uint8Array {
+  const datos = new Uint8Array(32 * 32 * 4).fill(200);
+  return new Uint8Array(jpeg.encode({ width: 32, height: 32, data: datos }, 80).data);
+}
+
+type Paso = (cuerpo: Bloque) => Bloque;
+function clienteFalso(pasos: Paso[]) {
+  const peticiones: Bloque[] = [];
+  const cliente: ClienteIA = {
+    beta: {
+      messages: {
+        stream(cuerpo) {
+          peticiones.push(structuredClone(cuerpo));
+          const paso = pasos[Math.min(peticiones.length - 1, pasos.length - 1)];
+          const oyentes: ((b: Bloque) => void)[] = [];
+          return {
+            on(_e, cb) {
+              oyentes.push(cb);
+              return this;
+            },
+            async finalMessage() {
+              const r = paso(cuerpo);
+              for (const b of r.content) for (const cb of oyentes) cb(b);
+              return { model: cuerpo.model, usage: { input_tokens: 400, output_tokens: 80 }, ...r };
+            },
+          };
+        },
+      },
+    },
+  };
+  return { obtener: () => cliente, peticiones };
+}
+
+const entregable = (id: string, camaraId: string): Entregable => ({
+  id,
+  camaraId,
+  hormiga: 'infraestructura',
+  tipo: 'landing',
+  titulo: 'Tu página',
+  estado: 'listo',
+  version: 1,
+  vista: [],
+  archivos: [],
+  miniaturaUrl: null,
+  salidas: { descargar: true, conectar: 'publicar' },
+  publicadoUrl: null,
+  descargado: false,
+  versiones: [{ numero: 1, creadoEn: new Date().toISOString(), comentarioDueno: null }],
+  actualizadoEn: new Date().toISOString(),
+});
+
+/* ───────────── Mini-chat ───────────── */
+
+describe('mini-chat de cada hormiguita', () => {
+  it('sin llave: la captura que faltaba se manda a revisar', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    const [camara] = m.abrirTunel(id, 'redes');
+    m.emitir(id, { tipo: 'camara.estado', datos: { ...camara, estado: 'semaforo', semaforo: 'gris', necesita: { tipo: 'captura', texto: 'Mándame una captura de tu Instagram' } } });
+    const msj = m.dueno(id, 'redes', 'Aquí está', [{ id: 'x', nombre: 'captura.jpg', mime: 'image/jpeg', bytes: fotoPrueba() }]);
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    const revision = m.llamadas.find((l) => l.metodo === 'solicitarRevision');
+    expect(revision?.args[1]).toBe('redes');
+    expect(revision?.args[2]).toEqual({ camaras: [camara.clave], capturas: [msj.adjuntos[0].id] });
+    expect(m.hilo(id, 'redes').at(-1)?.texto).toContain('revisarlo');
+    // Un turno repetido sin mensajes nuevos no contesta otra vez.
+    const antes = m.hilo(id, 'redes').length;
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect(m.hilo(id, 'redes')).toHaveLength(antes);
+  });
+
+  it('sin llave: un tema de cobros se anota para el asesor', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'marca');
+    m.dueno(id, 'marca', '¿Cuánto debo cobrar de anticipo?');
+    await turnoHormiga(m, trabajo(id, 'platica', 'marca'), entorno(iaSimulada));
+    expect((await m.nucleo.leerEstado(id)).asesor).toHaveLength(1);
+  });
+
+  it('con IA: ve la foto, guarda precios y pide rehacer la página', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    const camaras = m.abrirTunel(id, 'infraestructura');
+    const pagina = camaras.find((c) => c.clave === 'infra.pagina') ?? camaras[0];
+    m.emitir(id, { tipo: 'entregable.guardado', datos: entregable('ent-1', pagina.id) });
+    m.emitir(id, { tipo: 'camara.estado', datos: { ...pagina, estado: 'esperando_visto_bueno', entregableId: 'ent-1' } });
+    m.dueno(id, 'infraestructura', 'Mi pastel de boda de 3 pisos cuesta $2,500. Te mando foto.', [{ id: 'x', nombre: 'pastel.jpg', mime: 'image/jpeg', bytes: fotoPrueba() }]);
+
+    const { obtener, peticiones } = clienteFalso([
+      () => ({
+        stop_reason: 'tool_use',
+        content: [
+          { type: 'tool_use', id: 'g', name: 'guardar_dato', input: { productos: [{ nombre: 'Pastel de boda 3 pisos', precio: '$2,500' }] } },
+          { type: 'tool_use', id: 'r', name: 'rehacer_solucion', input: { camara: pagina.clave, instruccion: 'Agrega el pastel de boda de 3 pisos a $2,500 en el cotizador.' } },
+        ],
+      }),
+      () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'd', name: 'decirle_al_dueno', input: { texto: '¡Gracias! Ya lo agregué; tu página va de nuevo con ese precio.' } }] }),
+    ]);
+    await turnoHormiga(m, trabajo(id, 'platica', 'infraestructura'), entorno(crearIARealCon(obtener)));
+
+    const contenido = peticiones[0].messages.at(-1).content as Bloque[];
+    expect(contenido.some((b) => b.type === 'image')).toBe(true);
+    expect(peticiones[0].system[0].text).toContain('Infraestructura digital');
+    expect(peticiones[0].model).toBe('claude-opus-5-5');
+    expect(m.perfil(id).productos?.[0]).toMatchObject({ nombre: 'Pastel de boda 3 pisos', precio: '$2,500', fuente: 'Tú nos lo dijiste' });
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarConstruccion')?.args).toEqual([id, pagina.id, { instruccion: 'Agrega el pastel de boda de 3 pisos a $2,500 en el cotizador.' }]);
+    expect(m.hilo(id, 'infraestructura').at(-1)?.texto).toContain('va de nuevo');
+    expect(await m.nucleo.leerHistorialIA(id, 'infraestructura')).toHaveLength(5);
+  });
+});
+
+/* ───────────── Inspectora ───────────── */
+
+describe('Inspectora', () => {
+  it('convierte la vista previa en texto y junta sus imágenes', () => {
+    const { texto, imagenes } = vistaEnTexto([
+      { tipo: 'texto', titulo: 'Eslogan', texto: 'Pasteles que enamoran' },
+      { tipo: 'imagen', url: '/f/arc-1/logo.png', alt: 'Logo' },
+      { tipo: 'publicaciones', publicaciones: [{ dia: 'Lunes', red: 'Instagram', texto: 'Hola', hashtags: ['pasteles'], imagenUrl: '/f/arc-2/p1.png' }] },
+      { tipo: 'campos', campos: [{ etiqueta: 'WhatsApp', valor: '222 123 4567' }] },
+    ]);
+    expect(texto).toContain('[Eslogan] Pasteles que enamoran');
+    expect(texto).toContain('#pasteles');
+    expect(texto).toContain('WhatsApp: 222 123 4567');
+    expect(imagenes).toEqual(['arc-1', 'arc-2']);
+  });
+
+  it('avisa qué imagen va sobre fondo oscuro (el logo en blanco no es un error)', () => {
+    const { texto, descripciones } = vistaEnTexto([
+      {
+        tipo: 'galeria',
+        imagenes: [
+          { url: '/f/arc-c/color.png', alt: 'Logo a color', fondo: 'claro' },
+          { url: '/f/arc-b/blanco.png', alt: 'Logo en blanco', pie: 'Para fondos oscuros', fondo: 'oscuro' },
+        ],
+      },
+    ]);
+    expect(texto).toContain('se muestra sobre fondo oscuro');
+    expect(descripciones['arc-b']).toContain('si la ves vacía o blanca, es normal');
+    expect(descripciones['arc-c']).toBe('Logo a color');
+  });
+
+  it('juzga con rúbrica por tipo, datos confirmados e imágenes', async () => {
+    let recibido: OpcionesJuicio | null = null;
+    const ia: IA = {
+      ...iaSimulada,
+      modo: 'real',
+      async juzgar(o): Promise<Veredicto> {
+        recibido = o;
+        return { aprobado: false, calificacion: 5, correcciones: ['Quita el precio inventado'], uso: { modelo: 'x', entrada: 0, salida: 0, cacheLectura: 0, cacheEscritura: 0, busquedas: 0, dolares: 0, ms: 0 } };
+      },
+    };
+    const png = fotoPrueba();
+    const ctx = {
+      tipo: 'semana1',
+      negocio: { id: 'n', slug: null, nombre: 'Dulce Lupita', frase: '', giro: 'Pastelería', tipo: 'fisico', cliente: 'personas', ciudad: 'Puebla', whatsapp: null, etapa: 'trabajando', perfil: {}, creadoEn: '' },
+      activos: [],
+      hallazgos: [{ id: 'h', camaraId: 'c', resumen: 'Publica cada 47 días', detalle: null, semaforo: 'rojo', evidencias: [], creadoEn: '' }],
+      kit: KIT_DEMO,
+      instruccion: null,
+      ia,
+      limite: Date.now() + 100_000,
+      archivos: { leer: async (id: string) => (id === 'arc-2' ? { nombre: 'p1.jpg', mime: 'image/jpeg', bytes: png } : null), guardar: async () => null, traer: async () => null },
+    } as unknown as ContextoConstruccion;
+    const resultado: ResultadoConstruccion = {
+      contenido: { publicaciones: [{ texto: 'Pastel a $450' }] },
+      vista: [{ tipo: 'publicaciones', publicaciones: [{ dia: 'Lunes', red: 'Instagram', texto: 'Pastel a $450', hashtags: [], imagenUrl: '/f/arc-2/p1.jpg' }] }],
+      archivos: [],
+    };
+    const v = await inspeccionar({ ctx, resultado });
+    expect(v.aprobado).toBe(false);
+    const o = recibido as unknown as OpcionesJuicio;
+    expect(o.rubrica).toContain(RUBRICAS.semana1.slice(0, 30));
+    expect(o.rubrica).toContain('NO hay: no debe aparecer ningún número');
+    expect(o.rubrica).toContain('ninguno: no debe haber precios');
+    expect(o.rubrica).toContain('Publica cada 47 días');
+    const material = o.material as { tipo: string }[];
+    expect(material.filter((p) => p.tipo === 'imagen')).toHaveLength(1);
+    expect(JSON.stringify(material)).toContain('Pastel a $450');
+    expect(JSON.stringify(material)).toContain('Imagen 1 (p1.jpg): Publicación del Lunes en Instagram');
+  });
+});
+
+/* ───────────── Resumen ───────────── */
+
+describe('cierre del resumen', () => {
+  it('sin llave: competidores de ejemplo y cierre con contacto del asesor', async () => {
+    process.env.ASESOR_URL = 'https://puntoempresarios.club/asesor';
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(iaSimulada));
+    const estado = await m.nucleo.leerEstado(id);
+    expect(estado.competidores).toHaveLength(3);
+    expect(estado.cierre?.texto.length).toBeGreaterThan(20);
+    expect(estado.cierre?.contactoAsesor?.url).toBe('https://puntoempresarios.club/asesor');
+    delete process.env.ASESOR_URL;
+  });
+
+  it('con IA: solo guarda competidores con fuente leída y cierra', async () => {
+    const FUENTE = 'https://www.lacasadelpastel.mx/';
+    const { obtener, peticiones } = clienteFalso([
+      () => ({
+        stop_reason: 'tool_use',
+        content: [
+          { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'pastelerías de boda Puebla' } },
+          { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', url: FUENTE, title: 'La Casa del Pastel' }] },
+          { type: 'tool_use', id: 'c1', name: 'guardar_competidor', input: { nombre: 'La Casa del Pastel', url: FUENTE, descripcion: 'Pastelería de eventos en Puebla.', comparativa: [{ aspecto: 'Página', ellos: 'Sí, con galería', tu: 'En camino' }, { aspecto: 'WhatsApp', ellos: 'Sí', tu: 'En camino' }], fuenteUrl: FUENTE } },
+          { type: 'tool_use', id: 'c2', name: 'guardar_competidor', input: { nombre: 'Inventada SA', descripcion: 'No existe.', comparativa: [{ aspecto: 'Página', ellos: 'Sí', tu: 'No' }, { aspecto: 'Redes', ellos: 'Sí', tu: 'Sí' }], fuenteUrl: 'https://inventada.mx' } },
+        ],
+      }),
+      () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'z', name: 'escribir_cierre', input: { texto: 'Tu pastelería ya tiene con qué verse y venderse mejor. Empieza por tu página: es lo que más rápido se nota.' } }] }),
+    ]);
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(crearIARealCon(obtener)));
+    const estado = await m.nucleo.leerEstado(id);
+    expect(estado.competidores.map((c) => c.nombre)).toEqual(['La Casa del Pastel']);
+    expect(JSON.stringify(peticiones[1].messages.at(-1).content)).toContain('no salió en tus búsquedas');
+    expect(estado.cierre?.texto).toContain('Empieza por tu página');
+    expect(estado.cierre?.contactoAsesor ?? null).toBeNull();
+  });
+
+  it('si la IA falla, cierra con las reglas', async () => {
+    const { obtener } = clienteFalso([
+      () => {
+        throw new Error('sin red');
+      },
+    ]);
+    const m = crearMemoria();
+    const id = m.crear('Hago muebles a la medida');
+    await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(crearIARealCon(obtener)));
+    expect((await m.nucleo.leerEstado(id)).cierre?.texto).toContain('Ya quedó lo principal');
+  });
+});

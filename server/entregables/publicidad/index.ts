@@ -1,8 +1,11 @@
 /**
- * CARRIL F: esta carpeta es tuya.
- * Exporta aquí una constructora por tipo de entregable. La columna las llama; no cambies el nombre de la exportación.
+ * CARRIL F: entregables de la hormiguita de Publicidad.
+ * Exporta `CONSTRUCTORAS_PUBLICIDAD` (conserva este nombre exportado).
  */
 import type { TipoEntregable } from '../../../shared/contrato';
 import type { Constructora } from '../../tipos';
+import { construirAnuncios } from './anuncios';
 
-export const CONSTRUCTORAS_PUBLICIDAD: Partial<Record<TipoEntregable, Constructora>> = {};
+export const CONSTRUCTORAS_PUBLICIDAD: Partial<Record<TipoEntregable, Constructora>> = {
+  anuncios: construirAnuncios,
+};

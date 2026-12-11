@@ -1,0 +1,1036 @@
+/**
+ * Constructora P0 · Manual de marca de una página en PDF (`manual_marca`, carril E).
+ * Usa `pdf-lib` + `@pdf-lib/fontkit` con las fuentes reales del catálogo (convertidas de WOFF a TTF),
+ * incrusta los PNG del logo (color, blanco e ícono) y genera además una vista previa PNG nítida
+ * para mostrarla directo en la ficha (web y panel de Deska).
+ */
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { imagen } from '../../ia/tipos';
+import {
+  aclarar,
+  asegurarContraste,
+  contraste,
+  esClaro,
+  hexARgb,
+  hexARgba,
+  mezclarHex,
+  oscurecer,
+  sanearColoresKit,
+  textoSobre,
+} from '../../render/color';
+import { leerFuenteTtf, resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
+import { renderizarArbolSatori, satoriDiv, satoriImg } from '../../render/plantillas';
+import { svgAPng } from '../../render/svg';
+import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
+import { guardarMiniaturaMarca, nombreNegocio, slugificar } from './apoyo';
+import { renderizarSvgsLogo, type ConceptoLogo } from './logo';
+
+function recortarPalabra(texto: string, max: number): string {
+  const limpio = texto.replace(/\s+/g, ' ').trim();
+  if (limpio.length <= max) return limpio;
+  const corte = limpio.slice(0, max - 1);
+  const esp = corte.lastIndexOf(' ');
+  return `${esp > max * 0.5 ? corte.slice(0, esp) : corte}...`;
+}
+
+function hexAPdfColor(hex: string) {
+  const { r, g, b } = hexARgb(hex);
+  return rgb(r / 255, g / 255, b / 255);
+}
+
+/** Limpia emojis o caracteres fuera de Latin-1/extensión básica para que `pdf-lib` jamás lance error de glifo. */
+function limpiarParaPdf(texto: string, fuente: PDFFont): string {
+  const normal = texto.replace(/\s+/g, ' ').trim();
+  let salida = '';
+  for (const ch of normal) {
+    try {
+      fuente.encodeText(ch);
+      salida += ch;
+    } catch {
+      if (ch === '—' || ch === '–') salida += '-';
+      else if (ch === '…') salida += '...';
+      else if (ch === '“' || ch === '”') salida += '"';
+      else if (ch === '‘' || ch === '’') salida += "'";
+    }
+  }
+  return salida.trim();
+}
+
+function envolverLineas(
+  texto: string,
+  fuente: PDFFont,
+  tamano: number,
+  anchoMax: number,
+  maxLineas: number,
+): string[] {
+  const limpio = limpiarParaPdf(texto, fuente);
+  if (!limpio) return [];
+  const palabras = limpio.split(' ');
+  const lineas: string[] = [];
+  let actual = '';
+
+  for (const palabra of palabras) {
+    const candidata = actual ? `${actual} ${palabra}` : palabra;
+    if (fuente.widthOfTextAtSize(candidata, tamano) <= anchoMax) {
+      actual = candidata;
+    } else {
+      if (actual) lineas.push(actual);
+      actual = palabra;
+      if (lineas.length >= maxLineas) break;
+    }
+  }
+  if (actual && lineas.length < maxLineas) {
+    lineas.push(actual);
+  }
+  if (lineas.length === maxLineas && palabras.length > 0) {
+    let ultima = lineas[maxLineas - 1];
+    while (ultima.length > 4 && fuente.widthOfTextAtSize(`${ultima}...`, tamano) > anchoMax) {
+      ultima = ultima.slice(0, -1);
+    }
+    if (lineas.join(' ').length < limpio.length) {
+      lineas[maxLineas - 1] = `${ultima.replace(/[.,;:\s]+$/, '')}...`;
+    }
+  }
+  return lineas;
+}
+
+function dibujarBloqueTexto(
+  pagina: PDFPage,
+  texto: string,
+  opts: {
+    x: number;
+    y: number;
+    anchoMax: number;
+    tamano: number;
+    interlineado: number;
+    maxLineas: number;
+    fuente: PDFFont;
+    color: string;
+  },
+): number {
+  const lineas = envolverLineas(texto, opts.fuente, opts.tamano, opts.anchoMax, opts.maxLineas);
+  const col = hexAPdfColor(opts.color);
+  lineas.forEach((linea, idx) => {
+    pagina.drawText(linea, {
+      x: opts.x,
+      y: opts.y - idx * opts.interlineado,
+      size: opts.tamano,
+      font: opts.fuente,
+      color: col,
+    });
+  });
+  return opts.y - lineas.length * opts.interlineado;
+}
+
+async function obtenerPngsLogo(
+  ctx: ContextoConstruccion,
+  nombre: string,
+  kit: KitMarca,
+): Promise<{ color: Uint8Array; blanco: Uint8Array; icono: Uint8Array }> {
+  const leerPng = async (id: string | null | undefined): Promise<Uint8Array | null> => {
+    if (!id) return null;
+    const archivo = await ctx.archivos.leer(id);
+    if (!archivo || archivo.mime !== 'image/png' || archivo.bytes.byteLength < 100) return null;
+    return archivo.bytes;
+  };
+
+  const [leidoColor, leidoBlanco, leidoIcono] = await Promise.all([
+    leerPng(kit.logo.colorId),
+    leerPng(kit.logo.blancoId),
+    leerPng(kit.logo.iconoId),
+  ]);
+
+  if (leidoColor && leidoBlanco && leidoIcono) {
+    return { color: leidoColor, blanco: leidoBlanco, icono: leidoIcono };
+  }
+
+  // Respaldo limpio a trazos si el manual corre antes de que el dueño confirme el logo
+  const respaldoConcepto: ConceptoLogo = {
+    id: 'a',
+    titulo: 'Identidad',
+    descripcion: 'Identidad base',
+    disposicion: 'emblema',
+    simbolo: 'estrella',
+    fuente: kit.tipografias.titulos,
+    mayusculas: false,
+    incluirSubtitulo: false,
+    colorPrincipal: kit.colores.primario,
+    colorAcento: kit.colores.acento,
+  };
+  const svgs = renderizarSvgsLogo(nombre, respaldoConcepto, kit);
+  const [color, blanco, icono] = await Promise.all([
+    leidoColor ? Promise.resolve(leidoColor) : svgAPng(kit.logo.svg || svgs.color, 960),
+    leidoBlanco ? Promise.resolve(leidoBlanco) : svgAPng(svgs.blanco, 960),
+    leidoIcono ? Promise.resolve(leidoIcono) : svgAPng(svgs.icono, 512),
+  ]);
+  return { color, blanco, icono };
+}
+
+interface DatosManual {
+  nombre: string;
+  eslogan: string;
+  descripcionCorta: string;
+  colores: { rol: string; nombre: string; hex: string; rgbTxt: string; uso: string }[];
+  titulos: string;
+  cuerpo: string;
+  tono: string;
+  palabrasSi: string[];
+  palabrasNo: string[];
+  reglas: string[];
+}
+
+function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosManual {
+  const nombre = nombreNegocio(ctx);
+  const c = sanearColoresKit(kit.colores);
+
+  // Recupera nombres bonitos de paleta o textos si ya existen en `ctx.otros`
+  const otroPaleta = ctx.otros.find((o) => o.tipo === 'paleta')?.contenido as
+    | { colores?: { rol?: string; nombre?: string; hex?: string; uso?: string }[] }
+    | undefined;
+  const otroTextos = ctx.otros.find((o) => o.tipo === 'textos_marca')?.contenido as
+    | { eslogan?: string; descripcionCorta?: string }
+    | undefined;
+
+  const rolesBase: { rol: keyof KitMarca['colores']; etiqueta: string; usoDef: string }[] = [
+    { rol: 'primario', etiqueta: 'Primario', usoDef: 'Botones y acentos' },
+    { rol: 'secundario', etiqueta: 'Secundario', usoDef: 'Fondos con peso' },
+    { rol: 'acento', etiqueta: 'Acento', usoDef: 'Detalles y avisos' },
+    { rol: 'fondo', etiqueta: 'Fondo', usoDef: 'Lienzo general' },
+    { rol: 'texto', etiqueta: 'Texto', usoDef: 'Lectura clara' },
+  ];
+
+  const colores = rolesBase.map(({ rol, etiqueta, usoDef }) => {
+    const hex = c[rol];
+    const { r, g, b } = hexARgb(hex);
+    const encontrado = otroPaleta?.colores?.find((x) => x.rol === rol);
+    return {
+      rol: etiqueta,
+      nombre: encontrado?.nombre || etiqueta,
+      hex,
+      rgbTxt: `RGB ${r}, ${g}, ${b}`,
+      uso: encontrado?.uso || usoDef,
+    };
+  });
+
+  const eslogan = kit.eslogan?.trim() || otroTextos?.eslogan?.trim() || `${nombre}, hecho a tu medida`;
+  const descripcionCorta =
+    otroTextos?.descripcionCorta?.trim() ||
+    ctx.negocio.perfil?.queVende?.trim() ||
+    ctx.negocio.giro?.trim() ||
+    ctx.negocio.frase;
+
+  return {
+    nombre,
+    eslogan,
+    descripcionCorta,
+    colores,
+    titulos: resolverFuente(kit.tipografias.titulos, 'Plus Jakarta Sans').familia,
+    cuerpo: resolverFuenteCuerpo(kit.tipografias.cuerpo).familia,
+    tono: kit.voz?.tono || 'Cercana, clara y confiable, hablando de tú sin tecnicismos.',
+    palabrasSi: kit.voz?.palabrasSi?.length ? kit.voz.palabrasSi.slice(0, 5) : ['a tu medida', 'con gusto', 'hecho con cuidado', 'claro'],
+    palabrasNo: kit.voz?.palabrasNo?.length ? kit.voz.palabrasNo.slice(0, 4) : ['barato', 'remate', 'soluciones integrales'],
+    reglas: [
+      'Usa el logo a color sobre fondos claros y el logo en blanco sobre fotos o fondos oscuros.',
+      'Respeta los 5 códigos HEX de tu paleta en redes, página, tarjetas e impresiones.',
+      'Deja siempre espacio libre alrededor del logo; nunca lo estires, gires ni cambies de color.',
+      'Usa el ícono cuadrado como foto de perfil en WhatsApp, Instagram, Facebook y Google.',
+    ],
+  };
+}
+
+async function construirPdfManual(
+  datos: DatosManual,
+  kit: KitMarca,
+  logos: { color: Uint8Array; blanco: Uint8Array; icono: Uint8Array },
+): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  pdf.setTitle(`Manual de marca - ${datos.nombre}`);
+  pdf.setCreator('DeskANT');
+
+  const W = 612;
+  const H = 792;
+  const M = 36;
+  const anchoUtil = W - M * 2;
+  const page = pdf.addPage([W, H]);
+
+  const c = sanearColoresKit(kit.colores);
+  const fondoOscuro = esClaro(c.secundario) ? oscurecer(c.primario, 0.55) : c.secundario;
+  const tintaSobreFondo = textoSobre(c.fondo, [c.texto, '#1A1618'], 7.0);
+  const acentoSobreFondo = asegurarContraste(c.primario, c.fondo, 4.5);
+
+  const opcionesFuente = { subset: true, features: { liga: false, clig: false } };
+  const [fTitBold, fCueReg, fCueBold, imgColor, imgBlanco, imgIcono] = await Promise.all([
+    pdf.embedFont(leerFuenteTtf(datos.titulos, 700), opcionesFuente),
+    pdf.embedFont(leerFuenteTtf(datos.cuerpo, 400), opcionesFuente),
+    pdf.embedFont(leerFuenteTtf(datos.cuerpo, 700), opcionesFuente),
+    pdf.embedPng(logos.color),
+    pdf.embedPng(logos.blanco),
+    pdf.embedPng(logos.icono),
+  ]);
+
+  // Fondo de página
+  page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: hexAPdfColor(c.fondo) });
+
+  // ── 1. Encabezado (y = 688..792) ──
+  const altoCab = 104;
+  page.drawRectangle({ x: 0, y: H - altoCab, width: W, height: altoCab, color: hexAPdfColor(fondoOscuro) });
+  page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: hexAPdfColor(c.acento) });
+
+  page.drawText(limpiarParaPdf('MANUAL DE MARCA · UNA PÁGINA', fCueBold), {
+    x: M,
+    y: H - 30,
+    size: 8.5,
+    font: fCueBold,
+    color: hexAPdfColor(asegurarContraste(c.acento, fondoOscuro, 3.2)),
+  });
+
+  const nombreLimpio = limpiarParaPdf(datos.nombre, fTitBold);
+  const tamNombre = nombreLimpio.length > 26 ? 20 : 25;
+  page.drawText(nombreLimpio, {
+    x: M,
+    y: H - 62,
+    size: tamNombre,
+    font: fTitBold,
+    color: rgb(1, 1, 1),
+  });
+
+  dibujarBloqueTexto(page, datos.eslogan, {
+    x: M,
+    y: H - 82,
+    anchoMax: anchoUtil - 90,
+    tamano: 10.5,
+    interlineado: 13,
+    maxLineas: 1,
+    fuente: fCueReg,
+    color: '#E8E4E6',
+  });
+
+  // Mini ícono en cabecera derecha
+  const icoSize = 52;
+  page.drawImage(imgIcono, {
+    x: W - M - icoSize,
+    y: H - altoCab + (altoCab - icoSize) / 2 - 2,
+    width: icoSize,
+    height: icoSize,
+  });
+
+  // Helper para título de sección
+  const tituloSeccion = (texto: string, y: number) => {
+    page.drawText(limpiarParaPdf(texto.toUpperCase(), fCueBold), {
+      x: M,
+      y,
+      size: 9,
+      font: fCueBold,
+      color: hexAPdfColor(acentoSobreFondo),
+    });
+    page.drawLine({
+      start: { x: M, y: y - 5 },
+      end: { x: W - M, y: y - 5 },
+      thickness: 0.75,
+      color: hexAPdfColor(mezclarHex(c.fondo, c.primario, 0.25)),
+    });
+  };
+
+  // Helper para ajustar imagen dentro de una caja manteniendo aspecto
+  const dibujarAjustada = (
+    img: Awaited<ReturnType<typeof pdf.embedPng>>,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+  ) => {
+    const escala = Math.min(bw / img.width, bh / img.height);
+    const dw = img.width * escala;
+    const dh = img.height * escala;
+    page.drawImage(img, {
+      x: bx + (bw - dw) / 2,
+      y: by + (bh - dh) / 2,
+      width: dw,
+      height: dh,
+    });
+  };
+
+  // ── 2. Sección Logo (y = 540..670) ──
+  tituloSeccion('1. Tu logo y sus versiones', 666);
+  const gapLogo = 12;
+  const wLogoColor = 200;
+  const wLogoBlanco = 200;
+  const wLogoIcono = anchoUtil - wLogoColor - wLogoBlanco - gapLogo * 2;
+  const hCajaLogo = 96;
+  const yCajaLogo = 556;
+
+  // Caja color (clara)
+  page.drawRectangle({
+    x: M,
+    y: yCajaLogo,
+    width: wLogoColor,
+    height: hCajaLogo,
+    color: rgb(1, 1, 1),
+    borderColor: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.14)),
+    borderWidth: 1,
+  });
+  dibujarAjustada(imgColor, M + 12, yCajaLogo + 18, wLogoColor - 24, hCajaLogo - 28);
+  page.drawText('En color (fondos claros)', {
+    x: M + 10,
+    y: yCajaLogo + 6,
+    size: 7.5,
+    font: fCueBold,
+    color: hexAPdfColor('#5A5255'),
+  });
+
+  // Caja blanco (oscura)
+  const xBlanco = M + wLogoColor + gapLogo;
+  page.drawRectangle({
+    x: xBlanco,
+    y: yCajaLogo,
+    width: wLogoBlanco,
+    height: hCajaLogo,
+    color: hexAPdfColor(fondoOscuro),
+  });
+  dibujarAjustada(imgBlanco, xBlanco + 12, yCajaLogo + 18, wLogoBlanco - 24, hCajaLogo - 28);
+  page.drawText('En blanco (fondos oscuros y fotos)', {
+    x: xBlanco + 10,
+    y: yCajaLogo + 6,
+    size: 7.5,
+    font: fCueBold,
+    color: hexAPdfColor('#E4DDE0'),
+  });
+
+  // Caja ícono
+  const xIco = xBlanco + wLogoBlanco + gapLogo;
+  page.drawRectangle({
+    x: xIco,
+    y: yCajaLogo,
+    width: wLogoIcono,
+    height: hCajaLogo,
+    color: hexAPdfColor(aclarar(c.primario, 0.92)),
+    borderColor: hexAPdfColor(mezclarHex(c.fondo, c.primario, 0.2)),
+    borderWidth: 1,
+  });
+  dibujarAjustada(imgIcono, xIco + 14, yCajaLogo + 20, wLogoIcono - 28, hCajaLogo - 30);
+  page.drawText('Ícono (perfil)', {
+    x: xIco + 10,
+    y: yCajaLogo + 6,
+    size: 7.5,
+    font: fCueBold,
+    color: hexAPdfColor(tintaSobreFondo),
+  });
+
+  // ── 3. Sección Paleta (y = 408..536) ──
+  tituloSeccion('2. Paleta de colores', 534);
+  const gapCol = 10;
+  const wCol = (anchoUtil - gapCol * 4) / 5;
+  const yCol = 414;
+  const hCol = 106;
+
+  datos.colores.forEach((col, i) => {
+    const cx = M + i * (wCol + gapCol);
+    page.drawRectangle({
+      x: cx,
+      y: yCol,
+      width: wCol,
+      height: hCol,
+      color: rgb(1, 1, 1),
+      borderColor: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.14)),
+      borderWidth: 0.8,
+    });
+    page.drawRectangle({
+      x: cx,
+      y: yCol + 52,
+      width: wCol,
+      height: 54,
+      color: hexAPdfColor(col.hex),
+    });
+    const fgChip = textoSobre(col.hex, ['#FFFFFF', '#1A1618'], 4.5);
+    page.drawText(limpiarParaPdf(col.hex, fCueBold), {
+      x: cx + 7,
+      y: yCol + 60,
+      size: 9,
+      font: fCueBold,
+      color: hexAPdfColor(fgChip),
+    });
+    page.drawText(limpiarParaPdf(col.nombre.slice(0, 16), fCueBold), {
+      x: cx + 7,
+      y: yCol + 38,
+      size: 8.5,
+      font: fCueBold,
+      color: hexAPdfColor('#1A1618'),
+    });
+    page.drawText(limpiarParaPdf(col.rgbTxt, fCueReg), {
+      x: cx + 7,
+      y: yCol + 26,
+      size: 7,
+      font: fCueReg,
+      color: hexAPdfColor('#665E61'),
+    });
+    dibujarBloqueTexto(page, col.uso, {
+      x: cx + 7,
+      y: yCol + 15,
+      anchoMax: wCol - 14,
+      tamano: 6.8,
+      interlineado: 8.5,
+      maxLineas: 2,
+      fuente: fCueReg,
+      color: '#4F484B',
+    });
+  });
+
+  // ── 4. Sección Tipografías (y = 286..394) ──
+  tituloSeccion('3. Tipografías oficiales', 392);
+  const gapTip = 14;
+  const wTip = (anchoUtil - gapTip) / 2;
+  const yTip = 290;
+  const hTip = 88;
+
+  // Títulos
+  page.drawRectangle({
+    x: M,
+    y: yTip,
+    width: wTip,
+    height: hTip,
+    color: rgb(1, 1, 1),
+    borderColor: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.14)),
+    borderWidth: 0.8,
+  });
+  page.drawText(limpiarParaPdf(`TÍTULOS · ${datos.titulos}`, fCueBold), {
+    x: M + 14,
+    y: yTip + hTip - 18,
+    size: 8,
+    font: fCueBold,
+    color: hexAPdfColor(acentoSobreFondo),
+  });
+  dibujarBloqueTexto(page, datos.eslogan, {
+    x: M + 14,
+    y: yTip + hTip - 40,
+    anchoMax: wTip - 28,
+    tamano: 15,
+    interlineado: 18,
+    maxLineas: 2,
+    fuente: fTitBold,
+    color: '#1A1618',
+  });
+  page.drawText(limpiarParaPdf('Aa Bb Cc Dd Ee Ññ Áéíóú 0123456789', fTitBold), {
+    x: M + 14,
+    y: yTip + 11,
+    size: 9,
+    font: fTitBold,
+    color: hexAPdfColor('#665E61'),
+  });
+
+  // Cuerpo
+  const xTip2 = M + wTip + gapTip;
+  page.drawRectangle({
+    x: xTip2,
+    y: yTip,
+    width: wTip,
+    height: hTip,
+    color: rgb(1, 1, 1),
+    borderColor: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.14)),
+    borderWidth: 0.8,
+  });
+  page.drawText(limpiarParaPdf(`TEXTOS · ${datos.cuerpo}`, fCueBold), {
+    x: xTip2 + 14,
+    y: yTip + hTip - 18,
+    size: 8,
+    font: fCueBold,
+    color: hexAPdfColor(acentoSobreFondo),
+  });
+  dibujarBloqueTexto(page, datos.descripcionCorta, {
+    x: xTip2 + 14,
+    y: yTip + hTip - 36,
+    anchoMax: wTip - 28,
+    tamano: 9.5,
+    interlineado: 13,
+    maxLineas: 3,
+    fuente: fCueReg,
+    color: '#1A1618',
+  });
+  page.drawText(limpiarParaPdf('Aa Bb Cc Dd Ee Ññ Áéíóú · Lectura limpia en celular', fCueReg), {
+    x: xTip2 + 14,
+    y: yTip + 11,
+    size: 8,
+    font: fCueReg,
+    color: hexAPdfColor('#665E61'),
+  });
+
+  // ── 5. Voz de marca + Usos correctos (y = 66..270) ──
+  tituloSeccion('4. Voz de marca y usos correctos', 268);
+  const yColInf = 64;
+  const hColInf = 190;
+
+  // Columna izquierda: Voz
+  page.drawRectangle({
+    x: M,
+    y: yColInf,
+    width: wTip,
+    height: hColInf,
+    color: rgb(1, 1, 1),
+    borderColor: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.14)),
+    borderWidth: 0.8,
+  });
+  page.drawText(limpiarParaPdf('CÓMO HABLA TU MARCA', fCueBold), {
+    x: M + 14,
+    y: yColInf + hColInf - 20,
+    size: 8,
+    font: fCueBold,
+    color: hexAPdfColor(acentoSobreFondo),
+  });
+  let yCursor = dibujarBloqueTexto(page, `Tono: ${datos.tono}`, {
+    x: M + 14,
+    y: yColInf + hColInf - 38,
+    anchoMax: wTip - 28,
+    tamano: 9.5,
+    interlineado: 13,
+    maxLineas: 3,
+    fuente: fCueBold,
+    color: '#1A1618',
+  });
+  yCursor -= 8;
+  page.drawText(limpiarParaPdf('Palabras que SÍ van contigo:', fCueBold), {
+    x: M + 14,
+    y: yCursor,
+    size: 8.5,
+    font: fCueBold,
+    color: hexAPdfColor('#166534'),
+  });
+  yCursor = dibujarBloqueTexto(page, datos.palabrasSi.map((p) => `"${p}"`).join('  ·  '), {
+    x: M + 14,
+    y: yCursor - 13,
+    anchoMax: wTip - 28,
+    tamano: 8.8,
+    interlineado: 12,
+    maxLineas: 2,
+    fuente: fCueReg,
+    color: '#2A2628',
+  });
+  yCursor -= 8;
+  page.drawText(limpiarParaPdf('Palabras que conviene evitar:', fCueBold), {
+    x: M + 14,
+    y: yCursor,
+    size: 8.5,
+    font: fCueBold,
+    color: hexAPdfColor('#991B1B'),
+  });
+  dibujarBloqueTexto(page, datos.palabrasNo.map((p) => `"${p}"`).join('  ·  '), {
+    x: M + 14,
+    y: yCursor - 13,
+    anchoMax: wTip - 28,
+    tamano: 8.8,
+    interlineado: 12,
+    maxLineas: 2,
+    fuente: fCueReg,
+    color: '#4F484B',
+  });
+
+  // Columna derecha: Usos correctos
+  page.drawRectangle({
+    x: xTip2,
+    y: yColInf,
+    width: wTip,
+    height: hColInf,
+    color: rgb(1, 1, 1),
+    borderColor: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.14)),
+    borderWidth: 0.8,
+  });
+  page.drawText(limpiarParaPdf('REGLAS RÁPIDAS DE USO', fCueBold), {
+    x: xTip2 + 14,
+    y: yColInf + hColInf - 20,
+    size: 8,
+    font: fCueBold,
+    color: hexAPdfColor(acentoSobreFondo),
+  });
+  let yRegla = yColInf + hColInf - 38;
+  for (let i = 0; i < datos.reglas.length; i++) {
+    page.drawCircle({
+      x: xTip2 + 19,
+      y: yRegla + 3,
+      size: 3,
+      color: hexAPdfColor(c.primario),
+    });
+    yRegla =
+      dibujarBloqueTexto(page, datos.reglas[i], {
+        x: xTip2 + 28,
+        y: yRegla,
+        anchoMax: wTip - 42,
+        tamano: 8.8,
+        interlineado: 12,
+        maxLineas: 3,
+        fuente: fCueReg,
+        color: '#2A2628',
+      }) - 9;
+  }
+
+  // ── 6. Pie de página ──
+  page.drawLine({
+    start: { x: M, y: 46 },
+    end: { x: W - M, y: 46 },
+    thickness: 0.6,
+    color: hexAPdfColor(mezclarHex(c.fondo, tintaSobreFondo, 0.2)),
+  });
+  page.drawText(limpiarParaPdf(`${datos.nombre} · Manual de marca de una página`, fCueBold), {
+    x: M,
+    y: 31,
+    size: 8,
+    font: fCueBold,
+    color: hexAPdfColor(tintaSobreFondo),
+  });
+  page.drawText(limpiarParaPdf(`Contraste texto/fondo: ${contraste(c.texto, c.fondo).toFixed(1)}:1 · Listo para imprenta y redes`, fCueReg), {
+    x: W - M - 230,
+    y: 31,
+    size: 7.5,
+    font: fCueReg,
+    color: hexAPdfColor('#665E61'),
+  });
+
+  return pdf.save();
+}
+
+/** Genera una imagen PNG de la misma página carta (1200×1553) para mostrar la vista previa en la ficha. */
+async function construirVistaPreviaManualPng(
+  datos: DatosManual,
+  kit: KitMarca,
+  logos: { color: Uint8Array; blanco: Uint8Array; icono: Uint8Array },
+): Promise<Uint8Array> {
+  const c = sanearColoresKit(kit.colores);
+  const fondoOscuro = esClaro(c.secundario) ? oscurecer(c.primario, 0.55) : c.secundario;
+  const tinta = textoSobre(c.fondo, [c.texto, '#1A1618'], 7.0);
+  const acento = asegurarContraste(c.primario, c.fondo, 4.5);
+
+  const uriColor = `data:image/png;base64,${Buffer.from(logos.color).toString('base64')}`;
+  const uriBlanco = `data:image/png;base64,${Buffer.from(logos.blanco).toString('base64')}`;
+  const uriIcono = `data:image/png;base64,${Buffer.from(logos.icono).toString('base64')}`;
+
+  const secTitulo = (t: string) =>
+    satoriDiv(
+      {
+        width: '100%',
+        paddingBottom: 8,
+        borderBottom: `2px solid ${hexARgba(c.primario, 0.22)}`,
+        fontFamily: datos.cuerpo,
+        fontWeight: 700,
+        fontSize: 16,
+        letterSpacing: '0.09em',
+        textTransform: 'uppercase',
+        color: acento,
+      },
+      t,
+    );
+
+  const arbol = satoriDiv(
+    {
+      width: 1200,
+      height: 1553,
+      backgroundColor: c.fondo,
+      flexDirection: 'column',
+      justifyContent: 'space-between',
+      overflow: 'hidden',
+    },
+    // Encabezado
+    satoriDiv(
+      {
+        width: 1200,
+        backgroundColor: fondoOscuro,
+        borderTop: `12px solid ${c.acento}`,
+        paddingTop: 36,
+        paddingBottom: 36,
+        paddingLeft: 64,
+        paddingRight: 64,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+      },
+      satoriDiv(
+        { flexDirection: 'column', gap: 8, maxWidth: 900 },
+        satoriDiv(
+          { fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, letterSpacing: '0.12em', color: asegurarContraste(c.acento, fondoOscuro, 3.2) },
+          'MANUAL DE MARCA · UNA PÁGINA',
+        ),
+        satoriDiv(
+          { fontFamily: datos.titulos, fontWeight: 700, fontSize: datos.nombre.length > 26 ? 40 : 48, color: '#FFFFFF', lineHeight: 1.08 },
+          datos.nombre.slice(0, 44),
+        ),
+        satoriDiv(
+          { fontFamily: datos.cuerpo, fontSize: 20, color: '#E8E4E6' },
+          datos.eslogan.slice(0, 72),
+        ),
+      ),
+      satoriImg(uriIcono, 102, 102, { objectFit: 'contain' }),
+    ),
+    // Cuerpo
+    satoriDiv(
+      {
+        flex: 1,
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        paddingTop: 34,
+        paddingBottom: 28,
+        paddingLeft: 64,
+        paddingRight: 64,
+        gap: 24,
+      },
+      // 1. Logo
+      satoriDiv(
+        { flexDirection: 'column', gap: 14 },
+        secTitulo('1. Tu logo y sus versiones'),
+        satoriDiv(
+          { flexDirection: 'row', gap: 20, width: '100%' },
+          satoriDiv(
+            {
+              flex: 1.4,
+              height: 196,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              border: `2px solid ${hexARgba(tinta, 0.12)}`,
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: 16,
+            },
+            satoriImg(uriColor, 320, 130, { objectFit: 'contain' }),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: '#5A5255', alignSelf: 'flex-start' }, 'En color (fondos claros)'),
+          ),
+          satoriDiv(
+            {
+              flex: 1.4,
+              height: 196,
+              backgroundColor: fondoOscuro,
+              borderRadius: 16,
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: 16,
+            },
+            satoriImg(uriBlanco, 320, 130, { objectFit: 'contain' }),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: '#E4DDE0', alignSelf: 'flex-start' }, 'En blanco (fondos oscuros)'),
+          ),
+          satoriDiv(
+            {
+              flex: 0.9,
+              height: 196,
+              backgroundColor: aclarar(c.primario, 0.92),
+              borderRadius: 16,
+              border: `2px solid ${hexARgba(c.primario, 0.18)}`,
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: 16,
+            },
+            satoriImg(uriIcono, 124, 124, { objectFit: 'contain' }),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: tinta, alignSelf: 'flex-start' }, 'Ícono (perfil)'),
+          ),
+        ),
+      ),
+      // 2. Paleta
+      satoriDiv(
+        { flexDirection: 'column', gap: 14 },
+        secTitulo('2. Paleta de colores'),
+        satoriDiv(
+          { flexDirection: 'row', gap: 16, width: '100%' },
+          ...datos.colores.map((col) => {
+            const fgChip = textoSobre(col.hex, ['#FFFFFF', '#1A1618'], 4.5);
+            return satoriDiv(
+              {
+                flex: 1,
+                backgroundColor: '#FFFFFF',
+                borderRadius: 16,
+                overflow: 'hidden',
+                border: `2px solid ${hexARgba(tinta, 0.1)}`,
+                flexDirection: 'column',
+              },
+              satoriDiv(
+                {
+                  height: 108,
+                  backgroundColor: col.hex,
+                  padding: 14,
+                  alignItems: 'flex-end',
+                  justifyContent: 'flex-start',
+                },
+                satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 18, color: fgChip }, col.hex),
+              ),
+              satoriDiv(
+                { flexDirection: 'column', padding: 12, gap: 4 },
+                satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#1A1618' }, col.nombre.slice(0, 18)),
+                satoriDiv({ fontFamily: datos.cuerpo, fontSize: 13, color: '#665E61' }, col.rgbTxt),
+                satoriDiv({ fontFamily: datos.cuerpo, fontSize: 12, color: '#4F484B', lineHeight: 1.3 }, recortarPalabra(col.uso, 56)),
+              ),
+            );
+          }),
+        ),
+      ),
+      // 3. Tipografías
+      satoriDiv(
+        { flexDirection: 'column', gap: 14 },
+        secTitulo('3. Tipografías oficiales'),
+        satoriDiv(
+          { flexDirection: 'row', gap: 20, width: '100%' },
+          satoriDiv(
+            {
+              flex: 1,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              border: `2px solid ${hexARgba(tinta, 0.1)}`,
+              padding: 22,
+              flexDirection: 'column',
+              gap: 8,
+            },
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, `TÍTULOS · ${datos.titulos}`),
+            satoriDiv({ fontFamily: datos.titulos, fontWeight: 700, fontSize: 30, color: '#1A1618', lineHeight: 1.15 }, datos.eslogan.slice(0, 56)),
+            satoriDiv({ fontFamily: datos.titulos, fontSize: 16, color: '#665E61' }, 'Aa Bb Cc Dd Ee Ññ Áéíóú 0123456789'),
+          ),
+          satoriDiv(
+            {
+              flex: 1,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              border: `2px solid ${hexARgba(tinta, 0.1)}`,
+              padding: 22,
+              flexDirection: 'column',
+              gap: 8,
+            },
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, `TEXTOS · ${datos.cuerpo}`),
+            satoriDiv({ fontFamily: datos.cuerpo, fontSize: 18, color: '#1A1618', lineHeight: 1.38 }, datos.descripcionCorta.slice(0, 125)),
+            satoriDiv({ fontFamily: datos.cuerpo, fontSize: 15, color: '#665E61' }, 'Aa Bb Cc Dd Ee Ññ Áéíóú · Lectura limpia en celular'),
+          ),
+        ),
+      ),
+      // 4. Voz y usos
+      satoriDiv(
+        { flexDirection: 'column', gap: 14 },
+        secTitulo('4. Voz de marca y usos correctos'),
+        satoriDiv(
+          { flexDirection: 'row', gap: 20, width: '100%' },
+          satoriDiv(
+            {
+              flex: 1,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              border: `2px solid ${hexARgba(tinta, 0.1)}`,
+              padding: 22,
+              flexDirection: 'column',
+              gap: 10,
+            },
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, 'CÓMO HABLA TU MARCA'),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 17, color: '#1A1618', lineHeight: 1.35 }, `Tono: ${datos.tono.slice(0, 110)}`),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#166534' }, `Sí usar: ${datos.palabrasSi.map((p) => `"${p}"`).join(' · ')}`),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#991B1B' }, `Mejor evitar: ${datos.palabrasNo.map((p) => `"${p}"`).join(' · ')}`),
+          ),
+          satoriDiv(
+            {
+              flex: 1,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              border: `2px solid ${hexARgba(tinta, 0.1)}`,
+              padding: 22,
+              flexDirection: 'column',
+              gap: 10,
+            },
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, 'REGLAS RÁPIDAS DE USO'),
+            ...datos.reglas.map((regla) =>
+              satoriDiv(
+                { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+                satoriDiv({ width: 8, height: 8, borderRadius: 99, backgroundColor: c.primario, marginTop: 7, flexShrink: 0 }),
+                satoriDiv({ fontFamily: datos.cuerpo, fontSize: 15, color: '#2A2628', lineHeight: 1.35 }, regla),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    // Pie
+    satoriDiv(
+      {
+        width: 1200,
+        paddingTop: 14,
+        paddingBottom: 22,
+        paddingLeft: 64,
+        paddingRight: 64,
+        borderTop: `1px solid ${hexARgba(tinta, 0.18)}`,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+      },
+      satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: tinta }, `${datos.nombre} · Manual de marca de una página`),
+      satoriDiv({ fontFamily: datos.cuerpo, fontSize: 14, color: '#665E61' }, 'Listo para imprenta, letreros y redes'),
+    ),
+  );
+
+  return renderizarArbolSatori(arbol, 1200, 1553, [datos.titulos, datos.cuerpo], 'png');
+}
+
+export const construirManualMarca: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
+  await ctx.avance('Juntando tu logo y colores…', 0.2);
+
+  const nombre = nombreNegocio(ctx);
+  const slug = slugificar(nombre);
+  const kit = ctx.kit;
+  const datos = recopilarDatosManual(ctx, kit);
+  const logos = await obtenerPngsLogo(ctx, nombre, kit);
+
+  await ctx.avance('Armando tu manual en PDF…', 0.55);
+
+  const [pdfBytes, vistaPngBytes] = await Promise.all([
+    construirPdfManual(datos, kit, logos),
+    construirVistaPreviaManualPng(datos, kit, logos),
+  ]);
+
+  await ctx.avance('Guardando tu manual…', 0.85);
+
+  const [pdfRef, vistaRef, miniatura] = await Promise.all([
+    ctx.archivos.guardar({
+      nombre: `manual-de-marca-${slug}.pdf`,
+      mime: 'application/pdf',
+      bytes: pdfBytes,
+      origen: 'generado',
+    }),
+    ctx.archivos.guardar({
+      nombre: `manual-de-marca-${slug}-vista.png`,
+      mime: 'image/png',
+      bytes: vistaPngBytes,
+      origen: 'generado',
+    }),
+    guardarMiniaturaMarca(ctx, {
+      nombreArchivo: 'miniatura-manual.png',
+      kit,
+      etiqueta: 'PDF 1 pág.',
+      titulo: 'Manual de marca',
+      barrasColores: datos.colores.map((c) => c.hex),
+    }),
+  ]);
+
+  return {
+    titulo: 'Tu manual de marca',
+    contenido: datos,
+    vista: [
+      {
+        tipo: 'imagen',
+        titulo: 'Tu manual de una página',
+        url: vistaRef.url,
+        alt: `Vista previa del manual de marca de ${nombre}`,
+        fondo: 'claro',
+      },
+      {
+        tipo: 'archivo',
+        titulo: 'Descarga tu manual en PDF',
+        archivo: pdfRef,
+        vistaUrl: vistaRef.url,
+      },
+      {
+        tipo: 'texto',
+        texto: 'Mándaselo a quien te diseñe un letrero, cajas, tarjetas o anuncios para que tu negocio se vea siempre igual de cuidado.',
+      },
+    ],
+    archivos: [pdfRef, vistaRef],
+    miniatura,
+    salidas: { descargar: true, conectar: 'no' },
+    inspeccion: {
+      rubrica: [
+        'Manual completo en una sola página: logo (color, blanco e ícono), paleta con HEX y RGB, tipografías, voz de marca y reglas de uso.',
+        'Todos los textos se leen sin encimarse ni cortarse, con acentos y ñ correctos.',
+        'Coincide exactamente con los colores, fuentes y nombre del negocio.',
+      ].join('\n'),
+      material: [imagen(vistaPngBytes, 'image/png')],
+    },
+  };
+};

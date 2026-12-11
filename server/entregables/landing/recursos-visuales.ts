@@ -1,0 +1,165 @@
+/**
+ * Generación de QR (con `qrcode`) y miniaturas de vista previa (usando `motorPlantillas` del carril E
+ * con respaldo geométrico vía `svgAPng` y respaldo silencioso a null si el motor falla).
+ */
+import QRCode from 'qrcode';
+import { motorPlantillas } from '../../render';
+import type { KitMarca } from '../../tipos';
+import type { ContenidoLanding, ContenidoLigaUnica } from './esquema';
+import {
+  asegurarContraste,
+  hexARgba,
+  mezclarHex,
+  parBotonContraste,
+  validarColorHex,
+} from './seguridad';
+
+/** Genera un código QR en PNG (600×600) con los colores de marca y alto contraste para escaneo seguro. */
+export async function generarQrPng(destino: string, colorPrimario?: string): Promise<Uint8Array> {
+  const colorOscuro = asegurarContraste(validarColorHex(colorPrimario, '#1F2937'), '#FFFFFF', 7.0);
+  const buffer = await QRCode.toBuffer(destino, {
+    type: 'png',
+    width: 600,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: {
+      dark: colorOscuro,
+      light: '#FFFFFF',
+    },
+  });
+  return new Uint8Array(buffer);
+}
+
+function recortar(texto: string, max: number): string {
+  const limpio = texto.replace(/\s+/g, ' ').trim();
+  if (limpio.length <= max) return limpio;
+  return `${limpio.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * Genera la miniatura de la landing usando `motorPlantillas.componer` (carril E) con las fuentes y
+ * colores reales de `kit`. Si falla, usa un wireframe geométrico sin texto en `svgAPng` y si no, null.
+ */
+export async function generarMiniaturaLanding(
+  contenido: ContenidoLanding,
+  kit: KitMarca,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
+  // 1. Intento principal: portada tipográfica real con satori + resvg del carril E
+  try {
+    const compuesta = await motorPlantillas.componer({
+      formato: 'horizontal',
+      plantilla: 'auto',
+      kit,
+      etiqueta: 'Tu página web',
+      titulo: recortar(contenido.heroe.titular, 54),
+      texto: recortar(contenido.heroe.subtitulo, 110),
+      llamada: recortar(contenido.heroe.ctaPrincipal, 28),
+      salida: 'jpeg',
+    });
+    if (compuesta?.bytes && compuesta.bytes.byteLength > 0) {
+      return { bytes: compuesta.bytes, mime: compuesta.mime };
+    }
+  } catch {
+    // sigue al respaldo geométrico
+  }
+
+  // 2. Respaldo geométrico puro (sin <text>, 100% seguro en resvg-wasm sin fuentes del sistema)
+  const par = parBotonContraste(validarColorHex(kit.colores.primario, '#1F3A5F'));
+  const primario = par.fondo;
+  const secundario = validarColorHex(kit.colores.secundario, '#2E4F7A');
+  const acento = validarColorHex(kit.colores.acento, '#D97706');
+  const fondo = validarColorHex(kit.colores.fondo, '#FFFDF9');
+  const texto = asegurarContraste(validarColorHex(kit.colores.texto, '#231F20'), fondo, 4.5);
+  const suave = mezclarHex(primario, fondo, 0.12);
+  const borde = mezclarHex(texto, fondo, 0.14);
+  const tieneWhatsapp = Boolean(contenido.contacto.whatsapp);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 288" width="384" height="288">
+  <rect width="384" height="288" rx="14" fill="${fondo}"/>
+  <rect x="0" y="0" width="384" height="36" fill="${primario}"/>
+  <circle cx="18" cy="18" r="4.5" fill="${hexARgba(par.texto, 0.6)}"/>
+  <circle cx="32" cy="18" r="4.5" fill="${hexARgba(par.texto, 0.6)}"/>
+  <circle cx="46" cy="18" r="4.5" fill="${hexARgba(par.texto, 0.6)}"/>
+  <rect x="64" y="13" width="110" height="10" rx="5" fill="${hexARgba(par.texto, 0.85)}"/>
+  <rect x="20" y="52" width="344" height="104" rx="12" fill="${suave}" stroke="${borde}" stroke-width="1"/>
+  <rect x="34" y="66" width="84" height="12" rx="6" fill="${acento}"/>
+  <rect x="34" y="88" width="230" height="14" rx="5" fill="${texto}" opacity="0.88"/>
+  <rect x="34" y="108" width="175" height="9" rx="4" fill="${texto}" opacity="0.45"/>
+  <rect x="34" y="126" width="118" height="20" rx="10" fill="${primario}"/>
+  <rect x="20" y="170" width="106" height="94" rx="10" fill="#FFFFFF" stroke="${borde}" stroke-width="1"/>
+  <rect x="32" y="184" width="24" height="24" rx="6" fill="${primario}" opacity="0.22"/>
+  <rect x="32" y="218" width="76" height="8" rx="4" fill="${texto}" opacity="0.72"/>
+  <rect x="32" y="234" width="60" height="6" rx="3" fill="${texto}" opacity="0.32"/>
+  <rect x="139" y="170" width="106" height="94" rx="10" fill="#FFFFFF" stroke="${borde}" stroke-width="1"/>
+  <rect x="151" y="184" width="24" height="24" rx="6" fill="${secundario}" opacity="0.24"/>
+  <rect x="151" y="218" width="72" height="8" rx="4" fill="${texto}" opacity="0.72"/>
+  <rect x="151" y="234" width="56" height="6" rx="3" fill="${texto}" opacity="0.32"/>
+  <rect x="258" y="170" width="106" height="94" rx="10" fill="#FFFFFF" stroke="${borde}" stroke-width="1"/>
+  <rect x="270" y="184" width="24" height="24" rx="6" fill="${acento}" opacity="0.3"/>
+  <rect x="270" y="218" width="70" height="8" rx="4" fill="${texto}" opacity="0.72"/>
+  <rect x="270" y="234" width="58" height="6" rx="3" fill="${texto}" opacity="0.32"/>
+  ${tieneWhatsapp ? '<circle cx="354" cy="258" r="16" fill="#128C4A"/><path d="M348 258l4 4 8-8" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' : ''}
+</svg>`;
+
+  try {
+    const png = await motorPlantillas.svgAPng(svg, 384);
+    if (png && png.byteLength > 0) {
+      return { bytes: png, mime: 'image/png' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Miniatura para la liga única, usando `motorPlantillas` con respaldo geométrico y luego null. */
+export async function generarMiniaturaLiga(
+  contenido: ContenidoLigaUnica,
+  kit: KitMarca,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
+  try {
+    const compuesta = await motorPlantillas.componer({
+      formato: 'cuadrado',
+      plantilla: 'auto',
+      kit,
+      etiqueta: 'Tu liga única',
+      titulo: recortar(contenido.nombre, 40),
+      texto: recortar(contenido.subtitulo, 90),
+      llamada: `${contenido.enlaces.length} enlaces listos`,
+      salida: 'jpeg',
+    });
+    if (compuesta?.bytes && compuesta.bytes.byteLength > 0) {
+      return { bytes: compuesta.bytes, mime: compuesta.mime };
+    }
+  } catch {
+    // sigue al respaldo geométrico
+  }
+
+  const par = parBotonContraste(validarColorHex(kit.colores.primario, '#1F3A5F'));
+  const primario = par.fondo;
+  const acento = validarColorHex(kit.colores.acento, '#D97706');
+  const fondo = validarColorHex(kit.colores.fondo, '#FFFDF9');
+  const texto = asegurarContraste(validarColorHex(kit.colores.texto, '#231F20'), fondo, 4.5);
+  const borde = mezclarHex(texto, fondo, 0.14);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 288" width="384" height="288">
+  <rect width="384" height="288" rx="14" fill="${fondo}"/>
+  <rect x="108" y="16" width="168" height="256" rx="20" fill="#FFFFFF" stroke="${borde}" stroke-width="1.5"/>
+  <circle cx="192" cy="56" r="22" fill="${primario}"/>
+  <rect x="148" y="88" width="88" height="10" rx="5" fill="${texto}" opacity="0.8"/>
+  <rect x="128" y="114" width="128" height="28" rx="10" fill="${primario}"/>
+  <rect x="128" y="152" width="128" height="26" rx="10" fill="${mezclarHex(primario, '#FFFFFF', 0.12)}" stroke="${borde}"/>
+  <rect x="128" y="188" width="128" height="26" rx="10" fill="${mezclarHex(acento, '#FFFFFF', 0.14)}" stroke="${borde}"/>
+  <rect x="128" y="224" width="128" height="26" rx="10" fill="${mezclarHex(primario, '#FFFFFF', 0.08)}" stroke="${borde}"/>
+</svg>`;
+
+  try {
+    const png = await motorPlantillas.svgAPng(svg, 384);
+    if (png && png.byteLength > 0) {
+      return { bytes: png, mime: 'image/png' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

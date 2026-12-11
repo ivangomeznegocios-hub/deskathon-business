@@ -1,0 +1,175 @@
+/**
+ * HORMIGUITA DE PUBLICIDAD (P1, versión reducida) · ¿se anuncia hoy? y ¿dónde le conviene anunciarse?
+ * Revisa la biblioteca pública de anuncios de Meta (Facebook e Instagram) de su página confirmada y, si no se
+ * puede, se lo pregunta al dueño con botones. Carril C.
+ */
+import type { BotonRapido } from '../../shared/contrato';
+import type { Revisora } from '../tipos';
+import { anunciosActivos, bibliotecaAnunciosUrl, type AnunciosLeidos } from '../herramientas/apify';
+import type { LecturaPaginaAmplia } from '../herramientas/pagina';
+import { conTope } from '../herramientas/red';
+import { correrRevisora, ev, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { activosDe, asegurarSitio, esDelHilo } from './lecturas';
+import { redesSugeridas } from './redes';
+
+interface DatosPublicidad {
+  sitio: LecturaPaginaAmplia | null;
+  anuncios: AnunciosLeidos | null;
+  motivo: string | null;
+  /** Lo que dijo el dueño, si ya lo dijo. */
+  respuesta: 'si' | 'no' | 'antes' | null;
+  paginaFacebook: string | null;
+}
+
+const datos = new WeakMap<Revision, DatosPublicidad>();
+
+const FRASES: Record<string, string> = { 'publicidad.anuncios': 'Buscando tus anuncios…' };
+
+const BOTONES: BotonRapido[] = [
+  { valor: 'anuncios_si', texto: 'Sí, ahorita sí' },
+  { valor: 'anuncios_no', texto: 'No' },
+  { valor: 'anuncios_antes', texto: 'Antes sí, ya no' },
+];
+
+const PREGUNTA = '¿Hoy pagas anuncios en internet (Facebook, Instagram, Google o TikTok)?';
+
+/** Respuesta del dueño: anotada en notas desde el chat ("anuncios": "si" | "no" | "antes"…). */
+function respuestaAnuncios(r: Revision): 'si' | 'no' | 'antes' | null {
+  const nota = Object.entries(r.ctx.negocio.perfil.notas ?? {}).find(([k]) => /anuncio|publicidad|ads\b|pauta/i.test(k))?.[1];
+  if (!nota) return null;
+  const v = nota.toLowerCase().trim();
+  if (/antes|ya no|anuncios_antes/.test(v)) return 'antes';
+  if (/^s[ií]\b|anuncios_si|ahorita s/.test(v)) return 'si';
+  if (/^no\b|anuncios_no|nunca/.test(v)) return 'no';
+  return null;
+}
+
+/** Dónde le conviene anunciarse, según su tipo de negocio. */
+export function dondeAnunciarse(r: Revision): { donde: string; porque: string } {
+  const n = r.ctx.negocio;
+  const sug = redesSugeridas({ ...n, queVende: n.perfil.queVende ?? null });
+  if (sug.tipo === 'servicio a empresas' || sug.tipo === 'maquila o manufactura') {
+    return { donde: 'Google (anuncios en búsquedas)', porque: 'las empresas buscan proveedores en Google cuando ya necesitan comprar' };
+  }
+  if (sug.tipo === 'producto en línea' || sug.tipo === 'hecho a pedido') {
+    return { donde: 'Instagram y Facebook (Meta), y después Google', porque: 'tus productos se venden por los ojos y Meta deja mostrarlos a quien le interesa, en todo el país' };
+  }
+  return { donde: `Facebook e Instagram (Meta), solo cerca de ${n.ciudad ?? 'tu negocio'}`, porque: 'con poco dinero llegas a gente de tu zona, que es la que te puede comprar' };
+}
+
+async function leer(r: Revision): Promise<void> {
+  const fb = activosDe(r, 'facebook').find((a) => !esDelHilo(a)) ?? activosDe(r, 'facebook')[0] ?? null;
+  const d: DatosPublicidad = { sitio: null, anuncios: null, motivo: null, respuesta: respuestaAnuncios(r), paginaFacebook: fb?.url ?? null };
+  datos.set(r, d);
+  const [sitio, anuncios] = await Promise.all([
+    seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null }),
+    fb
+      ? seguro(r, 'Anuncios', () => conTope(anunciosActivos(fb.url, r.ctx.negocio.nombre, { tiempoMs: 60_000 }), 65_000, { lectura: null, motivo: 'El lector tardó demasiado.' }), { lectura: null, motivo: 'No se pudo revisar.' })
+      : Promise.resolve({ lectura: null, motivo: 'No hay una página de Facebook confirmada.' }),
+  ]);
+  d.sitio = sitio.lectura;
+  d.anuncios = anuncios.lectura;
+  d.motivo = anuncios.motivo;
+  if (d.anuncios) {
+    r.leida(d.anuncios.pagina, 'Biblioteca de anuncios de Meta');
+    r.nota(`Biblioteca de anuncios de Meta (${d.anuncios.pagina}): ${d.anuncios.activos} anuncios activos hoy.`);
+  } else r.nota(`Anuncios: no se pudo revisar la biblioteca de Meta (${d.motivo}).`);
+}
+
+async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
+  const d = datos.get(r);
+  if (!d || !r.tiene('publicidad.anuncios')) return [];
+  const conviene = dondeAnunciarse(r);
+  const tieneDestino = !!(d.sitio?.abre || r.ctx.negocio.whatsapp);
+  const detalle = `Dónde te conviene: ${conviene.donde}, porque ${conviene.porque}.${tieneDestino ? '' : ' Antes de pagar anuncios, ten a dónde llegan: tu WhatsApp o tu página.'}`;
+  if (d.anuncios) {
+    const n = d.anuncios.activos;
+    const evidencia = ev.medicion('Biblioteca de anuncios de Meta', `Revisamos la biblioteca pública de anuncios de Meta para ${d.anuncios.pagina} el ${r.fecha}: ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram.`, d.anuncios.bibliotecaUrl);
+    if (n > 0) {
+      return [
+        {
+          camara: 'publicidad.anuncios',
+          semaforo: tieneDestino ? 'verde' : 'amarillo',
+          resumen: tieneDestino
+            ? `Hoy tienes ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram. ¡Bien! Te dejamos ideas para que rindan más.`
+            : `Tienes ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'}, pero no encontramos una página ni un WhatsApp a donde lleguen los interesados.`,
+          detalle,
+          evidencias: [evidencia],
+          firmeza: 'firme',
+        },
+      ];
+    }
+    if (d.respuesta === 'si') {
+      return [
+        {
+          camara: 'publicidad.anuncios',
+          semaforo: 'amarillo',
+          resumen: 'Nos dijiste que sí te anuncias, pero hoy no vemos anuncios activos de tu página en Facebook ni en Instagram (quizá son de Google o TikTok).',
+          detalle,
+          evidencias: [evidencia, ev.dueno('A "¿Hoy pagas anuncios en internet?" contestaste: Sí.')],
+          firmeza: 'firme',
+        },
+      ];
+    }
+    return [
+      {
+        camara: 'publicidad.anuncios',
+        semaforo: 'rojo',
+        resumen: `Hoy no tienes anuncios activos en Facebook ni en Instagram. Con poco presupuesto, bien dirigido, te pueden encontrar clientes nuevos.`,
+        detalle,
+        evidencias: [evidencia],
+        firmeza: 'firme',
+      },
+    ];
+  }
+  if (d.respuesta) {
+    const dicho = d.respuesta === 'si' ? 'Sí' : d.respuesta === 'no' ? 'No' : 'Antes sí, ya no';
+    const evidencia = ev.dueno(`A "¿Hoy pagas anuncios en internet?" contestaste: ${dicho}.`);
+    if (d.respuesta === 'si') {
+      return [
+        {
+          camara: 'publicidad.anuncios',
+          semaforo: tieneDestino ? 'verde' : 'amarillo',
+          resumen: tieneDestino ? 'Nos dijiste que sí te anuncias. Te dejamos ideas para que tus anuncios rindan más.' : 'Te anuncias, pero no encontramos a dónde llegan los interesados (una página o tu WhatsApp).',
+          detalle,
+          evidencias: [evidencia],
+          firmeza: 'firme',
+        },
+      ];
+    }
+    return [
+      {
+        camara: 'publicidad.anuncios',
+        semaforo: 'rojo',
+        resumen: d.respuesta === 'antes' ? 'Ya no te anuncias. Te dejamos anuncios listos para volver con poco presupuesto y bien dirigido.' : 'Todavía no te anuncias. Te dejamos anuncios listos para empezar con poco presupuesto y bien dirigido.',
+        detalle,
+        evidencias: [evidencia],
+        firmeza: 'firme',
+      },
+    ];
+  }
+  // No se pudo revisar ni lo sabemos: se pregunta con botones (se puede dejar para después).
+  if (r.abierta('publicidad.anuncios')) {
+    await r.cerrar('publicidad.anuncios', { semaforo: 'gris', porque: d.paginaFacebook ? 'Hoy no pude revisar la biblioteca pública de anuncios.' : 'No tengo tu página de Facebook para revisar tus anuncios.', necesita: { tipo: 'dato', texto: PREGUNTA } });
+    await r.ctx
+      .decir('Una pregunta rápida: ¿hoy pagas anuncios en internet (Facebook, Instagram, Google o TikTok)? Si no quieres contestar ahorita, no pasa nada.', { botones: BOTONES, pide: { tipo: 'dato', texto: PREGUNTA }, camara: 'publicidad.anuncios' })
+      .catch(() => undefined);
+  }
+  return [];
+}
+
+const DEFINICION: DefinicionRevisora = {
+  hormiga: 'publicidad',
+  frases: FRASES,
+  leer,
+  dictaminar,
+  // Todo lo medible ya quedó cerrado con código: no hace falta gastar en el agente.
+  agente: async () => null,
+};
+
+export const revisarPublicidad: Revisora = async (ctx) => {
+  await correrRevisora(ctx, DEFINICION);
+};
+
+/** Solo para pruebas. */
+export const _publicidad = { respuestaAnuncios, bibliotecaAnunciosUrl };

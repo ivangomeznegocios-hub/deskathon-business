@@ -1,0 +1,400 @@
+/**
+ * LECTURAS COMPARTIDAS · cada rama pide lo que necesita y aquí se lee una sola vez:
+ * se reutiliza lo que ya está fresco en `ctx.lecturas`, se registran las fuentes, se bajan las imágenes
+ * de los perfiles confirmados y se guarda la lectura para las constructoras (D, E y F).
+ * Carril C.
+ */
+import type { Activo, TipoActivo } from '../../shared/contrato';
+import { kitNeutro, mezclarKit } from '../nucleo/kit';
+import { normalizarUrl } from '../nucleo/evidencia';
+import type { KitMarca, LecturaPerfil, PerfilNegocio } from '../tipos';
+import { buscarFichas, fichaCoincide, hayApify, leerPerfilConMotivo, type LecturaFichaAmplia, type LecturaPerfilAmplia, type RedApify } from '../herramientas/apify';
+import { clasificarRed, leerPagina, type LecturaPaginaAmplia } from '../herramientas/pagina';
+import { conTope, fechaCorta } from '../herramientas/red';
+import { formatoTelefono, telefonoMx } from '../herramientas/texto';
+import type { Revision } from './comun';
+
+const FRESCO_MS = 6 * 3_600_000;
+/** Si hoy no se puede volver a leer, una lectura de hasta 7 días sirve (y se dice de cuándo es). */
+const RESPALDO_MS = 7 * 86_400_000;
+
+function fresca(leidoEn: string | null | undefined, ms = FRESCO_MS): boolean {
+  const t = leidoEn ? Date.parse(leidoEn) : NaN;
+  return Number.isFinite(t) && Date.now() - t < ms;
+}
+
+function misma(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = a ? normalizarUrl(a) : null;
+  const y = b ? normalizarUrl(b) : null;
+  return !!x && x === y;
+}
+
+/** Activos que salieron de un enlace que el dueño pegó en el chat de esta hormiguita. */
+const DEL_HILO = new WeakSet<Activo>();
+const hiloLeido = new WeakMap<Revision, Activo[]>();
+
+/**
+ * Enlaces de perfiles (y de su ficha de Google Maps) que el dueño pegó en el chat de esta hormiguita.
+ * Lo que pega el dueño cuenta como suyo (así nace un activo del dueño): se usa en la siguiente revisión.
+ */
+export function enlacesDelHilo(r: Revision): Activo[] {
+  const previo = hiloLeido.get(r);
+  if (previo) return previo;
+  const res: Activo[] = [];
+  for (const m of r.ctx.hilo ?? []) {
+    if (m.autor !== 'dueno') continue;
+    for (const crudo of m.texto.match(/https?:\/\/[^\s<>"')]+/gi) ?? []) {
+      const url = crudo.replace(/[.,;:!?]+$/, '');
+      const red = clasificarRed(url);
+      const tipo: TipoActivo | null = red && ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'x', 'pinterest'].includes(red.red) ? (red.red as TipoActivo) : /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|g\.page\//i.test(url) ? 'google_maps' : null;
+      if (!tipo) continue;
+      const limpia = red?.url ?? url;
+      if (res.some((a) => a.url === limpia) || r.ctx.activos.some((a) => misma(a.url, limpia))) continue;
+      const a: Activo = { id: `hilo-${res.length + 1}`, tipo, url: limpia, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null };
+      DEL_HILO.add(a);
+      res.push(a);
+    }
+  }
+  hiloLeido.set(r, res);
+  return res;
+}
+
+/** ¿Este activo salió del chat (y no de la lista confirmada)? Para citarlo como dato del dueño. */
+export function esDelHilo(a: Activo): boolean {
+  return DEL_HILO.has(a);
+}
+
+/** Activos confirmados de un tipo (+ los enlaces que el dueño pegó en el chat de esta hormiguita). */
+export function activosDe(r: Revision, tipos: TipoActivo | TipoActivo[]): Activo[] {
+  const t = Array.isArray(tipos) ? tipos : [tipos];
+  const confirmados = r.ctx.activos.filter((a) => t.includes(a.tipo) && (a.confirmado ?? 'si') === 'si');
+  return [...confirmados, ...enlacesDelHilo(r).filter((a) => t.includes(a.tipo) && !confirmados.some((c) => c.tipo === a.tipo))];
+}
+
+/** Tiempo para una lectura, dejando margen para el agente. */
+function tiempoLectura(r: Revision, deseado: number): number {
+  return Math.max(10_000, Math.min(deseado, r.ctx.quedaMs() - 100_000));
+}
+
+/* ═══════════════════════════ Página ═══════════════════════════ */
+
+export interface SitioLeido {
+  activo: Activo | null;
+  lectura: LecturaPaginaAmplia | null;
+}
+
+export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Promise<SitioLeido> {
+  const activo = activosDe(r, 'sitio')[0] ?? null;
+  if (!activo) {
+    r.nota('Página: no hay una página confirmada como tuya.');
+    return { activo: null, lectura: null };
+  }
+  const previa = r.ctx.lecturas.sitio as LecturaPaginaAmplia | undefined;
+  if (previa && misma(previa.url, activo.url) && fresca(previa.leidoEn) && (!o.velocidad || previa.velocidadMovil != null || 'motivoVelocidad' in previa)) {
+    registrarSitio(r, previa);
+    r.nota(`Página ${activo.url}: uso la lectura de hace un rato (${previa.abre ? 'abrió' : 'no abrió'}).`);
+    return { activo, lectura: previa };
+  }
+  await r.avance(o.velocidad ? 'Midiendo tu página…' : 'Leyendo tu página…');
+  const l = await leerPagina(activo.url, { archivos: r.ctx.archivos, velocidad: o.velocidad, tiempoMs: tiempoLectura(r, o.velocidad ? 80_000 : 25_000) });
+  registrarSitio(r, l);
+  await r.ctx.guardarLectura('sitio', l).catch(() => undefined);
+  r.nota(
+    l.abre
+      ? `Página ${activo.url}: abrió (${l.respuestaMs ?? '?'} ms, ${l.pesoKb ?? '?'} KB). Velocidad en celular: ${l.velocidadMovil ?? `sin medir (${l.motivoVelocidad ?? 'sin dato'})`}.`
+      : `Página ${activo.url}: no abrió (${l.motivo}).`,
+  );
+  return { activo, lectura: l };
+}
+
+function registrarSitio(r: Revision, l: LecturaPaginaAmplia): void {
+  if (!l.abre) return;
+  r.leida(l.url, l.titulo);
+  if (l.urlFinal) r.leida(l.urlFinal, l.titulo);
+}
+
+/* ═══════════════════════════ Redes ═══════════════════════════ */
+
+export interface RedLeida {
+  red: RedApify;
+  activo: Activo | null;
+  lectura: LecturaPerfilAmplia | null;
+  motivo: string | null;
+}
+
+const NOMBRE_RED: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
+
+/**
+ * Imágenes que se bajan de cada perfil. Es la misma cantidad para todas las ramas: así, la lectura que quede
+ * guardada al final (la de cualquier rama) trae siempre las mismas fotos para las constructoras.
+ */
+const IMAGENES: Record<RedApify, number> = { instagram: 6, facebook: 3, tiktok: 3 };
+
+export async function asegurarRed(r: Revision, red: RedApify): Promise<RedLeida> {
+  const activo = activosDe(r, red)[0] ?? null;
+  if (!activo) return { red, activo: null, lectura: null, motivo: 'No hay un perfil confirmado.' };
+  const previa = r.ctx.lecturas[red] as LecturaPerfilAmplia | undefined;
+  if (previa && fresca(previa.leidoEn) && (misma(previa.url, activo.url) || previa.comoSeLeyo === 'captura')) {
+    registrarPerfil(r, previa);
+    r.nota(`${NOMBRE_RED[red]}: uso la lectura de hace un rato.`);
+    return { red, activo, lectura: previa, motivo: null };
+  }
+  // Respaldo: una lectura anterior del mismo perfil (hasta 7 días), por si hoy no se puede leer.
+  const respaldo = previa && previa.comoSeLeyo !== 'captura' && misma(previa.url, activo.url) && fresca(previa.leidoEn, RESPALDO_MS) ? previa : null;
+  const usarRespaldo = (motivo: string): RedLeida => {
+    if (!respaldo) return { red, activo, lectura: null, motivo };
+    registrarPerfil(r, respaldo);
+    r.nota(`${NOMBRE_RED[red]}: hoy no se pudo volver a leer (${motivo}); uso la lectura del ${fechaCorta(new Date(respaldo.leidoEn))}.`);
+    return { red, activo, lectura: respaldo, motivo: null };
+  };
+  if (!hayApify()) {
+    r.nota(`${NOMBRE_RED[red]} (${activo.url}): hoy no tengo con qué leerlo por mi cuenta.`);
+    return usarRespaldo('Hoy no pude leer tu perfil por mi cuenta.');
+  }
+  await r.avance(`Leyendo tu ${NOMBRE_RED[red]}…`);
+  const res = await conTope(leerPerfilConMotivo(red, activo.url, { tiempoMs: tiempoLectura(r, 75_000) }), tiempoLectura(r, 80_000), { lectura: null, motivo: 'El lector tardó demasiado.' });
+  if (!res.lectura) {
+    r.nota(`${NOMBRE_RED[red]} (${activo.url}): no se pudo leer (${res.motivo}).`);
+    return usarRespaldo(res.motivo ?? 'No se pudo leer.');
+  }
+  const l = res.lectura;
+  await bajarImagenes(r, l, IMAGENES[red]);
+  registrarPerfil(r, l);
+  await r.ctx.guardarLectura(red, l as LecturaPerfil).catch(() => undefined);
+  r.nota(`${NOMBRE_RED[red]} (${l.url}): leído. ${l.seguidores ?? '?'} seguidores, ${l.publicaciones.length} publicaciones recientes leídas, última: ${l.ultimaPublicacion ?? 'sin fecha'}.`);
+  return { red, activo, lectura: l, motivo: null };
+}
+
+function registrarPerfil(r: Revision, l: LecturaPerfil): void {
+  if (l.comoSeLeyo === 'captura') return;
+  r.leida(l.url, l.nombre);
+  for (const p of l.publicaciones) if (p.url) r.leida(p.url, null);
+}
+
+async function bajarImagenes(r: Revision, l: LecturaPerfilAmplia, cuantas: number): Promise<void> {
+  const tareas: Promise<unknown>[] = [];
+  if (l.fotoPerfilUrl && !l.fotoPerfilId) {
+    tareas.push(
+      conTope(r.ctx.archivos.traer(l.fotoPerfilUrl, `${l.red}-foto-perfil.jpg`), 15_000, null).then((a) => {
+        if (a && /^image\//.test(a.mime)) l.fotoPerfilId = a.id;
+      }),
+    );
+  }
+  l.publicaciones
+    .filter((p) => p.imagenUrl && !p.imagenId)
+    .slice(0, cuantas)
+    .forEach((p, i) => {
+      tareas.push(
+        conTope(r.ctx.archivos.traer(p.imagenUrl as string, `${l.red}-publicacion-${i + 1}.jpg`), 15_000, null).then((a) => {
+          if (a && /^image\//.test(a.mime)) p.imagenId = a.id;
+        }),
+      );
+    });
+  await Promise.all(tareas);
+}
+
+/* ═══════════════════════════ Google Maps ═══════════════════════════ */
+
+export interface FichaLeida {
+  activo: Activo | null;
+  ficha: LecturaFichaAmplia | null;
+  /** Cómo se llegó a la ficha. */
+  como: 'enlace' | 'busqueda' | null;
+  /** Si se encontró por búsqueda: por qué creemos que es suya. */
+  coincidePor: string[];
+  /** Fichas parecidas que NO pudimos confirmar como suyas (para preguntarle). */
+  dudosas: LecturaFichaAmplia[];
+  motivo: string | null;
+  /** Qué se buscó (para la evidencia de "no encontramos"). */
+  busqueda: string | null;
+}
+
+export async function asegurarFicha(
+  r: Revision,
+  o: { buscar: boolean; telefonos?: (string | null | undefined)[]; sitios?: (string | null | undefined)[]; desdeSitio?: string[] },
+): Promise<FichaLeida> {
+  const activo = activosDe(r, 'google_maps')[0] ?? null;
+  const previa = r.ctx.lecturas.google as LecturaFichaAmplia | undefined;
+  const vacia: FichaLeida = { activo, ficha: null, como: null, coincidePor: [], dudosas: [], motivo: null, busqueda: null };
+  if (previa && fresca(previa.leidoEn) && (!activo || misma(previa.url, activo.url) || previa.comoSeLeyo === 'captura')) {
+    if (previa.comoSeLeyo !== 'captura') r.leida(previa.url, previa.nombre);
+    r.nota('Google Maps: uso la lectura de hace un rato.');
+    return { ...vacia, ficha: previa, como: activo ? 'enlace' : 'busqueda', busqueda: previa.busqueda ?? null };
+  }
+  if (!hayApify()) {
+    r.nota('Google Maps: hoy no tengo con qué leer tu ficha por mi cuenta.');
+    return { ...vacia, motivo: 'Hoy no pude leer Google Maps por mi cuenta.' };
+  }
+  const n = r.ctx.negocio;
+  if (activo) {
+    await r.avance('Abriendo tu ficha de Google…');
+    const res = await conTope(buscarFichas({ url: activo.url }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 1 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
+    const f = res.fichas[0] ?? null;
+    if (!f) {
+      r.nota(`Google Maps (${activo.url}): no se pudo leer (${res.motivo}).`);
+      return { ...vacia, motivo: res.motivo };
+    }
+    r.leida(f.url, f.nombre);
+    r.leida(activo.url, f.nombre);
+    await r.ctx.guardarLectura('google', f).catch(() => undefined);
+    r.nota(`Google Maps: ficha "${f.nombre}" leída. ${f.calificacion ?? '?'} ★ con ${f.totalResenas ?? '?'} reseñas; ${f.resenas.length} reseñas recientes leídas.`);
+    return { ...vacia, ficha: f, como: 'enlace' };
+  }
+  const datosNegocio = {
+    nombre: n.nombre,
+    telefonos: [r.ctx.negocio.perfil.telefono, r.ctx.negocio.whatsapp, ...(o.telefonos ?? [])],
+    sitios: [...activosDe(r, 'sitio').map((a) => a.url), ...(o.sitios ?? [])],
+  };
+  // Su propia página enlaza a Google Maps: se abre ese enlace y se confirma que la ficha coincide con sus datos.
+  const enlaceSitio = (o.desdeSitio ?? []).find((u) => !/\/maps\/embed|output=embed/i.test(u)) ?? null;
+  if (enlaceSitio) {
+    await r.avance('Abriendo tu ficha de Google…');
+    const res = await conTope(buscarFichas({ url: enlaceSitio }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 1 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
+    const f = res.fichas[0] ?? null;
+    const c = f ? fichaCoincide(f, datosNegocio) : null;
+    if (f && c?.coincide) {
+      r.leida(f.url, f.nombre);
+      await r.ctx.guardarLectura('google', f).catch(() => undefined);
+      r.nota(`Google Maps: abrí el enlace de tu página y la ficha "${f.nombre}" coincide por ${c.por.join(' y ')}.`);
+      return { ...vacia, ficha: f, como: 'enlace', coincidePor: c.por };
+    }
+    if (f) r.nota(`Google Maps: el enlace de tu página lleva a "${f.nombre}", pero no coincide con tus datos.`);
+  }
+  if (!o.buscar || !n.nombre) return { ...vacia, motivo: 'No hay una ficha de Google confirmada como tuya.' };
+  const busqueda = [n.nombre, n.ciudad].filter(Boolean).join(' ');
+  await r.avance('Buscándote en Google Maps…');
+  const res = await conTope(buscarFichas({ nombre: n.nombre, ciudad: n.ciudad }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 2 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
+  if (res.fichas.length === 0) {
+    r.nota(`Google Maps: busqué "${busqueda}" y ${res.motivo ?? 'no encontré fichas'}.`);
+    // Solo es "no existe" si la búsqueda sí corrió; si el lector falló, no sabemos.
+    const corrio = !!res.motivo && res.motivo.startsWith('No encontré');
+    return { ...vacia, busqueda: corrio ? busqueda : null, motivo: res.motivo };
+  }
+  for (const f of res.fichas) {
+    const c = fichaCoincide(f, datosNegocio);
+    if (c.coincide) {
+      r.leida(f.url, f.nombre);
+      await r.ctx.guardarLectura('google', f).catch(() => undefined);
+      r.nota(`Google Maps: encontré "${f.nombre}" al buscar "${busqueda}" y coincide por ${c.por.join(' y ')}.`);
+      return { ...vacia, ficha: f, como: 'busqueda', coincidePor: c.por, busqueda };
+    }
+  }
+  for (const f of res.fichas) r.leida(f.url, f.nombre);
+  r.nota(`Google Maps: al buscar "${busqueda}" salieron fichas que no pude confirmar como tuyas: ${res.fichas.map((f) => `"${f.nombre}"`).join(', ')}.`);
+  return { ...vacia, dudosas: res.fichas, busqueda };
+}
+
+/* ═══════════════════════════ Perfil del negocio ═══════════════════════════ */
+
+const FAMILIAS = [
+  'Playfair Display', 'Poppins', 'Montserrat', 'Lora', 'Nunito', 'Bebas Neue', 'DM Serif Display', 'Inter', 'Pacifico', 'Quicksand',
+  'Raleway', 'Oswald', 'Fraunces', 'Caveat', 'Libre Baskerville', 'Josefin Sans', 'Plus Jakarta Sans',
+];
+
+/** Marca detectada de la página (colores y letras que ya usa). null si no hay suficientes datos. */
+export function marcaDetectada(nombre: string | null, sitio: LecturaPaginaAmplia | null): KitMarca | null {
+  if (!sitio?.abre || sitio.colores.length === 0) return null;
+  const base = kitNeutro(nombre);
+  const [primario, secundario, acento] = sitio.colores;
+  const letras = sitio.tipografias.map((t) => FAMILIAS.find((f) => f.toLowerCase() === t.toLowerCase())).filter((f): f is string => !!f);
+  return mezclarKit(
+    base,
+    {
+      colores: { ...base.colores, primario, secundario: secundario ?? base.colores.secundario, acento: acento ?? secundario ?? base.colores.acento },
+      ...(letras.length ? { tipografias: { titulos: letras[0], cuerpo: letras[1] ?? letras[0] } } : {}),
+    },
+    'detectada',
+  );
+}
+
+/** Llena lo que falte del perfil con lo leído de fuentes confirmadas. Nunca pisa lo que ya había. */
+export async function completarPerfil(
+  r: Revision,
+  l: { sitio?: LecturaPaginaAmplia | null; ficha?: LecturaFichaAmplia | null; redes?: (LecturaPerfilAmplia | null)[] },
+): Promise<void> {
+  const p: PerfilNegocio = r.ctx.negocio.perfil;
+  const parche: Partial<PerfilNegocio> = {};
+  const redes = (l.redes ?? []).filter((x): x is LecturaPerfilAmplia => !!x && x.comoSeLeyo !== 'captura');
+  const sitio = l.sitio?.abre ? l.sitio : null;
+  const ficha = l.ficha ?? null;
+  const fb = redes.find((x) => x.red === 'facebook') ?? null;
+
+  if (!p.telefono) {
+    const t = telefonoMx(ficha?.telefono) ?? telefonoMx(sitio?.datosNegocio?.telefono) ?? telefonoMx(sitio?.telefonos[0]) ?? telefonoMx(fb?.telefono);
+    if (t) parche.telefono = formatoTelefono(t);
+  }
+  if (!p.direccion) {
+    const d = ficha?.direccion ?? sitio?.datosNegocio?.direccion ?? fb?.direccion ?? null;
+    if (d) parche.direccion = d;
+  }
+  if (!p.horario) {
+    const h = ficha?.horario?.length ? ficha.horario.join('; ') : sitio?.datosNegocio?.horario.length ? sitio.datosNegocio.horario.join('; ') : null;
+    if (h) parche.horario = h;
+  }
+  if (!p.correo) {
+    const c = sitio?.correos[0] ?? fb?.correo ?? null;
+    if (c) parche.correo = c;
+  }
+  const fotos = redes.flatMap((x) => x.publicaciones.map((pub) => pub.imagenId)).filter((x): x is string => !!x);
+  if (fotos.length) {
+    const todas = [...new Set([...(p.fotos ?? []), ...fotos])].slice(0, 12);
+    if (todas.length !== (p.fotos ?? []).length) parche.fotos = todas;
+  }
+  if (!p.logoActualId) {
+    const logo = sitio?.logoId ?? redes.find((x) => x.red === 'instagram')?.fotoPerfilId ?? fb?.fotoPerfilId ?? null;
+    if (logo) parche.logoActualId = logo;
+  }
+  if (!p.marca || p.marca.origen === 'neutra') {
+    const m = marcaDetectada(r.ctx.negocio.nombre, sitio);
+    if (m) parche.marca = m;
+  }
+  if (Object.keys(parche).length === 0) return;
+  await r.ctx.guardarPerfil(parche).catch(() => undefined);
+  r.nota(`Perfil completado con lo leído: ${Object.keys(parche).join(', ')}.`);
+}
+
+/** Para el modelo: una lectura de perfil sin ruido. */
+export function perfilParaModelo(l: LecturaPerfilAmplia | null): unknown {
+  if (!l) return null;
+  return {
+    red: l.red,
+    url: l.url,
+    usuario: l.usuario,
+    nombre: l.nombre,
+    descripcion: l.descripcion,
+    seguidores: l.seguidores,
+    totalPublicaciones: l.totalPublicaciones,
+    enlaces: l.enlaces?.length ? l.enlaces : l.enlace ? [l.enlace] : [],
+    categoria: l.categoria,
+    esNegocio: l.esNegocio,
+    destacadas: l.destacadas,
+    telefono: l.telefono,
+    correo: l.correo,
+    direccion: l.direccion,
+    ultimaPublicacion: l.ultimaPublicacion,
+    publicacionesLeidas: l.publicacionesLeidas,
+    comoSeLeyo: l.comoSeLeyo,
+    publicaciones: l.publicaciones.slice(0, 12).map((p) => ({
+      fecha: p.fecha?.slice(0, 10) ?? null,
+      tipo: p.tipo,
+      meGusta: p.meGusta,
+      comentarios: p.comentarios,
+      url: p.url,
+      texto: p.texto ? (p.texto.length > 280 ? `${p.texto.slice(0, 279)}…` : p.texto) : null,
+      imagenId: p.imagenId,
+    })),
+  };
+}
+
+/** Para el modelo: la página sin ruido. */
+export function sitioParaModelo(l: LecturaPaginaAmplia | null): unknown {
+  if (!l) return null;
+  const { textoPrincipal, medicion, ...resto } = l;
+  return { ...resto, textoPrincipal: textoPrincipal?.slice(0, 1200) ?? null, medicion };
+}
+
+/** Para el modelo: la ficha sin ruido (reseñas recortadas). */
+export function fichaParaModelo(f: LecturaFichaAmplia | null): unknown {
+  if (!f) return null;
+  return { ...f, resenas: f.resenas.slice(0, 20).map((x) => ({ ...x, texto: x.texto.length > 300 ? `${x.texto.slice(0, 299)}…` : x.texto })) };
+}

@@ -1,0 +1,343 @@
+/*
+ * HORMIGUERO (carril A1) · todas las clases llevan el prefijo hg- para no chocar con el resto.
+ */
+
+/* ───────────── Retrato ───────────── */
+
+.hg-retrato {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+  overflow: visible;
+}
+
+.hg-retrato__b {
+  opacity: 0;
+}
+
+.hg-retrato--trabajando .hg-retrato__a,
+.hg-retrato--te_necesita .hg-retrato__a {
+  animation: hg-alterna-a 0.9s steps(1, end) infinite;
+}
+
+.hg-retrato--trabajando .hg-retrato__b,
+.hg-retrato--te_necesita .hg-retrato__b {
+  animation: hg-alterna-b 0.9s steps(1, end) infinite;
+}
+
+.hg-retrato--listo_para_ver .hg-retrato__a,
+.hg-retrato--termino .hg-retrato__a {
+  animation: hg-alterna-a 2.4s steps(1, end) infinite;
+}
+
+.hg-retrato--listo_para_ver .hg-retrato__b,
+.hg-retrato--termino .hg-retrato__b {
+  animation: hg-alterna-b 2.4s steps(1, end) infinite;
+}
+
+@keyframes hg-alterna-a {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes hg-alterna-b {
+  0% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ───────────── Íconos ───────────── */
+
+.hg-icono {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+}
+
+/* ───────────── Lienzo y capa ───────────── */
+
+.hg-raiz {
+  --hg-borde: #231f20;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 160px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #7b4b2a;
+  scrollbar-width: thin;
+  scrollbar-color: #4e2d16 #9a6338;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hg-mundo {
+  position: relative;
+}
+
+.hg-lienzo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+.hg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Tablero del puntaje en la caseta de la Gerenta. */
+.hg-tablero {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--fuente-pixel);
+  font-weight: 700;
+  line-height: 1;
+  color: #fde68a;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+/* Letrerito con el nombre de cada hormiguita, debajo de su nido. */
+.hg-nido-texto {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.hg-nido-texto span {
+  display: inline-block;
+  padding: 2px 6px 3px;
+  font-family: var(--fuente-pixel);
+  font-weight: 700;
+  font-size: var(--hg-letra, 12px);
+  line-height: 1;
+  white-space: nowrap;
+  color: #231f20;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--hg-borde);
+}
+
+/* ───────────── Cámaras (botones reales) ───────────── */
+
+/* Grupo por túnel (para lectores de pantalla); no estorba a los clics de lo que hay debajo. */
+.hg-rama {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hg-rama > button {
+  pointer-events: auto;
+}
+
+.hg-camara {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 12px 12px 6px 6px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.hg-camara:hover {
+  background: rgba(255, 248, 238, 0.08);
+}
+
+.hg-camara:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 6px var(--hg-borde);
+}
+
+.hg-camara__texto {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: center;
+  font-family: var(--fuente-pixel);
+  font-size: var(--hg-letra, 12px);
+  line-height: 1.12;
+  color: #fff8ee;
+  text-shadow:
+    1px 0 0 var(--hg-borde),
+    -1px 0 0 var(--hg-borde),
+    0 1px 0 var(--hg-borde),
+    0 -1px 0 var(--hg-borde);
+  pointer-events: none;
+}
+
+.hg-camara__texto--viva {
+  left: 2px;
+  right: 2px;
+  height: auto !important;
+  max-height: 2.5em;
+  padding: 1px 4px;
+  color: var(--texto, #231f20);
+  background: #fff8ee;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--hg-borde);
+  text-shadow: none;
+}
+
+.hg-miniatura {
+  position: absolute;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ───────────── Hormiguitas (botones que siguen a su sprite) ───────────── */
+
+.hg-hormiga {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 14px;
+  cursor: pointer;
+  will-change: transform;
+}
+
+.hg-hormiga:disabled {
+  cursor: default;
+}
+
+.hg-hormiga:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 0;
+  box-shadow: 0 0 0 6px var(--hg-borde);
+}
+
+/* ───────────── Globitos de dos palabras ───────────── */
+
+.hg-globo {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -100%);
+  padding: 3px 8px 4px;
+  font-family: var(--fuente-pixel);
+  font-size: calc(var(--hg-letra, 12px) + 1px);
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #231f20;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 2px var(--hg-borde),
+    0 3px 0 2px rgba(35, 31, 32, 0.25);
+  pointer-events: none;
+  animation: hg-flota 1.6s ease-in-out infinite;
+}
+
+.hg-globo::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  background: #ffffff;
+  box-shadow: 2px 2px 0 0 var(--hg-borde);
+  transform: rotate(45deg);
+}
+
+@keyframes hg-flota {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -3px;
+  }
+}
+
+/* ───────────── "Bajar al hormiguero ↓" ───────────── */
+
+.hg-bajar {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 48px;
+  padding: 0 22px;
+  font-family: var(--fuente-pixel);
+  font-weight: 700;
+  font-size: 18px;
+  color: #231f20;
+  background: #fcd34d;
+  border: 3px solid var(--hg-borde);
+  border-radius: 6px;
+  box-shadow:
+    0 5px 0 var(--hg-borde),
+    inset 0 -4px 0 #f59e0b;
+  cursor: pointer;
+  white-space: nowrap;
+  animation: hg-llama 1.6s ease-in-out infinite;
+}
+
+.hg-bajar:hover {
+  background: #fde68a;
+}
+
+.hg-bajar:active {
+  transform: translate(-50%, 4px);
+  box-shadow:
+    0 1px 0 var(--hg-borde),
+    inset 0 -4px 0 #f59e0b;
+}
+
+.hg-bajar:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+}
+
+@keyframes hg-llama {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 3px;
+  }
+}
+
+/* Modo tranquilo: nada se mueve; las poses y las insignias se quedan claras. */
+.hg-raiz--tranquilo .hg-globo,
+.hg-raiz--tranquilo .hg-bajar {
+  animation: none;
+}

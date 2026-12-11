@@ -1,0 +1,200 @@
+/**
+ * RECORRIDO contra un servidor que ya está corriendo (tu máquina o producción). Hace de "dueño": contesta
+ * a la Gerenta, confirma lo que es suyo, y (si se lo pides) aprueba y publica. Imprime cada cosa que pasa.
+ *
+ *   npx tsx pruebas/recorrido.ts                                   servidor local, negocio de ejemplo
+ *   npx tsx pruebas/recorrido.ts --base=https://… --frase="Vendo guitarras, se llama Trastes" --enlaces=instagram.com/trastes
+ *   --aprobar        aprueba cada solución y publica la landing        --minutos=12   tope de espera
+ *   --callado        no imprime cada evento, solo el cierre
+ *
+ * Sale con código 0 si llegó al resumen; 1 si se quedó en el camino.
+ */
+import type { EstadoNegocio, Evento, MensajeVisible } from '../shared/contrato';
+
+const arg = (nombre: string, porDefecto = ''): string => {
+  const hallado = process.argv.find((a) => a.startsWith(`--${nombre}=`));
+  return hallado ? hallado.slice(nombre.length + 3) : porDefecto;
+};
+const bandera = (nombre: string) => process.argv.includes(`--${nombre}`);
+
+const BASE = arg('base', `http://127.0.0.1:${process.env.PUERTO_API ?? 8787}`).replace(/\/$/, '');
+const FRASE = arg('frase', 'Vendo pasteles para bodas, se llama Dulce Lupita');
+const ENLACES = arg('enlaces').split(',').map((e) => e.trim()).filter(Boolean);
+const APROBAR = bandera('aprobar');
+const CALLADO = bandera('callado');
+const TOPE_MS = Number(arg('minutos', '12')) * 60_000;
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const inicio = Date.now();
+const reloj = () => `${String(Math.floor((Date.now() - inicio) / 1000)).padStart(4, ' ')}s`;
+const decir = (texto: string) => console.log(`${reloj()}  ${texto}`);
+
+async function pedir<T>(ruta: string, cuerpo?: unknown): Promise<T> {
+  for (let intento = 1; ; intento++) {
+    try {
+      const r = await fetch(`${BASE}${ruta}`, cuerpo === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(cuerpo) });
+      const texto = await r.text();
+      if (r.status >= 500 && intento < 4) throw new Error(`${r.status}`);
+      if (!r.ok) return Promise.reject(new ErrorDeRespuesta(`${ruta} → ${r.status} ${texto.slice(0, 300)}`));
+      return JSON.parse(texto) as T;
+    } catch (e) {
+      // Un corte de red o un servidor ocupado no tumba el recorrido: se reintenta con calma.
+      if (e instanceof ErrorDeRespuesta || intento >= 4) throw e;
+      await esperar(1500 * intento);
+    }
+  }
+}
+
+class ErrorDeRespuesta extends Error {}
+
+function contar(e: Evento): string | null {
+  const d = e.datos as any;
+  switch (e.tipo) {
+    case 'mensaje.guardado': {
+      const m = d as MensajeVisible;
+      const extras = [m.botones.length ? `[${m.botones.map((b) => b.texto).join(' | ')}]` : '', m.tarjetas.length ? `(${m.tarjetas.length} tarjeta/s)` : '', m.pide ? '(pide algo)' : '', m.adjuntos.length ? `(${m.adjuntos.length} adjunto/s)` : ''].filter(Boolean).join(' ');
+      return `${m.autor === 'dueno' ? 'DUEÑO' : m.hilo.toUpperCase()} → ${m.texto.replace(/\s+/g, ' ').slice(0, 220)} ${extras}`;
+    }
+    case 'hilo.actividad':
+      return d.texto ? `  · ${d.hilo}: ${d.texto}` : null;
+    case 'activo.guardado':
+      return `activo ${d.tipo} ${d.url} (${d.origen}, ${d.confirmado})`;
+    case 'hormiga.llamada':
+      return `¡fum! ${d.clave}: ${d.motivo ?? ''}`;
+    case 'hormiga.descartada':
+      return `hoy no entra ${d.clave}: ${d.motivo ?? ''}`;
+    case 'tunel.creado':
+      return `¡pum! túnel de ${d.hormiga}: ${d.camaras.map((c: any) => c.clave).join(', ')}`;
+    case 'camara.estado':
+      return d.estado === 'revisando' || d.estado === 'construyendo' ? `  · ${d.clave} ${d.estado}: ${d.etiqueta ?? ''}` : `cámara ${d.clave} → ${d.estado}${d.semaforo ? ` (${d.semaforo})` : ''}${d.porque ? ` · ${String(d.porque).slice(0, 140)}` : ''}`;
+    case 'hallazgo.guardado':
+      return `  hallazgo [${d.semaforo}] ${String(d.resumen).slice(0, 140)} · fuentes: ${d.evidencias.map((x: any) => x.url ?? x.tipo).join(', ').slice(0, 160)}`;
+    case 'entregable.listo':
+      return `LISTO ${d.tipo} v${d.version} · ${d.archivos.length} archivo/s · vista: ${d.vista.map((b: any) => b.tipo).join(',')}`;
+    case 'alerta.creada':
+      return `ALERTA ${d.tipo}: ${String(d.texto).slice(0, 160)}`;
+    case 'competidor.guardado':
+      return `competidor: ${d.nombre} ${d.url ?? ''}`;
+    case 'asesor.anotado':
+      return `para el asesor: ${d.tema}`;
+    case 'puntaje.actualizado':
+      return `calificación: antes ${d.antes ?? '—'} · ahora ${d.ahora ?? '—'}`;
+    case 'resumen.listo':
+      return `RESUMEN: ${String(d.texto).slice(0, 200)}`;
+    case 'aviso':
+      return `AVISO (${d.tono}): ${d.texto}`;
+    case 'negocio.actualizado':
+      return `negocio: ${d.nombre ?? '—'} · ${d.giro ?? '—'} · ${d.tipo ?? '—'} · ${d.ciudad ?? '—'} · etapa ${d.etapa}`;
+    default:
+      return null;
+  }
+}
+
+/** Qué contesta el "dueño" a una pregunta sin botones. */
+function respuestaLibre(pregunta: string): string {
+  if (/whats|n[uú]mero|tel[eé]fono/i.test(pregunta)) return 'Después';
+  if (/ciudad|d[oó]nde/i.test(pregunta)) return 'En Puebla, en mi local';
+  if (/precio|cu[aá]nto/i.test(pregunta)) return 'Eso lo vemos después';
+  return 'No sé, lo vemos después';
+}
+
+async function principal(): Promise<number> {
+  decir(`Servidor: ${BASE}`);
+  const salud = await pedir<{ ia: string; datos: string; piezas?: { sinCargar?: string[] } }>('/api/salud');
+  decir(`IA ${salud.ia} · datos ${salud.datos}${salud.piezas?.sinCargar?.length ? ` · NO CARGARON: ${salud.piezas.sinCargar.join(', ')}` : ''}`);
+  const { id } = await pedir<{ id: string }>('/api/negocios', { frase: FRASE, enlaces: ENLACES });
+
+  let desde = 0;
+  let ultimoCambio = Date.now();
+  const contestados = new Set<string>();
+  const aprobados = new Set<string>();
+  const saltadas = new Set<string>();
+  let pidioResumen = false;
+
+  for (;;) {
+    const { eventos } = await pedir<{ eventos: Evento[] }>(`/api/negocios/${id}/eventos?desde=${desde}`);
+    for (const e of eventos) {
+      desde = e.id;
+      ultimoCambio = Date.now();
+      const linea = CALLADO ? null : contar(e);
+      if (linea) decir(linea);
+    }
+    const estado = await pedir<EstadoNegocio>(`/api/negocios/${id}`);
+
+    // 1) Tarjetas "¿es tu negocio?": decimos que sí a todas.
+    for (const a of estado.activos.filter((x) => x.confirmado === 'pendiente')) {
+      await pedir(`/api/negocios/${id}/activos/${a.id}`, { confirmado: 'si' });
+      decir(`DUEÑO → sí, es mío: ${a.url}`);
+    }
+
+    // 1b) Lo que una hormiguita pidió para una cámara (captura, foto…): este dueño de prueba toca "Después".
+    for (const c of estado.camaras.filter((x) => x.necesita && x.estado !== 'omitido' && x.estado !== 'listo')) {
+      if (saltadas.has(c.id)) continue;
+      saltadas.add(c.id);
+      await pedir(`/api/negocios/${id}/camaras/${c.id}/accion`, { accion: 'omitir' });
+      decir(`DUEÑO → después (lo que pedía ${c.clave})`);
+    }
+
+    // 2) Preguntas (de la Gerenta o de una hormiguita): contesta el primer botón o una frase.
+    const quieto = Date.now() - ultimoCambio > 2500;
+    for (const hilo of new Set(estado.mensajes.map((m) => m.hilo))) {
+      const delHilo = estado.mensajes.filter((m) => m.hilo === hilo);
+      const ultimo = delHilo[delHilo.length - 1];
+      if (!ultimo || ultimo.autor === 'dueno' || contestados.has(ultimo.id) || estado.actividad[hilo]) continue;
+      // Si pide una captura, foto o archivo, lo dejamos para después (este dueño de prueba no tiene fotos).
+      const pideArchivo = !!ultimo.pide && ultimo.pide.tipo !== 'dato';
+      const pregunta = ultimo.botones.length > 0 || ((!!ultimo.pide || /\?\s*$/.test(ultimo.texto.trim())) && quieto);
+      if (!pregunta) continue;
+      contestados.add(ultimo.id);
+      const dejar = ultimo.botones.find((b) => /despu[eé]s|omitir|no tengo/i.test(b.texto));
+      const texto = pideArchivo ? (dejar?.texto ?? 'Después') : ultimo.pide ? respuestaLibre(ultimo.texto) : (ultimo.botones[0]?.texto ?? respuestaLibre(ultimo.texto));
+      await pedir(`/api/negocios/${id}/mensajes`, { hilo, texto, camaraId: ultimo.camaraId });
+    }
+
+    // 3) Soluciones listas: aprobar (y publicar la landing) si se pidió.
+    if (APROBAR) {
+      for (const e of estado.entregables.filter((x) => x.estado === 'listo' && !aprobados.has(`${x.id}:${x.version}`))) {
+        aprobados.add(`${e.id}:${e.version}`);
+        const accion = e.salidas.conectar === 'publicar' ? 'publicar' : 'me_gusta';
+        await pedir(`/api/negocios/${id}/entregables/${e.id}/accion`, { accion });
+        decir(`DUEÑO → ${accion} · ${e.tipo}`);
+      }
+    }
+
+    const fin = estado.negocio.etapa === 'resumen' && estado.cierre != null;
+    const trabajoVivo = estado.camaras.some((c) => c.estado === 'por_revisar' || c.estado === 'revisando' || c.estado === 'construyendo') || Object.values(estado.actividad).some(Boolean);
+    // Sin --aprobar, cuando ya no hay nada trabajando pedimos el resumen como lo haría el dueño.
+    if (!fin && !APROBAR && !pidioResumen && estado.negocio.etapa === 'trabajando' && estado.camaras.length > 0 && !trabajoVivo && Date.now() - ultimoCambio > 6000) {
+      pidioResumen = true;
+      await pedir(`/api/negocios/${id}/resumen`, {});
+      decir('DUEÑO → vamos a mi resumen');
+    }
+
+    if (fin || Date.now() - inicio > TOPE_MS) {
+      const porColor = (color: string) => estado.camaras.filter((c) => c.semaforo === color).length;
+      console.log('\n────────── Cierre ──────────');
+      console.log(`Liga privada: ${BASE.replace(/:\d+$/, (p) => p)}/?n=${id}`);
+      console.log(`Etapa: ${estado.negocio.etapa} · tardó ${Math.round((Date.now() - inicio) / 1000)} s · ${desde} eventos`);
+      console.log(`Negocio: ${estado.negocio.nombre ?? '—'} · giro ${estado.negocio.giro ?? '—'} · ${estado.negocio.tipo ?? '—'} · ${estado.negocio.ciudad ?? '—'}`);
+      console.log(`Hormiguitas: ${estado.hormigas.filter((h) => h.activada).map((h) => h.clave).join(', ')}`);
+      console.log(`Cámaras: ${estado.camaras.length} → verde ${porColor('verde')} · amarillo ${porColor('amarillo')} · rojo ${porColor('rojo')} · gris ${porColor('gris')}`);
+      console.log(`Hallazgos: ${estado.hallazgos.length} (sin evidencia: ${estado.hallazgos.filter((h) => h.evidencias.length === 0).length})`);
+      console.log(`Soluciones: ${estado.entregables.map((e) => `${e.tipo}:${e.estado}`).join(' ') || 'ninguna'}`);
+      console.log(`Calificación: antes ${estado.puntaje.antes ?? '—'} → ahora ${estado.puntaje.ahora ?? '—'}`);
+      console.log(`Alertas ${estado.alertas.length} · competidores ${estado.competidores.length} · para el asesor ${estado.asesor.length}`);
+      const publicada = estado.entregables.find((e) => e.publicadoUrl);
+      if (publicada) console.log(`Publicado: ${BASE}${publicada.publicadoUrl}`);
+      if (!fin) console.log('NO llegó al resumen dentro del tope.');
+      return fin ? 0 : 1;
+    }
+    await esperar(1200);
+  }
+}
+
+principal().then(
+  (codigo) => process.exit(codigo),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  },
+);

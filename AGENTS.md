@@ -5,7 +5,7 @@ tecnología da una frase y sus enlaces. Un equipo de agentes de IA, mostrados co
 (1) revisa su presencia digital con un semáforo y (2) **resuelve** lo que falta con entregables ya hechos.
 No es consultoría: se entrega resuelto.
 
-**Entrega: sábado 12 de diciembre de 2026, 9:00 am.** Web pública **y** panel de Deska. Somos 7 carriles
+**Entrega: sábado 12 de diciembre de 2026, 9:00 am.** Web pública **y** panel de Deska. Somos 8 carriles
 trabajando al mismo tiempo en **esta misma carpeta**. Por eso las reglas de abajo no son opcionales.
 
 ## 1. Lee esto primero (en este orden)
@@ -30,7 +30,8 @@ trabajando al mismo tiempo en **esta misma carpeta**. Por eso las reglas de abaj
 | **D** Landing | Página, liga única, dominios, sitios públicos | `server/entregables/landing/**`, `server/rutas/publico.ts`, `recursos/landing/**` | api 8785 · web 5185 |
 | **E** Marca e imágenes | Motor de plantillas, logo, paleta, manual, textos, arte | `server/render/**`, `server/entregables/marca/**`, `recursos/fuentes/**`, `recursos/arte/**`, `recursos/wasm/**` | api 8786 |
 | **F** Redes, Google y Publicidad | Semana 1, ficha, reseñas, QR, búsquedas, anuncios | `server/entregables/{redes,google,publicidad}/**` | api 8788 |
-| **Coordinador** | Contrato, columna del servidor, estado de la interfaz, panel, integración, despliegue | `shared/**`, `server/{tipos,arnes,app,dev,registro}.ts`, `server/{nucleo,db,trabajos,orquesta}/**`, `server/rutas/**` (menos `publico.ts`), `server/ia/{tipos,index,simulador}.ts`, `web/src/{estado,plataforma}/**`, `web/src/main.tsx`, `web/index.html`, `web/panel-base/**`, `scripts/**`, `pruebas/**`, configuración y raíz | api 8787 · web 5173 |
+| **G** Panel de Deska | Manifiesto, compilación y validación del panel, adaptador de plataforma | `web/panel-base/**`, `web/src/plataforma/**` (sin cambiar la interfaz `Plataforma`), `scripts/validar-panel.mjs`, `scripts/panel/**`, `docs/panel.md`, y en `vite.config.ts` solo la parte del panel | web 5186 |
+| **Coordinador** | Contrato, columna del servidor, estado de la interfaz, panel, integración, despliegue | `shared/**`, `server/{tipos,arnes,app,dev,registro}.ts`, `server/{nucleo,db,trabajos,orquesta}/**`, `server/rutas/**` (menos `publico.ts`), `server/ia/{tipos,index,simulador}.ts`, `web/src/estado/**`, `web/src/main.tsx`, `web/index.html`, `scripts/**` (menos lo del carril G), `pruebas/**`, configuración y raíz | api 8787 · web 5173 |
 
 Además, cada carril escribe **`docs/avance/<carril>.md`** (ver §6) y sus propias pruebas junto a su código
 (`*.test.ts` dentro de su carpeta).

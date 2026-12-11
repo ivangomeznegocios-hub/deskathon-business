@@ -1,0 +1,590 @@
+/**
+ * HORMIGUITA DE VISIBILIDAD · ficha de Google Maps, reseñas, forma de pedir reseñas, datos iguales en todos
+ * lados, si aparece en Google (búsqueda real de hoy) y si un asistente de IA lo menciona. Carril C.
+ */
+import type { Revisora } from '../tipos';
+import type { EvidenciaNueva } from '../tipos';
+import { buscarEnGoogle, hayApify, type LecturaFichaAmplia, type LecturaPerfilAmplia, type ResultadoBusqueda } from '../herramientas/apify';
+import type { LecturaPaginaAmplia } from '../herramientas/pagina';
+import { conTope } from '../herramientas/red';
+import { diasDesde, fechaLarga, formatoTelefono, nombreContenido, palabras, parecido, sinAcentos, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
+import { capturasParaModelo, fichaDeCaptura, leerCapturas, type CapturaLeida } from './capturas';
+import { correrRevisora, ev, seguro, type AlertaNueva, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, perfilParaModelo, sitioParaModelo, type FichaLeida } from './lecturas';
+
+/* ═══════════════════════════ Datos de la corrida ═══════════════════════════ */
+
+interface PruebaAsistente {
+  pregunta: string;
+  respuesta: string;
+  menciona: boolean;
+  hechaEn: string;
+}
+
+interface DatosVisibilidad {
+  sitio: LecturaPaginaAmplia | null;
+  ficha: FichaLeida | null;
+  /** Archivo de la captura de la que salió la ficha, si salió de una. */
+  fichaCaptura: string | null;
+  instagram: LecturaPerfilAmplia | null;
+  facebook: LecturaPerfilAmplia | null;
+  capturas: CapturaLeida[];
+  busquedas: ResultadoBusqueda[] | null;
+  asistente: PruebaAsistente | null;
+}
+
+const datos = new WeakMap<Revision, DatosVisibilidad>();
+
+const FRASES: Record<string, string> = {
+  'visibilidad.ficha': 'Buscando tu ficha en Google…',
+  'visibilidad.resenas': 'Leyendo tus reseñas…',
+  'visibilidad.pedir_resenas': 'Buscando cómo pides reseñas…',
+  'visibilidad.datos': 'Comparando tus datos…',
+  'visibilidad.google': 'Buscándote en Google…',
+  'visibilidad.asistentes': 'Preguntándole a un asistente…',
+};
+
+const DE_GOOGLE = ['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos'];
+
+/** Lo que vende, en pocas palabras, para buscarlo como lo buscaría un cliente. */
+export function queBuscaria(r: Revision): string | null {
+  const n = r.ctx.negocio;
+  const base = (n.giro ?? n.perfil.queVende ?? '').trim();
+  if (!base) return null;
+  return base.split(/[,.;(]/)[0].trim().toLowerCase().slice(0, 60) || null;
+}
+
+async function leer(r: Revision): Promise<void> {
+  const d: DatosVisibilidad = { sitio: null, ficha: null, fichaCaptura: null, instagram: null, facebook: null, capturas: [], busquedas: null, asistente: null };
+  datos.set(r, d);
+  const n = r.ctx.negocio;
+  const necesitaFicha = DE_GOOGLE.some((c) => r.tiene(c));
+  const [capturas, sitio] = await Promise.all([
+    seguro(r, 'Capturas', () => leerCapturas(r), [] as CapturaLeida[]),
+    seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null }),
+  ]);
+  d.capturas = capturas;
+  d.sitio = sitio.lectura;
+  const s = d.sitio?.abre ? d.sitio : null;
+
+  const nombre = n.nombre?.trim();
+  const ciudad = n.ciudad?.trim();
+  const giro = queBuscaria(r);
+  const consultas = [nombre ? [nombre, ciudad].filter(Boolean).join(' ') : null, giro && ciudad ? `${giro} en ${ciudad}` : null].filter((x): x is string => !!x);
+
+  const [ficha, ig, fb, busquedas, asistente] = await Promise.all([
+    necesitaFicha ? seguro(r, 'Google Maps', () => asegurarFicha(r, { buscar: true, telefonos: s?.telefonos ?? [], sitios: s ? [s.urlFinal ?? s.url] : [], desdeSitio: s?.mapas ?? [] }), null) : Promise.resolve(null),
+    r.tiene('visibilidad.datos') ? seguro(r, 'Instagram', () => asegurarRed(r, 'instagram'), null) : Promise.resolve(null),
+    r.tiene('visibilidad.datos') ? seguro(r, 'Facebook', () => asegurarRed(r, 'facebook'), null) : Promise.resolve(null),
+    r.tiene('visibilidad.google') && hayApify() && consultas.length
+      ? seguro(r, 'Búsqueda en Google', () => conTope(buscarEnGoogle(consultas, { tiempoMs: 60_000 }), 65_000, null), null)
+      : Promise.resolve(null),
+    r.tiene('visibilidad.asistentes') ? seguro(r, 'Asistente', () => probarAsistente(r), null) : Promise.resolve(null),
+  ]);
+  d.ficha = ficha;
+  // Si esta vez no se leyeron las redes, sirve lo que ya leyó otra hormiguita.
+  d.instagram = ig?.lectura ?? (r.ctx.lecturas.instagram as LecturaPerfilAmplia | undefined) ?? null;
+  d.facebook = fb?.lectura ?? (r.ctx.lecturas.facebook as LecturaPerfilAmplia | undefined) ?? null;
+  d.busquedas = busquedas;
+  d.asistente = asistente;
+  for (const b of busquedas ?? []) r.nota(`Búsqueda en Google "${b.consulta}" (${fechaLarga(b.buscadoEn)}): ${b.resultados.length} resultados; primeros: ${b.resultados.slice(0, 3).map((x) => x.url).join(' · ')}.`);
+
+  // Si no se pudo leer la ficha pero el dueño mandó una captura de ella, se usa la captura.
+  if (d.ficha && !d.ficha.ficha) {
+    const c = capturas.find((cap) => fichaDeCaptura(cap, d.ficha?.activo?.url ?? 'captura'));
+    const f = c ? fichaDeCaptura(c, d.ficha.activo?.url ?? `captura:${c.archivo.id}`) : null;
+    if (c && f) {
+      d.ficha = { ...d.ficha, ficha: f, como: d.ficha.activo ? 'enlace' : null };
+      d.fichaCaptura = c.archivo.id;
+      if (!r.ctx.lecturas.google) await r.ctx.guardarLectura('google', f).catch(() => undefined);
+      r.nota('Google Maps: uso la captura que mandaste de tu ficha.');
+    }
+  }
+  await completarPerfil(r, { sitio: d.sitio, ficha: d.ficha?.ficha && d.ficha.ficha.comoSeLeyo !== 'captura' ? d.ficha.ficha : null, redes: [d.instagram, d.facebook] });
+}
+
+/* ═══════════════════════════ Prueba con un asistente de IA ═══════════════════════════ */
+
+/** Le pregunta a un asistente (con búsqueda web, como lo haría un cliente) y revisa si menciona al negocio. */
+async function probarAsistente(r: Revision): Promise<PruebaAsistente | null> {
+  const n = r.ctx.negocio;
+  const giro = queBuscaria(r);
+  // Sin IA real no hay prueba: nunca se inventa una respuesta.
+  if (r.ctx.ia.modo !== 'real' || !giro || !n.nombre) return null;
+  const pregunta = n.ciudad ? `¿Qué ${giro} me recomiendas en ${n.ciudad}? Dame 3 a 5 opciones con su nombre.` : `¿Qué ${giro} me recomiendas en México para comprar en línea? Dame 3 a 5 opciones con su nombre.`;
+  const limite = Math.min(r.ctx.limite - 90_000, Date.now() + 60_000);
+  if (limite - Date.now() < 20_000) return null;
+  const res = await r.ctx.ia
+    .correrAgente({
+      rol: 'rapida',
+      sistema: 'Eres un asistente que ayuda a la gente a encontrar negocios. Contesta en español de México, breve, con nombres concretos de negocios que existan.',
+      entrada: pregunta,
+      web: { buscar: 2 },
+      maxPasos: 3,
+      limite,
+      etiqueta: 'revisar:asistentes',
+    })
+    .catch(() => null);
+  if (!res?.texto?.trim()) return null;
+  const respuesta = res.texto.trim();
+  const usuarios = activosDe(r, ['instagram', 'facebook', 'tiktok', 'sitio']).map((a) => a.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase());
+  const menciona = nombreContenido(n.nombre, respuesta) || respuesta.split(/\n|\.|;/).some((l) => parecido(n.nombre, l) >= 0.75) || usuarios.some((u) => u.length > 6 && respuesta.toLowerCase().includes(u));
+  r.nota(`Asistente de IA (${fechaLarga(new Date())}): "${pregunta}" → ${menciona ? 'sí te menciona' : 'no te menciona'}.`);
+  return { pregunta, respuesta, menciona, hechaEn: new Date().toISOString() };
+}
+
+/* ═══════════════════════════ Utilidades ═══════════════════════════ */
+
+function lista(xs: string[]): string {
+  if (xs.length <= 1) return xs.join('');
+  return `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+function recorte(t: string | null | undefined, n = 150): string {
+  const s = (t ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+/** Evidencia de la ficha: el enlace leído o la captura del dueño. */
+function evFicha(d: DatosVisibilidad, f: LecturaFichaAmplia, cita: string): EvidenciaNueva {
+  return d.fichaCaptura ? ev.captura('Tu captura de Google Maps', d.fichaCaptura, cita) : ev.enlace('Google Maps', f.url, cita);
+}
+
+const PIDE_FICHA = 'Pásame el enlace de tu ficha de Google Maps (o una captura de ella). Si no tienes, dime y te ayudamos a crearla';
+
+/** Si no se pudo leer la ficha: gris con petición; si se buscó y no existe: rojo con la búsqueda. */
+function sinFicha(r: Revision, d: DatosVisibilidad, camara: string, rojo: string): Dictamen | null {
+  const fl = d.ficha;
+  if (!fl) return null;
+  if (fl.dudosas.length) {
+    const nombres = fl.dudosas.map((f) => `"${f.nombre}"`).join(' o ');
+    return {
+      camara,
+      semaforo: 'gris',
+      resumen: `Encontré fichas parecidas (${nombres}), pero no pude confirmar que sean tuyas.`,
+      porque: `Encontré fichas parecidas en Google Maps (${nombres}), pero no pude confirmar cuál es la tuya.`,
+      evidencias: [],
+      firmeza: 'sugerido',
+      necesita: { tipo: 'dato', texto: PIDE_FICHA },
+    };
+  }
+  if (fl.busqueda && !fl.activo) {
+    return {
+      camara,
+      semaforo: 'rojo',
+      resumen: rojo,
+      evidencias: [ev.medicion('Búsqueda en Google Maps', `Buscamos "${fl.busqueda}" en Google Maps el ${r.fecha}: no apareció una ficha de tu negocio.`, `https://www.google.com/maps/search/${encodeURIComponent(fl.busqueda)}`)],
+      firmeza: 'sugerido',
+    };
+  }
+  return {
+    camara,
+    semaforo: 'gris',
+    resumen: fl.activo ? 'No pude abrir tu ficha de Google Maps.' : 'No pude buscar tu ficha de Google Maps.',
+    porque: fl.activo ? 'Hoy no pude abrir tu ficha de Google Maps.' : 'Hoy no pude buscar tu ficha en Google Maps.',
+    evidencias: [],
+    firmeza: 'sugerido',
+    necesita: fl.activo ? { tipo: 'captura', texto: 'Mándame una captura de tu ficha de Google Maps (donde se vean tus datos y tus estrellas)' } : { tipo: 'dato', texto: PIDE_FICHA },
+  };
+}
+
+/* ═══════════════════════════ Dictámenes ═══════════════════════════ */
+
+export function dictamenFicha(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const f = d.ficha?.ficha;
+  if (!f) return sinFicha(r, d, 'visibilidad.ficha', 'No encontramos tu negocio en Google Maps: quien busca lo que vendes cerca no te ve.');
+  const tiene: string[] = [];
+  const falta: string[] = [];
+  const captura = f.comoSeLeyo === 'captura';
+  const anota = (cond: boolean | null, si: string, no: string) => {
+    if (cond === true) tiene.push(si);
+    else if (cond === false) falta.push(no);
+  };
+  anota(f.categoria ? true : captura ? null : false, `categoría (${f.categoria})`, 'categoría');
+  anota(f.telefono ? true : captura ? null : false, `teléfono (${f.telefono})`, 'teléfono');
+  anota(f.direccion ? true : captura ? null : false, 'dirección', 'dirección');
+  anota(f.horario?.length ? true : captura ? null : false, 'horario', 'horario');
+  anota(f.sitioWeb ? true : captura ? null : false, 'enlace a tu página o WhatsApp', 'enlace a tu página o WhatsApp');
+  anota(f.descripcion ? true : captura ? null : false, 'descripción', 'descripción del negocio');
+  if (f.fotos != null) anota(f.fotos >= 10, `${f.fotos} fotos`, f.fotos === 0 ? 'fotos' : `más fotos (solo tiene ${f.fotos})`);
+  const cita = `${f.nombre ?? 'Tu ficha'}${tiene.length ? `. Tiene: ${tiene.join(', ')}` : ''}${falta.length ? `. Le falta: ${falta.join(', ')}` : ''}.`;
+  const evidencias = [evFicha(d, f, cita)];
+  const encontrada = d.ficha?.como === 'busqueda' ? ` La encontramos al buscar "${d.ficha.busqueda}" y coincide por ${lista(d.ficha.coincidePor)}.` : '';
+  if (f.cerradoPermanente) {
+    return { camara: 'visibilidad.ficha', semaforo: 'rojo', resumen: 'Tu ficha de Google aparece como "cerrado permanentemente": quien te busca piensa que ya no existes.', detalle: encontrada || undefined, evidencias, firmeza: 'firme' };
+  }
+  if (f.sinReclamar) {
+    return {
+      camara: 'visibilidad.ficha',
+      semaforo: 'rojo',
+      resumen: 'Tu ficha de Google existe, pero no está a tu nombre (Google muestra "¿Es tu negocio?"): cualquiera puede sugerir cambios y tú no puedes contestar reseñas.',
+      detalle: `${falta.length ? `Además le falta: ${falta.join(', ')}.` : ''}${encontrada}`.trim() || undefined,
+      evidencias,
+      firmeza: 'firme',
+    };
+  }
+  const basicos = ['categoría', 'teléfono', 'dirección', 'horario'].filter((x) => falta.includes(x)).length;
+  const semaforo = falta.length === 0 ? 'verde' : basicos >= 2 || f.cerradoTemporal ? 'rojo' : 'amarillo';
+  const mas = falta.length > 3 ? ` y ${falta.length - 3} cosa${falta.length - 3 > 1 ? 's' : ''} más` : '';
+  return {
+    camara: 'visibilidad.ficha',
+    semaforo,
+    resumen:
+      semaforo === 'verde'
+        ? 'Tu ficha de Google está completa: tiene tus datos, horario, enlace y fotos.'
+        : f.cerradoTemporal
+          ? 'Tu ficha de Google dice "cerrado temporalmente": si ya abriste, hay que cambiarlo cuanto antes.'
+          : `Tienes ficha en Google, pero le falta ${falta.length > 3 ? falta.slice(0, 3).join(', ') : lista(falta)}${mas}.`,
+    detalle: encontrada.trim() || undefined,
+    evidencias,
+    firmeza: 'sugerido',
+  };
+}
+
+export function dictamenResenas(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const f = d.ficha?.ficha;
+  if (!f) return sinFicha(r, d, 'visibilidad.resenas', 'Sin ficha en Google Maps no hay dónde dejarte reseñas: es lo primero que mira un cliente nuevo.');
+  const total = f.totalResenas ?? (f.comoSeLeyo === 'captura' ? null : f.resenas.length);
+  const cal = f.calificacion;
+  if (total == null) return null;
+  if (total === 0) {
+    return { camara: 'visibilidad.resenas', semaforo: 'rojo', resumen: 'Tu ficha de Google todavía no tiene reseñas: es lo primero que mira un cliente nuevo.', evidencias: [evFicha(d, f, 'Sin reseñas.')], firmeza: 'firme' };
+  }
+  const leidas = f.resenas;
+  const sinResponder = leidas.filter((x) => !x.respondida);
+  const negativas = sinResponder.filter((x) => x.estrellas != null && x.estrellas <= 3);
+  const evidencias: EvidenciaNueva[] = [
+    evFicha(d, f, `${cal != null ? `${cal} estrellas` : 'Calificación sin dato'} con ${total} reseñas.${leidas.length ? ` De las ${leidas.length} más recientes, ${sinResponder.length} no tienen respuesta.` : ''}`),
+  ];
+  const ejemplo = negativas[0] ?? sinResponder[0];
+  if (ejemplo) {
+    const cuando = [ejemplo.estrellas != null ? `${ejemplo.estrellas} ★` : null, ejemplo.fecha ? fechaLarga(ejemplo.fecha) : null].filter(Boolean).join(', ');
+    const texto = ejemplo.texto ? `"${recorte(ejemplo.texto, 140).replace(/[.\s]+$/, '')}"` : 'solo dejó estrellas';
+    evidencias.push(evFicha(d, f, `Reseña de ${ejemplo.autor}${cuando ? ` (${cuando})` : ''}: ${texto}. Sin respuesta.`));
+  }
+  const alertas: AlertaNueva[] = negativas.length
+    ? [{ tipo: 'resena_sin_responder', titulo: `${negativas.length === 1 ? 'Una reseña baja sin respuesta' : `${negativas.length} reseñas bajas sin respuesta`}`, texto: `${ejemplo?.autor ?? 'Un cliente'} te dejó ${ejemplo?.estrellas ?? 'pocas'} estrellas y nadie le contestó. Una respuesta amable cambia cómo te ven los demás.`, fuenteUrl: d.fichaCaptura ? null : f.url }]
+    : [];
+  const pctSin = leidas.length ? sinResponder.length / leidas.length : 0;
+  let semaforo: 'verde' | 'amarillo' | 'rojo';
+  if ((cal != null && cal < 4) || total < 5 || negativas.length >= 2) semaforo = 'rojo';
+  else if ((cal != null && cal < 4.5) || total < 20 || pctSin > 0.3 || negativas.length === 1) semaforo = 'amarillo';
+  else semaforo = 'verde';
+  const partes = [`Tienes ${cal != null ? `${cal} estrellas con ` : ''}${total} reseñas en Google`];
+  const resumen =
+    semaforo === 'verde'
+      ? `${partes[0]} y contestas casi todas. ¡Muy bien!`
+      : sinResponder.length
+        ? `${partes[0]}, pero ${sinResponder.length} de las ${leidas.length} más recientes siguen sin respuesta${negativas.length ? ` (${negativas.length} con calificación baja)` : ''}.`
+        : total < 20
+          ? `${partes[0]}: todavía son pocas para que un cliente nuevo se anime.`
+          : `${partes[0]}; la calificación puede subir.`;
+  return { camara: 'visibilidad.resenas', semaforo, resumen, evidencias, firmeza: 'firme', alertas };
+}
+
+const ES_LIGA_RESENA = /g\.page\/r\/|\/writereview|search\.google\.com\/local\/writereview|maps\.app\.goo\.gl.*review/i;
+
+export function dictamenPedirResenas(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const f = d.ficha?.ficha;
+  const s = d.sitio?.abre ? d.sitio : null;
+  const enBio = [d.instagram, d.facebook].filter((x): x is LecturaPerfilAmplia => !!x).flatMap((p) => (p.enlaces ?? []).filter((u) => ES_LIGA_RESENA.test(u)).map((u) => ({ p, u })));
+  if (s?.enlaceResenas) {
+    return { camara: 'visibilidad.pedir_resenas', semaforo: 'verde', resumen: 'Tu página ya tiene un enlace directo para dejarte reseña en Google. ¡Bien!', evidencias: [ev.enlace('Tu página', s.urlFinal ?? s.url, `Tiene el enlace para reseñar: ${s.enlaceResenas}`)], firmeza: 'sugerido' };
+  }
+  if (enBio.length) {
+    const x = enBio[0];
+    return { camara: 'visibilidad.pedir_resenas', semaforo: 'verde', resumen: 'En tu perfil tienes un enlace directo para dejarte reseña. ¡Bien!', evidencias: [ev.enlace(x.p.red === 'instagram' ? 'Instagram' : 'Facebook', x.p.url, `Enlace en tu perfil: ${x.u}`)], firmeza: 'sugerido' };
+  }
+  if (!f) return sinFicha(r, d, 'visibilidad.pedir_resenas', 'Antes de pedir reseñas necesitas tu ficha en Google; luego te damos el QR y el mensaje para pedirlas.');
+  const donde = [s ? 'tu página' : null, d.instagram ? 'tu Instagram' : null, d.facebook ? 'tu Facebook' : null].filter((x): x is string => !!x);
+  const recientes = f.resenas.filter((x) => (diasDesde(x.fecha, r.hoy) ?? 999) <= 30).length;
+  const evidencias: EvidenciaNueva[] = [
+    ev.medicion('Revisión de tus enlaces', `Revisamos ${donde.length ? lista(donde) : 'tus enlaces'} el ${r.fecha}: no hay un enlace directo para dejar reseña en Google.`),
+  ];
+  if (recientes >= 4) {
+    evidencias.push(evFicha(d, f, `${recientes} reseñas en los últimos 30 días.`));
+    return { camara: 'visibilidad.pedir_resenas', semaforo: 'amarillo', resumen: `Te siguen llegando reseñas (${recientes} en el último mes), pero no encontramos un enlace o QR directo para pedirlas: con uno te llegarían más.`, evidencias, firmeza: 'sugerido' };
+  }
+  return { camara: 'visibilidad.pedir_resenas', semaforo: 'rojo', resumen: 'No encontramos una forma fácil de pedir reseñas (un enlace o un QR directo a tu ficha). Tus clientes contentos no saben dónde dejarla.', evidencias, firmeza: 'sugerido' };
+}
+
+/* ───────────── Datos iguales en todos lados ───────────── */
+
+interface FuenteDatos {
+  donde: string;
+  url: string | null;
+  evidencia: (cita: string) => EvidenciaNueva;
+  nombre: string | null;
+  telefonos: string[];
+  direccion: string | null;
+  /** Huecos reales: el lugar sí se leyó completo y ese dato no está. */
+  sinTelefono: boolean;
+  sinDireccion: boolean;
+}
+
+function cp(t: string): string | null {
+  return /\b\d{5}\b/.exec(t)?.[0] ?? null;
+}
+
+function numeroCalle(t: string): string | null {
+  return sinAcentos(t).match(/\b\d{1,4}\b/)?.[0] ?? null;
+}
+
+/** ¿Dos direcciones dicen lo mismo? null si no hay cómo saberlo. */
+export function mismaDireccion(a: string | null, b: string | null): boolean | null {
+  if (!a || !b) return null;
+  const ca = cp(a);
+  const cb = cp(b);
+  if (ca && cb && ca !== cb) return false;
+  const na = numeroCalle(a.replace(/\b\d{5}\b/g, ''));
+  const nb = numeroCalle(b.replace(/\b\d{5}\b/g, ''));
+  if (na && nb && na !== nb) return false;
+  if (palabras(a).length < 2 || palabras(b).length < 2) return null;
+  return parecido(a, b) >= 0.34 || (!!ca && ca === cb && !!na && na === nb);
+}
+
+function fuentesDeDatos(r: Revision, d: DatosVisibilidad): FuenteDatos[] {
+  const res: FuenteDatos[] = [];
+  const local = r.ctx.negocio.tipo !== 'en_linea';
+  const f = d.ficha?.ficha;
+  if (f) {
+    const tels = [telefonoMx(f.telefono)].filter((x): x is string => !!x);
+    const leida = f.comoSeLeyo !== 'captura';
+    res.push({ donde: 'Google Maps', url: f.url, evidencia: (c) => evFicha(d, f, c), nombre: f.nombre, telefonos: tels, direccion: f.direccion, sinTelefono: leida && !tels.length, sinDireccion: leida && !f.direccion && local });
+  }
+  const s = d.sitio?.abre ? d.sitio : null;
+  if (s) {
+    const tels = [...(s.datosNegocio?.telefono ? [s.datosNegocio.telefono] : []), ...s.telefonos].map((t) => telefonoMx(t)).filter((x): x is string => !!x);
+    res.push({
+      donde: 'Tu página',
+      url: s.urlFinal ?? s.url,
+      evidencia: (c) => ev.enlace('Tu página', s.urlFinal ?? s.url, c),
+      nombre: s.datosNegocio?.nombre ?? s.nombreSitio ?? null,
+      telefonos: [...new Set(tels)],
+      direccion: s.datosNegocio?.direccion ?? null,
+      sinTelefono: tels.length === 0 && s.enlacesWhatsapp.length === 0,
+      sinDireccion: false,
+    });
+  }
+  for (const p of [d.facebook, d.instagram]) {
+    if (!p) continue;
+    const donde = p.red === 'facebook' ? 'Facebook' : 'Instagram';
+    const tels = [p.telefono, ...telefonosEnTexto(p.descripcion ?? '')].map((t) => telefonoMx(t)).filter((x): x is string => !!x);
+    res.push({
+      donde,
+      url: p.comoSeLeyo === 'captura' ? null : p.url,
+      evidencia: (c) => ev.enlace(donde, p.url, c),
+      nombre: p.nombre,
+      telefonos: [...new Set(tels)],
+      direccion: p.direccion ?? null,
+      // Solo Facebook tiene lugar para teléfono y dirección; y solo cuenta si el lector trajo ese dato vacío.
+      sinTelefono: p.red === 'facebook' && p.comoSeLeyo !== 'captura' && p.telefono === null && tels.length === 0,
+      sinDireccion: p.red === 'facebook' && local && p.comoSeLeyo !== 'captura' && p.direccion === null,
+    });
+  }
+  return res.filter((x) => x.url || x.donde === 'Google Maps');
+}
+
+export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const fuentes = fuentesDeDatos(r, d);
+  const n = r.ctx.negocio;
+  const delDueno = [telefonoMx(n.perfil.telefono), telefonoMx(n.whatsapp)].filter((x): x is string => !!x);
+  const conDatos = fuentes.filter((x) => x.telefonos.length || x.direccion || x.nombre);
+  if (conDatos.length < 2 && !(conDatos.length === 1 && (delDueno.length || n.perfil.direccion))) {
+    if (d.ficha && !d.ficha.ficha) return sinFicha(r, d, 'visibilidad.datos', 'Tus datos no aparecen en Google Maps, que es donde más te buscan: no encontramos tu ficha.');
+    return null;
+  }
+  const diferencias: { que: string; texto: string; fuentes: FuenteDatos[] }[] = [];
+  // Teléfonos: cada lugar que muestra teléfono debería tener al menos uno de los del negocio.
+  const referencia = new Set([...delDueno, ...(fuentes.find((x) => x.donde === 'Google Maps')?.telefonos ?? [])]);
+  if (referencia.size) {
+    for (const x of fuentes) {
+      if (x.telefonos.length && !x.telefonos.some((t) => referencia.has(t))) {
+        diferencias.push({ que: 'teléfono', texto: `en ${x.donde} aparece ${x.telefonos.map(formatoTelefono).join(' / ')}, distinto al de ${delDueno.length ? 'tu WhatsApp o el que nos diste' : 'tu ficha de Google'}`, fuentes: [x] });
+      }
+    }
+  }
+  // Dirección: contra la de la ficha o la que dio el dueño.
+  const dirRef = n.perfil.direccion ?? fuentes.find((x) => x.donde === 'Google Maps')?.direccion ?? null;
+  if (dirRef) {
+    for (const x of fuentes) {
+      if (x.direccion && x.direccion !== dirRef && mismaDireccion(x.direccion, dirRef) === false) diferencias.push({ que: 'dirección', texto: `en ${x.donde} dice "${recorte(x.direccion, 80)}"`, fuentes: [x] });
+    }
+  }
+  // Nombre: que se reconozca el mismo negocio.
+  if (n.nombre) {
+    for (const x of fuentes) {
+      if (x.nombre && !nombreContenido(n.nombre, x.nombre) && !nombreContenido(x.nombre, n.nombre) && parecido(n.nombre, x.nombre) < 0.5) diferencias.push({ que: 'nombre', texto: `en ${x.donde} apareces como "${recorte(x.nombre, 60)}"`, fuentes: [x] });
+    }
+  }
+  const cita = (x: FuenteDatos) =>
+    [x.nombre ? `Nombre: "${recorte(x.nombre, 60)}"` : null, x.telefonos.length ? `teléfono: ${x.telefonos.map(formatoTelefono).join(' / ')}` : 'sin teléfono', x.direccion ? `dirección: "${recorte(x.direccion, 90)}"` : null].filter(Boolean).join('; ') + '.';
+  const evidencias: EvidenciaNueva[] = (diferencias.length ? [...new Set(diferencias.flatMap((x) => x.fuentes))] : conDatos).slice(0, 3).map((x) => x.evidencia(cita(x)));
+  if (delDueno.length || n.perfil.direccion) evidencias.push(ev.dueno(`Tus datos: ${[delDueno.length ? `teléfono ${delDueno.map(formatoTelefono).join(' / ')}` : null, n.perfil.direccion ? `dirección "${n.perfil.direccion}"` : null].filter(Boolean).join('; ')}.`));
+  const huecos = fuentes.flatMap((x) => [x.sinTelefono ? `en ${x.donde} falta tu teléfono` : null, x.sinDireccion ? `en ${x.donde} falta tu dirección` : null]).filter((x): x is string => !!x);
+  if (diferencias.length === 0) {
+    const comparado = [
+      'nombre',
+      fuentes.filter((x) => x.telefonos.length).length + (delDueno.length ? 1 : 0) >= 2 ? 'teléfono' : null,
+      fuentes.filter((x) => x.direccion).length + (n.perfil.direccion ? 1 : 0) >= 2 ? 'dirección' : null,
+    ].filter((x): x is string => !!x);
+    const lugares = lista(conDatos.map((x) => x.donde));
+    if (huecos.length) {
+      for (const x of fuentes.filter((f) => f.sinTelefono || f.sinDireccion)) if (!evidencias.some((e) => e.url === x.url)) evidencias.push(x.evidencia(cita(x)));
+      return {
+        camara: 'visibilidad.datos',
+        semaforo: 'amarillo',
+        resumen: `Lo que tienes publicado coincide, pero ${huecos[0]}${huecos.length > 1 ? ` (y ${huecos.length - 1} hueco${huecos.length > 2 ? 's' : ''} más)` : ''}.`,
+        detalle: huecos.length > 1 ? huecos.map((h) => `· ${h}`).join('\n') : undefined,
+        evidencias,
+        firmeza: 'sugerido',
+      };
+    }
+    return {
+      camara: 'visibilidad.datos',
+      semaforo: 'verde',
+      resumen: `Tu ${lista(comparado)} coinciden en ${lugares}.`,
+      evidencias,
+      firmeza: 'sugerido',
+    };
+  }
+  const alertas: AlertaNueva[] = [{ tipo: 'datos_distintos', titulo: `Tus datos no coinciden en ${lista([...new Set(diferencias.map((x) => x.fuentes[0].donde))])}`, texto: `${diferencias.map((x) => x.texto).slice(0, 2).join('; ')}. Un cliente que ve datos distintos no sabe a cuál llamar.` }];
+  return {
+    camara: 'visibilidad.datos',
+    semaforo: diferencias.some((x) => x.que === 'teléfono' || x.que === 'dirección') ? 'rojo' : 'amarillo',
+    resumen: `Tus datos no coinciden en todos lados: ${diferencias[0].texto}.`,
+    detalle: diferencias.length > 1 ? diferencias.map((x) => `· ${x.texto}`).join('\n') : undefined,
+    evidencias,
+    firmeza: 'sugerido',
+    alertas,
+  };
+}
+
+/* ───────────── Apareces en Google ───────────── */
+
+function esSuyo(r: Revision, d: DatosVisibilidad, url: string, titulo: string): boolean {
+  const n = r.ctx.negocio;
+  const limpia = (u: string) => u.replace(/^https?:\/\/(www\.|m\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase();
+  const u = limpia(url);
+  const propios = [...r.ctx.activos.map((a) => a.url), d.sitio?.urlFinal ?? null, d.ficha?.ficha?.url ?? null].filter((x): x is string => !!x).map(limpia);
+  if (propios.some((p) => p && (u === p || u.startsWith(`${p}/`) || (p.split('/')[0] === u.split('/')[0] && !/instagram|facebook|tiktok|google|youtube|linkedin|x\.com|twitter|pinterest/.test(p))))) return true;
+  return !!n.nombre && nombreContenido(n.nombre, titulo) && parecido(n.nombre, titulo) >= 0.5;
+}
+
+export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const n = r.ctx.negocio;
+  if (!d.busquedas?.length) {
+    const giro = queBuscaria(r);
+    // Con IA real, el agente hace la búsqueda; si no la cierra, queda este pedido.
+    return {
+      camara: 'visibilidad.google',
+      semaforo: 'gris',
+      resumen: 'Hoy no pude buscarte en Google.',
+      porque: 'Hoy no pude hacer la búsqueda en Google por mi cuenta.',
+      evidencias: [],
+      firmeza: 'sugerido',
+      necesita: { tipo: 'captura', texto: `Busca en Google "${giro && n.ciudad ? `${giro} en ${n.ciudad}` : (n.nombre ?? 'tu negocio')}" y mándame una captura de lo que sale` },
+    };
+  }
+  const resultados = d.busquedas.map((b) => {
+    const pos = b.resultados.find((x) => esSuyo(r, d, x.url, x.titulo));
+    return { b, pos };
+  });
+  const porNombre = resultados[0];
+  const porGiro = resultados.length > 1 ? resultados[1] : null;
+  const fecha = r.fecha;
+  const evidencias: EvidenciaNueva[] = resultados.map(({ b, pos }) =>
+    ev.medicion(
+      'Búsqueda en Google',
+      `Buscamos "${b.consulta}" en Google (México) el ${fecha}: ${pos ? `apareces en el lugar ${pos.posicion} (${pos.url})` : `no apareces en los primeros ${b.resultados.length} resultados`}.`,
+      b.url,
+    ),
+  );
+  if (!porNombre.pos) {
+    return {
+      camara: 'visibilidad.google',
+      semaforo: 'rojo',
+      resumen: `Al buscar tu nombre en Google ("${porNombre.b.consulta}") no apareces en la primera página: quien ya te conoce no te encuentra.`,
+      evidencias,
+      firmeza: 'firme',
+    };
+  }
+  if (porGiro && porGiro.pos) {
+    return { camara: 'visibilidad.google', semaforo: 'verde', resumen: `Apareces en Google al buscar tu nombre (lugar ${porNombre.pos.posicion}) y también al buscar "${porGiro.b.consulta}" (lugar ${porGiro.pos.posicion}).`, evidencias, firmeza: 'firme' };
+  }
+  return {
+    camara: 'visibilidad.google',
+    semaforo: porGiro ? 'amarillo' : 'verde',
+    resumen: porGiro
+      ? `Te encuentran si buscan tu nombre (lugar ${porNombre.pos.posicion}), pero no al buscar "${porGiro.b.consulta}", que es como te busca un cliente nuevo.`
+      : `Apareces en Google al buscar tu nombre (lugar ${porNombre.pos.posicion}).`,
+    evidencias,
+    firmeza: 'firme',
+  };
+}
+
+export function dictamenAsistentes(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const a = d.asistente;
+  if (!a) return null;
+  const evidencia = ev.medicion('Prueba con un asistente de IA', `Le preguntamos a un asistente de IA (Claude, con búsqueda en internet) el ${fechaLarga(a.hechaEn)}: "${a.pregunta}". ${a.menciona ? 'Te mencionó' : 'No te mencionó'}. Respondió: "${recorte(a.respuesta, 220)}"`);
+  if (a.menciona) return { camara: 'visibilidad.asistentes', semaforo: 'verde', resumen: 'Cuando alguien le pregunta a un asistente de IA por lo que vendes, te menciona. ¡Muy bien!', evidencias: [evidencia], firmeza: 'firme' };
+  return {
+    camara: 'visibilidad.asistentes',
+    semaforo: 'amarillo',
+    resumen: 'Cuando alguien le pregunta a un asistente de IA por lo que vendes en tu ciudad, todavía no te menciona. Con textos claros en tu página y tu ficha te empieza a conocer.',
+    evidencias: [evidencia],
+    firmeza: 'firme',
+  };
+}
+
+async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
+  const d = datos.get(r);
+  if (!d) return [];
+  return [
+    r.tiene('visibilidad.ficha') ? dictamenFicha(r, d) : null,
+    r.tiene('visibilidad.resenas') ? dictamenResenas(r, d) : null,
+    r.tiene('visibilidad.pedir_resenas') ? dictamenPedirResenas(r, d) : null,
+    r.tiene('visibilidad.datos') ? dictamenDatos(r, d) : null,
+    r.tiene('visibilidad.google') ? dictamenGoogle(r, d) : null,
+    r.tiene('visibilidad.asistentes') ? dictamenAsistentes(r, d) : null,
+  ];
+}
+
+/* ═══════════════════════════ Agente ═══════════════════════════ */
+
+function criterios(r: Revision, d: DatosVisibilidad): string {
+  const n = r.ctx.negocio;
+  const giro = queBuscaria(r) ?? 'lo que vende';
+  const busco = d.busquedas?.length
+    ? '- visibilidad.google: ya está medida con una búsqueda real en Google de hoy; no la cambies.'
+    : `- visibilidad.google: haz tú la búsqueda de hoy con tu búsqueda web: "${[n.nombre, n.ciudad].filter(Boolean).join(' ')}" y "${giro}${n.ciudad ? ` en ${n.ciudad}` : ''}". Revisa si aparece su página, sus redes o su ficha. Evidencia medicion: qué buscaste, si apareció y en qué lugar, y la fecha de hoy. Di "búsqueda en internet" (no "Google"), porque tu búsqueda no es la de Google. Verde si aparece con su nombre y con lo que vende; amarillo si solo con su nombre; rojo si ni con su nombre. Si no puedes buscar, acepta la sugerencia (pide la captura).`;
+  return `- visibilidad.ficha: completa = categoría, teléfono, dirección, horario, enlace, descripción y al menos 10 fotos, y reclamada por el dueño. Acepta la sugerencia salvo que los datos digan otra cosa.
+- visibilidad.resenas: ya está medida (calificación, cuántas y cuáles siguen sin respuesta).
+- visibilidad.pedir_resenas: ¿hay un enlace o QR directo para dejar reseña? Acepta la sugerencia.
+- visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. Si un teléfono o una dirección son distintos, rojo y crea la alerta datos_distintos. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
+${busco}
+- visibilidad.asistentes: ya está medida con una pregunta real a un asistente; no la cambies.`;
+}
+
+async function agente(r: Revision) {
+  const d = datos.get(r);
+  if (!d) return null;
+  const material = [
+    { tipo: 'texto' as const, texto: `Ficha de Google Maps:\n${JSON.stringify(fichaParaModelo(d.ficha?.ficha ?? null))}\nCómo se llegó a ella: ${d.ficha?.como ?? 'no se pudo'}${d.ficha?.busqueda ? ` (búsqueda "${d.ficha.busqueda}")` : ''}. Fichas parecidas sin confirmar: ${JSON.stringify((d.ficha?.dudosas ?? []).map((f) => ({ nombre: f.nombre, direccion: f.direccion, url: f.url })))}` },
+    { tipo: 'texto' as const, texto: `Página:\n${JSON.stringify(sitioParaModelo(d.sitio))}` },
+    { tipo: 'texto' as const, texto: `Redes:\n${JSON.stringify([d.instagram, d.facebook].map(perfilParaModelo))}` },
+    { tipo: 'texto' as const, texto: `Búsquedas en Google de hoy: ${JSON.stringify(d.busquedas)}\nPrueba con asistente: ${JSON.stringify(d.asistente)}` },
+    ...(await capturasParaModelo(r, d.capturas)),
+  ];
+  const web = d.busquedas?.length ? undefined : { buscar: 3, leer: 1 };
+  return { criterios: criterios(r, d), material, web, maxPasos: 18 };
+}
+
+const DEFINICION: DefinicionRevisora = { hormiga: 'visibilidad', frases: FRASES, leer, dictaminar, agente };
+
+export const revisarVisibilidad: Revisora = async (ctx) => {
+  await correrRevisora(ctx, DEFINICION);
+};
+
+/** Solo para pruebas. */
+export const _visibilidad = { datos, esSuyo };

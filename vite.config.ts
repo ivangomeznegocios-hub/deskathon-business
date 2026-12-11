@@ -1,5 +1,5 @@
-import { cpSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
     root: 'web',
     envDir: raiz,
     base: esPanel ? './' : '/',
-    plugins: [react(), ...(esPanel ? [panelDeDeska(raiz)] : [])],
+    plugins: [react(), ...(esPanel ? [panelDeDeska(raiz, env)] : [])],
     define: {
       __ES_PANEL__: JSON.stringify(esPanel),
     },
@@ -49,19 +49,11 @@ export default defineConfig(({ mode }) => {
   };
 });
 
-/** Deja el panel como página clásica (sin type="module") y copia panel.json, ícono y capturas. */
-function panelDeDeska(raiz: string): Plugin {
-  return {
-    name: 'deskant-panel',
-    enforce: 'post',
-    transformIndexHtml(html) {
-      return html
-        .replace(/<script type="module" crossorigin src="([^"]+)"><\/script>/g, '<script defer src="$1"></script>')
-        .replace(/<link rel="stylesheet" crossorigin href="([^"]+)">/g, '<link rel="stylesheet" href="$1">');
-    },
-    closeBundle() {
-      const base = path.join(raiz, 'web', 'panel-base');
-      if (existsSync(base)) cpSync(base, path.join(raiz, 'panel'), { recursive: true });
-    },
-  };
+/**
+ * Panel de Deska (carril G). La lógica vive en scripts/panel/vite-panel.mjs y solo se carga al compilar el
+ * panel: HTML clásico con el SDK de Deska, modo demostración sin VITE_API, y panel.json final con el host.
+ */
+function panelDeDeska(raiz: string, env: Record<string, string>): Promise<Plugin> {
+  const archivo = pathToFileURL(path.join(raiz, 'scripts', 'panel', 'vite-panel.mjs')).href;
+  return import(/* @vite-ignore */ archivo).then((m) => m.pluginPanel(raiz, env) as Plugin);
 }

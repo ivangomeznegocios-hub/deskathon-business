@@ -1,43 +1,18 @@
 /**
- * CARRIL A1: esta carpeta es tuya. Conserva estos nombres exportados (los usa el carril A2):
+ * CARRIL A1 · el hormiguero vivo en pixel art. Nombres exportados que usa el carril A2:
  *
- *   <Hormiguero />                       lienzo pixel completo; lee el estado y la vista por su cuenta.
- *   <RetratoHormiga clave tamano estado/> mini-retrato pixel para dock, encabezados de ficha y chat.
+ *   <Hormiguero className? />                    lienzo completo; lee estado, vista y eventos por su cuenta.
+ *   <RetratoHormiga clave tamano? estado? />      mini-retrato pixel (dock, ficha, chat). Nítido desde 28 px.
  *
- * Lo de abajo es un marcador provisional para que todo compile mientras llega lo real.
+ * Extras (opcionales) para A2:
+ *   <IconoSemaforo semaforo tamano? />            ✓ círculo verde · ! triángulo ámbar · ✕ octágono coral · ? gris
+ *   <IconoCamara camara hormiga? tamano? />       los 9 estados de cámara (+ "te necesita")
+ *   <IconoEstadoHormiga estado hormiga />         ⚙ trabajando · ? te necesita · ✓ listo · ★ terminó
+ *   nombreCorto(camara)                           "Logo", "Ficha de Google"… (el mismo texto del túnel)
  */
-import { ELENCO, type ClaveHormiga, type EstadoHormiga } from '../../../shared/contrato';
-import { useEstado } from '../estado';
+import './hormiguero.css';
 
-export interface PropsHormiguero {
-  className?: string;
-}
-
-export function Hormiguero({ className }: PropsHormiguero) {
-  const estado = useEstado();
-  return (
-    <div className={className} style={{ background: 'var(--tierra-1)', color: '#fff', padding: 16, minHeight: 200, fontFamily: 'var(--fuente-pixel)' }}>
-      Hormiguero (carril A1) · {estado?.camaras.length ?? 0} cámaras
-    </div>
-  );
-}
-
-export interface PropsRetrato {
-  clave: ClaveHormiga;
-  /** Lado en px (se dibuja con pixeles nítidos). Por defecto 40. */
-  tamano?: number;
-  /** Para animar según el estado del dock. */
-  estado?: EstadoHormiga | null;
-  className?: string;
-}
-
-export function RetratoHormiga({ clave, tamano = 40, className }: PropsRetrato) {
-  return (
-    <span
-      className={className}
-      role="img"
-      aria-label={ELENCO[clave].nombre}
-      style={{ display: 'inline-block', width: tamano, height: tamano, borderRadius: 6, background: ELENCO[clave].color }}
-    />
-  );
-}
+export { Hormiguero, type PropsHormiguero } from './Hormiguero';
+export { RetratoHormiga, type PropsRetrato } from './Retrato';
+export { IconoCamara, IconoEstadoHormiga, IconoPixel, IconoSemaforo } from './IconosEstado';
+export { nombreCorto } from './nombres';

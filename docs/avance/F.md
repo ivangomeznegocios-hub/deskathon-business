@@ -1,0 +1,50 @@
+# Carril F · avance
+Actualizado: 15:26
+
+## Ya funciona
+
+Las **12 constructoras** del carril F están terminadas, probadas e integradas (7 P0 + 5 P1), exportadas con sus nombres exactos y conectadas al motor real de plantillas del carril E (`motorPlantillas` de `server/render`) y a las firmas/lecturas ampliadas del carril C (`revisarUsuario`, `LecturaFichaAmplia`, `LecturaPerfilAmplia`, `LecturaPaginaAmplia`):
+
+### Redes sociales (`server/entregables/redes/index.ts` → `CONSTRUCTORAS_REDES`)
+- **`recomendacion_redes` (P0):** recomienda de 1 a 4 redes según giro, tipo de negocio y cliente (`docs/plan.md` §5), explica qué hacer con las redes que ya tiene y cuáles dejar fuera. Vista `tabla` + `texto`, `recomendacion-redes.txt` y miniatura PNG.
+- **`semana1` (P0, imprescindible):** calendario de 7 días arrancando siempre el lunes siguiente + 7 publicaciones listas (imagen de marca 1080×1080, texto en español de México de tú, 3–6 hashtags CamelCase locales/de giro, llamado claro). Resuelve `redes.contenido` y `redes.frecuencia`. Prioriza fotos reales del dueño (`perfil.fotos` / publicaciones leídas), luego `motorPlantillas.arteDe(giro)` (con `aviso` de ambientación), luego plantilla tipográfica. Mapea cada enfoque a la plantilla de E (`foto_franja`, `foto_marco`, `cita`, `tip`, `promocion`, `tipografia`). Incluye 7 imágenes + `semana-1-textos.txt` + miniatura, `salidas.conectar: 'pronto'` y pregunta no bloqueante para subir fotos reales. Solo cita reseñas reales cuando existen en `ctx.lecturas.google.resenas`.
+- **`perfiles_redes` (P1):** biografías dentro del límite real de cada red (Instagram ≤ 150, TikTok ≤ 80, Facebook/WhatsApp/LinkedIn ≤ 255), nombre visible, categoría, enlace confirmado, foto de perfil cuadrada (reutiliza `kit.logo.iconoId`/`colorId` si Marca ya generó logo) y portada horizontal 1640×624.
+- **`usuario_sugerido` (P1):** propone 1 usuario principal parejo + 2–3 alternativas limpias (sin puntos para compatibilidad entre redes) y consulta `revisarUsuario` (`server/herramientas/usuario.ts`, carril C) en paralelo con tope de 35 s para Apify. Nunca asegura "libre" con certeza.
+- **`historias_guiones` (P1):** 3 historias verticales 1080×1920 con marca y sticker sugerido + 2 guiones de video corto (bloques `guion`) fáciles de grabar con celular + `historias-y-guiones.txt`.
+
+### Visibilidad / Google (`server/entregables/google/index.ts` → `CONSTRUCTORAS_GOOGLE`)
+- **`ficha_google` (P0, imprescindible):** nombre real sin relleno, categoría principal y secundarias, descripción estrictamente ≤ 750 caracteres, servicios confirmados y atributos. Teléfono, dirección y horario **solo si están confirmados** (si faltan, quedan pendientes con `copiable: false` y se piden en `preguntas`; si hay conflicto de teléfonos entre Google y WhatsApp o si la ficha aparece `sinReclamar`, se avisa). Pasos adaptados a si ya tiene ficha o la creará desde cero. `salidas.conectar: 'pronto'`.
+- **`respuestas_resenas` (P0, imprescindible):** responde a **cada reseña real** de `ctx.lecturas.google.resenas` (incluidas reseñas de solo estrellas `texto: ''` de Apify), ordenando primero las no respondidas y priorizando las de menor calificación. Tono cálido y concreto; en malas reseñas agradece, asume sin pelear y ofrece seguimiento sin inventar descuentos. Sin reseñas leídas jamás inventa: explica cómo conseguir las primeras 5 y remite al QR.
+- **`qr_resenas` (P0, imprescindible):** genera código QR real (`qrcode`, alto contraste) apuntando a `https://search.google.com/local/writereview?placeid=…` si hay `placeId` (o `sitio.enlaceResenas` del carril C, o ficha confirmada de Maps; sin ficha usa enlace temporal de búsqueda con aviso honesto sin inventar `placeId`), mensaje listo para WhatsApp, **tarjeta imprimible con marca en PNG (1080×1350)** y **PDF tamaño carta listo para imprimir con guías de corte (`pdf-lib`)**.
+- **`tabla_correcciones` (P0):** compara datos reales leídos entre Google Maps, perfiles de redes (incluidos `telefono`/`direccion` de `LecturaPerfilAmplia`), página web (incluido `datosNegocio` de `LecturaPaginaAmplia`) y perfil del negocio. Detecta conflictos reales sin inventar datos; con `lecturas: {}` entrega una hoja base oficial.
+- **`busquedas_objetivo` (P0):** 5–8 búsquedas realistas en español de México, estado basado solo en hallazgos (sin posiciones ni cifras inventadas), qué texto usar y dónde, cero tecnicismos.
+- **`texto_asistentes` (P1):** resumen "Quién eres" copiable + 5–6 preguntas frecuentes reales basadas únicamente en datos confirmados (sin inventar precios ni horarios).
+
+### Publicidad (`server/entregables/publicidad/index.ts` → `CONSTRUCTORAS_PUBLICIDAD`)
+- **`anuncios` (P1, versión reducida):** 2–3 anuncios listos por plataforma con imagen de marca, titular, texto, botón, público en español llano y presupuesto modesto sugerido en MXN, con `aviso` explícito de que nada se paga ni se lanza solo.
+
+### Verificación completada
+- **Tipos:** `npm run tipos:carril -- server/entregables/redes server/entregables/google server/entregables/publicidad` → **0 errores**.
+- **Pruebas unitarias:** `npx vitest run server/entregables/redes server/entregables/google server/entregables/publicidad` → **3 archivos, 18/18 pruebas en verde** (cubre P0 + P1, negocio vacío sin lecturas ni reseñas, fotos reales del dueño, reseñas de solo estrellas, `placeId`, firmas binarias PNG/PDF, límites de biografía/descripción, cero tecnicismos y "Hazlo de nuevo").
+- **Arnés + inspección visual:** corridos `redes/demo.ts`, `google/demo.ts` y `publicidad/demo.ts` (Dulce Lupita + negocios vacíos Café Nube y Taller Bravo en `tmp/F/` y `tmp/F-vacio/`). Inspeccionadas todas las imágenes clave (publicaciones, cita de reseña, foto de perfil, portada, historia vertical, anuncio, tarjeta QR PNG y PDF de Dulce Lupita y Café Nube, miniaturas) y abiertas `semana1.html` y `qr_resenas.html` en el navegador de Deska (`preview_open` / `preview_snapshot` en puerto 8788, 200 OK y 0 errores de consola).
+
+### Cómo probar en una línea
+- Demos del arnés: `npx tsx server/entregables/redes/demo.ts`, `npx tsx server/entregables/google/demo.ts`, `npx tsx server/entregables/publicidad/demo.ts`
+- Pruebas unitarias: `npx vitest run server/entregables/redes server/entregables/google server/entregables/publicidad`
+- Revisión de tipos: `npm run tipos:carril -- server/entregables/redes server/entregables/google server/entregables/publicidad`
+
+## En proceso
+- Ninguno: P0 y P1 completos y verificados en modo simulado.
+
+## Falta / bloqueado
+- **Corrida con IA real (`--env-file=.env.local`):** `ANTHROPIC_API_KEY` sigue vacía en `.env.local`. En cuanto se cargue la llave, las 12 constructoras corren con Claude Opus 5.5 (`rol: 'constructora'`) sin tocar código: solo correr los 3 `demo.ts` con `--env-file=.env.local`.
+
+## Decisiones
+- **Integración con `server/render` (carril E) + respaldo + cola sin bloqueo:** `server/entregables/redes/imagenes.ts` usa `motorPlantillas` (`componer`, `arteDe`, `generarFoto`, `svgAPng`) con respaldo automático en `satori + @resvg/resvg-wasm` y serializa los renders WASM con un `setTimeout(0)` entre imágenes para no bloquear el ciclo de eventos de Node/Vitest/HTTP.
+- **Formato de salida de imágenes:** `jpeg` cuando lleva foto/arte de ambientación (más ligero para el ZIP) y `png` en composiciones tipográficas, QR, tarjeta imprimible y miniaturas.
+- **Reutilización entre entregables (`ctx.otros`):**
+  - `semana1`, `perfiles_redes`, `historias_guiones` y `usuario_sugerido` reutilizan las redes elegidas en `recomendacion_redes` si ya existe en `ctx.otros`.
+  - `ficha_google`, `perfiles_redes`, `tabla_correcciones`, `texto_asistentes` y `anuncios` toman `publicadoUrl` de `landing` o `liga_unica` si ya existen.
+  - `perfiles_redes` reutiliza `kit.logo.iconoId` o `colorId` como foto de perfil cuando Marca ya generó el logo.
+- **Campos ampliados del carril C:** `qr_resenas` aprovecha `sitio.enlaceResenas` y `sitio.mapas`; `ficha_google` detecta `google.sinReclamar`; `respuestas_resenas` maneja reseñas de solo estrellas (`texto: ''`); `tabla_correcciones` compara `telefono`/`direccion` de `LecturaPerfilAmplia` y `sitio.datosNegocio`.
+- **Utilidades compartidas del carril F:** viven en `server/entregables/redes/comun.ts` y `server/entregables/redes/imagenes.ts`, importadas por `google/` y `publicidad/`.

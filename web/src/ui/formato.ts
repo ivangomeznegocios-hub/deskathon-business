@@ -1,0 +1,63 @@
+/** Formatos en español de México, sin tecnicismos. Funciones puras (se prueban en formato.test.ts). */
+import type { TipoActivo } from '../../../shared/contrato';
+
+const FECHA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "11 dic 2026". Si la fecha no se entiende, la deja como venía. */
+export function fechaCorta(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return FECHA.format(d).replace(/\./g, '');
+}
+
+/** "820 KB", "1.4 MB". */
+export function pesoLegible(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
+}
+
+/** Dirección corta y legible: sin "https://", sin "www." y sin la diagonal final. */
+export function urlCorta(url: string, maximo = 42): string {
+  const limpia = url
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .replace(/\/$/, '');
+  return limpia.length > maximo ? `${limpia.slice(0, maximo - 1)}…` : limpia;
+}
+
+export const NOMBRE_ACTIVO: Record<TipoActivo, string> = {
+  sitio: 'Página web',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  tiktok: 'TikTok',
+  youtube: 'YouTube',
+  linkedin: 'LinkedIn',
+  x: 'X',
+  pinterest: 'Pinterest',
+  whatsapp: 'WhatsApp',
+  google_maps: 'Google Maps',
+  marketplace: 'Tienda en línea',
+  otro: 'Enlace',
+};
+
+/** Nombre de archivo seguro: "Tu semana 1 de redes" → "tu-semana-1-de-redes". */
+export function nombreArchivo(texto: string, respaldo = 'deskant'): string {
+  return (
+    texto
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || respaldo
+  );
+}
+
+/** Lista en español: "Marca, Redes y Visibilidad". */
+export function listaHumana(partes: string[]): string {
+  if (partes.length <= 1) return partes[0] ?? '';
+  return `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`;
+}

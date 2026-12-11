@@ -1,0 +1,223 @@
+/** Bloques de redes y publicidad: carrusel de publicaciones, calendario, guion y anuncio. */
+import { useCallback, useRef, useState } from 'react';
+import { BotonCopiar } from '../../ui/Copiar';
+import { IconoAtras, IconoSiguiente } from '../../ui/iconos';
+import { Imagen } from '../../ui/Imagen';
+import { prefiereQuieto } from '../../ui/medida';
+import { BotonGuardar, TituloBloque, type B } from './basicos';
+import { textoDeGuion } from './texto';
+
+/* ───────────── Publicaciones en carrusel ───────────── */
+
+export function BloquePublicaciones({ b }: { b: B<'publicaciones'> }) {
+  const pista = useRef<HTMLUListElement>(null);
+  const [elegida, setActual] = useState(0);
+  const total = b.publicaciones.length;
+  const actual = Math.max(0, Math.min(elegida, total - 1));
+
+  const posicionDe = useCallback((i: number) => {
+    const caja = pista.current;
+    const item = caja?.children[i] as HTMLElement | undefined;
+    if (!caja || !item) return 0;
+    return item.offsetLeft - parseFloat(getComputedStyle(caja).paddingLeft || '0');
+  }, []);
+
+  function irA(i: number) {
+    const caja = pista.current;
+    if (!caja) return;
+    const destino = Math.max(0, Math.min(total - 1, i));
+    caja.scrollTo({ left: posicionDe(destino), behavior: prefiereQuieto() ? 'auto' : 'smooth' });
+    setActual(destino);
+  }
+
+  function alDesplazar() {
+    const caja = pista.current;
+    if (!caja) return;
+    let cerca = 0;
+    let menor = Infinity;
+    for (let i = 0; i < caja.children.length; i++) {
+      const d = Math.abs(posicionDe(i) - caja.scrollLeft);
+      if (d < menor) {
+        menor = d;
+        cerca = i;
+      }
+    }
+    // Al final de la pista la última puede no alinearse: si ya no se puede avanzar, es la última.
+    if (caja.scrollLeft + caja.clientWidth >= caja.scrollWidth - 4) cerca = total - 1;
+    setActual(cerca);
+  }
+
+  return (
+    <section className="bloque bloque-publicaciones">
+      <TituloBloque texto={b.titulo} />
+      <div className="carrusel" role="region" aria-roledescription="carrusel" aria-label={b.titulo ?? 'Tus publicaciones'}>
+        <ul className="carrusel__pista" ref={pista} onScroll={alDesplazar} tabIndex={0} aria-label="Desliza para ver cada publicación">
+          {b.publicaciones.map((p, i) => (
+            <li className="carrusel__item" key={i} aria-roledescription="publicación" aria-label={`${i + 1} de ${total}: ${p.dia}`}>
+              <article className="publicacion">
+                <header className="publicacion__cabeza">
+                  <span className="publicacion__red">{p.red}</span>
+                  <span className="publicacion__cuando">
+                    {p.dia}
+                    {p.hora && ` · ${p.hora}`}
+                  </span>
+                </header>
+                {p.imagenUrl && (
+                  <div className={`publicacion__imagen publicacion__imagen--${p.formato ?? 'cuadrado'}`}>
+                    <Imagen src={p.imagenUrl} alt={`Imagen de la publicación del ${p.dia.toLowerCase()}`} />
+                  </div>
+                )}
+                <p className="publicacion__texto">{p.texto}</p>
+                {p.hashtags.length > 0 && <p className="publicacion__hashtags">{p.hashtags.join(' ')}</p>}
+                <div className="publicacion__acciones">
+                  <BotonCopiar
+                    texto={[p.texto, p.hashtags.join(' ')].filter(Boolean).join('\n\n')}
+                    etiqueta="Copiar texto"
+                    descripcion={`Copiar el texto del ${p.dia.toLowerCase()}`}
+                  />
+                  {p.imagenUrl && (
+                    <BotonGuardar url={p.imagenUrl} nombre={`publicacion-${i + 1}-${p.dia}`} etiqueta="Guardar imagen" descripcion={`Guardar la imagen del ${p.dia.toLowerCase()}`} />
+                  )}
+                </div>
+              </article>
+            </li>
+          ))}
+        </ul>
+        {total > 1 && (
+          <div className="carrusel__controles">
+            <button type="button" className="carrusel__flecha" onClick={() => irA(actual - 1)} disabled={actual === 0} aria-label="Publicación anterior">
+              <IconoAtras tamano={20} />
+            </button>
+            <span className="carrusel__cuenta" aria-live="polite">
+              {actual + 1} de {total}
+            </span>
+            <button type="button" className="carrusel__flecha" onClick={() => irA(actual + 1)} disabled={actual >= total - 1} aria-label="Siguiente publicación">
+              <IconoSiguiente tamano={20} />
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* ───────────── Calendario de la semana ───────────── */
+
+export function BloqueCalendario({ b }: { b: B<'calendario'> }) {
+  return (
+    <section className="bloque bloque-calendario">
+      <TituloBloque texto={b.titulo} />
+      <ol className="calendario">
+        {b.dias.map((d, i) => (
+          <li className="dia" key={i}>
+            <span className="dia__nombre" aria-hidden="true">
+              <span>{d.dia.slice(0, 3)}</span>
+              {d.fecha && <span className="dia__fecha">{d.fecha}</span>}
+            </span>
+            <span className="dia__cuerpo">
+              <span className="solo-lector">
+                {d.dia}
+                {d.fecha ? ` ${d.fecha}` : ''}:{' '}
+              </span>
+              <strong>{d.titulo}</strong>
+              <span className="dia__detalle">
+                {d.red}
+                {d.hora && ` · ${d.hora}`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/* ───────────── Guion de video corto ───────────── */
+
+export function BloqueGuion({ b }: { b: B<'guion'> }) {
+  return (
+    <section className="bloque bloque-guion">
+      <div className="bloque__cabeza">
+        <h4 className="bloque__titulo">
+          {b.titulo}
+          {b.duracion && (
+            <>
+              <span className="solo-lector">, dura </span>
+              <span className="guion__duracion">{b.duracion}</span>
+            </>
+          )}
+        </h4>
+        <BotonCopiar texto={textoDeGuion(b)} etiqueta="Copiar guion" descripcion={`Copiar el guion ${b.titulo}`} />
+      </div>
+      <ol className="guion">
+        {b.escenas.map((e, i) => (
+          <li className="escena" key={i}>
+            <span className="escena__momento">{e.momento}</span>
+            <dl className="escena__cuerpo">
+              <div>
+                <dt>Se ve</dt>
+                <dd>{e.seVe}</dd>
+              </div>
+              <div>
+                <dt>Se dice</dt>
+                <dd className="escena__dice">“{e.seDice}”</dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/* ───────────── Anuncio ───────────── */
+
+export function BloqueAnuncio({ b, negocio }: { b: B<'anuncio'>; negocio?: string | null }) {
+  const nombre = negocio?.trim() || 'Tu negocio';
+  return (
+    <section className="bloque bloque-anuncio">
+      <h4 className="bloque__titulo">Así se vería en {b.plataforma}</h4>
+      <article className="anuncio" aria-label={`Vista del anuncio en ${b.plataforma}`}>
+        <header className="anuncio__cabeza">
+          <span className="anuncio__avatar" aria-hidden="true">
+            {Array.from(nombre)[0]?.toUpperCase()}
+          </span>
+          <span className="anuncio__quien">
+            <strong>{nombre}</strong>
+            <span>Publicidad</span>
+          </span>
+        </header>
+        <p className="anuncio__texto">{b.texto}</p>
+        {b.imagenUrl && (
+          <div className="anuncio__imagen">
+            <Imagen src={b.imagenUrl} alt={`Imagen del anuncio: ${b.titular}`} />
+          </div>
+        )}
+        <div className="anuncio__pie">
+          <strong className="anuncio__titular">{b.titular}</strong>
+          {b.boton && <span className="anuncio__boton">{b.boton}</span>}
+        </div>
+      </article>
+      {(b.publico || b.presupuesto) && (
+        <dl className="anuncio__datos">
+          {b.publico && (
+            <div>
+              <dt>A quién se lo mostramos</dt>
+              <dd>{b.publico}</dd>
+            </div>
+          )}
+          {b.presupuesto && (
+            <div>
+              <dt>Presupuesto sugerido</dt>
+              <dd>{b.presupuesto}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      <div className="bloque__acciones">
+        <BotonCopiar texto={`${b.titular}\n\n${b.texto}`} etiqueta="Copiar textos" descripcion="Copiar el titular y el texto del anuncio" />
+        {b.imagenUrl && <BotonGuardar url={b.imagenUrl} nombre="anuncio" etiqueta="Guardar imagen" descripcion="Guardar la imagen del anuncio" />}
+      </div>
+    </section>
+  );
+}

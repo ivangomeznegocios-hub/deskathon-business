@@ -1,0 +1,306 @@
+/**
+ * Entregable P1: Sugerencia de 3 dominios que parecen libres (`dominios`).
+ * Usa `revisarDominio` de `server/herramientas/dominio.ts` (carril C).
+ * Regla dura: NUNCA decir "libre" con certeza; siempre "Parece libre" o "No se pudo confirmar ahora".
+ */
+import type { BloqueVista } from '../../../shared/contrato';
+import { revisarDominio, type EstadoDominio } from '../../herramientas/dominio';
+import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
+import { EsquemaDominiosIA, type ContenidoDominios, type SugerenciaDominio } from './esquema';
+import { slugSeguro } from './seguridad';
+
+function limpiarBaseDominio(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 26);
+}
+
+function palabraCortaGiro(giro: string | null): string {
+  const g = (giro ?? '').toLowerCase();
+  if (/pastel|reposter|postre/.test(g)) return 'pasteles';
+  if (/panader/.test(g)) return 'pan';
+  if (/guitarr|m[uú]sic/.test(g)) return 'guitarras';
+  if (/consultor|asesor/.test(g)) return 'consultoria';
+  if (/impresi[oó]n\s*3d|3d/.test(g)) return '3d';
+  if (/est[eé]tic|barber|sal[oó]n/.test(g)) return 'studio';
+  if (/restauran|comida|taquer/.test(g)) return 'cocina';
+  if (/cafeter|caf[eé]/.test(g)) return 'cafe';
+  if (/maquil|manufactur|taller/.test(g)) return 'taller';
+  return 'mx';
+}
+
+function candidatosBase(ctx: ContextoConstruccion): { dominio: string; razon: string }[] {
+  const nombre = ctx.negocio.nombre || ctx.kit.nombre || 'mi negocio';
+  const base = limpiarBaseDominio(nombre) || 'minegocio';
+  const conGuion = slugSeguro(nombre, 'mi-negocio');
+  const giroCorto = palabraCortaGiro(ctx.negocio.giro || ctx.negocio.frase);
+  const ciudadCorta = ctx.negocio.ciudad ? limpiarBaseDominio(ctx.negocio.ciudad).slice(0, 12) : '';
+
+  const lista: { dominio: string; razon: string }[] = [
+    { dominio: `${base}.mx`, razon: 'Corto, fácil de recordar y muy reconocido en México.' },
+    { dominio: `${base}.com.mx`, razon: 'Clásico y confiable para negocios que atienden en México.' },
+    { dominio: `${base}.com`, razon: 'La terminación más conocida por cualquier cliente.' },
+  ];
+
+  if (giroCorto && giroCorto !== 'mx' && !base.includes(giroCorto)) {
+    lista.push({
+      dominio: `${base}${giroCorto}.mx`,
+      razon: `Incluye a qué te dedicas (${giroCorto}) y te ayuda a aparecer en Google.`,
+    });
+    lista.push({
+      dominio: `${base}${giroCorto}.com`,
+      razon: 'Combina tu nombre con tu giro en una dirección internacional.',
+    });
+  }
+
+  if (ciudadCorta && !base.includes(ciudadCorta)) {
+    lista.push({
+      dominio: `${base}${ciudadCorta}.mx`,
+      razon: `Deja claro desde el enlace que atiendes en ${ctx.negocio.ciudad}.`,
+    });
+  }
+
+  if (conGuion !== base && conGuion.includes('-')) {
+    lista.push({
+      dominio: `${conGuion}.mx`,
+      razon: 'Fácil de leer cuando el nombre tiene dos palabras.',
+    });
+  }
+
+  lista.push({
+    dominio: `hola${base}.mx`,
+    razon: 'Alternativa corta y amigable si el nombre exacto ya está ocupado.',
+  });
+
+  // Quitar duplicados preservando orden
+  const vistos = new Set<string>();
+  return lista.filter((c) => {
+    const d = c.dominio.toLowerCase();
+    if (vistos.has(d)) return false;
+    vistos.add(d);
+    return true;
+  });
+}
+
+function normalizarCandidatoDominio(raw: string): string | null {
+  const limpio = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/\/.*$/, '');
+  if (!/^[a-z0-9][a-z0-9-]{1,45}\.(mx|com\.mx|com|shop|store|co|org\.mx|net)$/.test(limpio)) {
+    return null;
+  }
+  return limpio;
+}
+
+function etiquetaEstadoDominio(estado: EstadoDominio['estado']): string {
+  if (estado === 'parece_libre') return 'Parece libre';
+  if (estado === 'ocupado') return 'Ocupado';
+  return 'No se pudo confirmar ahora';
+}
+
+export const construirDominios: Constructora = async (ctx: ContextoConstruccion): Promise<ResultadoConstruccion> => {
+  await ctx.avance('Pensando nombres de dominio…', 0.2);
+
+  const nombre = (ctx.negocio.nombre || ctx.kit.nombre || 'Tu negocio').trim();
+  const slug = slugSeguro(ctx.negocio.slug || nombre, 'mi-negocio');
+  const simuladoCandidatos = candidatosBase(ctx).slice(0, 8);
+
+  const { dato: ia } = await ctx.ia.generarEstructurado({
+    rol: 'constructora',
+    sistema: [
+      'Eres la hormiguita de Infraestructura de DeskANT.',
+      'Propones de 6 a 8 candidatos de dominio web (.mx, .com.mx, .com) cortos, claros y fáciles de dictar por teléfono para un negocio en México.',
+      'Sin acentos, sin ñ, sin caracteres raros. Español de México, de tú, sin tecnicismos.',
+    ].join('\n'),
+    entrada: JSON.stringify({
+      nombre,
+      giro: ctx.negocio.giro,
+      ciudad: ctx.negocio.ciudad,
+      tipo: ctx.negocio.tipo,
+      instruccion: ctx.instruccion,
+    }),
+    esquema: EsquemaDominiosIA,
+    esfuerzo: 'low',
+    maxTokens: 700,
+    limite: ctx.limite - 25_000,
+    etiqueta: 'construir:dominios',
+    simulado: {
+      candidatos: simuladoCandidatos,
+      consejoRegistro:
+        'Regístralo siempre a tu nombre y con tu correo personal para que sea 100% tuyo. Antes de pagar, verifica que aparezca disponible en el registrador.',
+    },
+  });
+
+  // Mezcla candidatos de la IA con respaldo determinista y valida formato estricto
+  const mapaRazones = new Map<string, string>();
+  for (const c of [...ia.candidatos, ...simuladoCandidatos]) {
+    const norm = normalizarCandidatoDominio(c.dominio);
+    if (norm && !mapaRazones.has(norm)) {
+      mapaRazones.set(norm, c.razon.trim());
+    }
+  }
+  const porRevisar = Array.from(mapaRazones.entries()).slice(0, 8);
+
+  await ctx.avance('Revisando disponibilidad de dominios…', 0.52);
+
+  // Consulta con `revisarDominio` en paralelo (con tope seguro de tiempo para respetar ctx.quedaMs)
+  const resultados: SugerenciaDominio[] = await Promise.all(
+    porRevisar.map(async ([dominio, razon]) => {
+      if (ctx.quedaMs() < 8_000) {
+        return {
+          dominio,
+          estado: 'no_pude_confirmar',
+          razon,
+          fuenteUrl: null,
+          consultadoEn: new Date().toISOString(),
+        };
+      }
+      try {
+        const res = await Promise.race<EstadoDominio>([
+          revisarDominio(dominio),
+          new Promise<EstadoDominio>((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  dominio,
+                  estado: 'no_pude_confirmar',
+                  fuenteUrl: null,
+                  consultadoEn: new Date().toISOString(),
+                }),
+              10_000,
+            ),
+          ),
+        ]);
+        return {
+          dominio: res.dominio || dominio,
+          estado: res.estado,
+          razon,
+          fuenteUrl: res.fuenteUrl,
+          consultadoEn: res.consultadoEn,
+        };
+      } catch {
+        return {
+          dominio,
+          estado: 'no_pude_confirmar',
+          razon,
+          fuenteUrl: null,
+          consultadoEn: new Date().toISOString(),
+        };
+      }
+    }),
+  );
+
+  // Toma los 3 mejores que "parecen libres"; si faltan, completa con "no_pude_confirmar" (nunca inventando disponibilidad)
+  const parecenLibres = resultados.filter((r) => r.estado === 'parece_libre');
+  const sinConfirmar = resultados.filter((r) => r.estado === 'no_pude_confirmar');
+  const ocupados = resultados.filter((r) => r.estado === 'ocupado');
+
+  const sugerencias = [...parecenLibres, ...sinConfirmar].slice(0, 3);
+  const todosParecenLibres = sugerencias.length > 0 && sugerencias.every((s) => s.estado === 'parece_libre');
+
+  const contenido: ContenidoDominios = {
+    versionEsquema: 1,
+    sugerencias,
+    todosEvaluados: resultados,
+    consejoRegistro: ia.consejoRegistro.trim(),
+    generadoEn: new Date().toISOString(),
+  };
+
+  const fechaLegible = new Date().toLocaleDateString('es-MX', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const textoArchivo = [
+    `DOMINIOS SUGERIDOS PARA ${nombre.toUpperCase()}`,
+    `Consultado el ${fechaLegible}`,
+    '',
+    ...sugerencias.map(
+      (s, i) => `${i + 1}. ${s.dominio} — ${etiquetaEstadoDominio(s.estado)}\n   ${s.razon}`,
+    ),
+    '',
+    ocupados.length > 0
+      ? `Ya ocupados en esta consulta: ${ocupados.map((o) => o.dominio).join(', ')}`
+      : '',
+    '',
+    `Consejo: ${contenido.consejoRegistro}`,
+    'Nota: La disponibilidad final siempre se confirma al momento de registrar el dominio.',
+  ]
+    .filter((l) => l !== undefined)
+    .join('\n');
+
+  const archivoResumen = await ctx.archivos.guardar({
+    nombre: `dominios-${slug}.txt`,
+    mime: 'text/plain; charset=utf-8',
+    bytes: new TextEncoder().encode(textoArchivo),
+    origen: 'generado',
+  });
+
+  const vista: BloqueVista[] = [
+    {
+      tipo: 'tabla',
+      titulo: '3 dominios sugeridos para tu negocio',
+      columnas: ['Dominio', 'Estado hoy', 'Por qué conviene'],
+      filas:
+        sugerencias.length > 0
+          ? sugerencias.map((s) => [s.dominio, etiquetaEstadoDominio(s.estado), s.razon])
+          : resultados.slice(0, 3).map((s) => [s.dominio, etiquetaEstadoDominio(s.estado), s.razon]),
+    },
+    {
+      tipo: 'aviso',
+      tono: todosParecenLibres ? 'info' : 'riesgo',
+      texto: todosParecenLibres
+        ? 'Ningún dominio está garantizado como libre hasta que lo registras. Estos 3 parecen libres en la consulta de hoy.'
+        : 'Algunos dominios no se pudieron confirmar en este momento o ya estaban ocupados. Verifica la disponibilidad final antes de comprarlo.',
+    },
+    {
+      tipo: 'pasos',
+      titulo: 'Cómo registrarlo a tu nombre',
+      pasos: [
+        {
+          titulo: 'Elige el que sea más fácil de dictar por teléfono',
+          detalle: contenido.consejoRegistro,
+        },
+        {
+          titulo: 'Confirma disponibilidad y regístralo con tu correo personal',
+          detalle: 'Para dominios .mx puedes consultar en NIC México o en tu registrador de confianza.',
+          enlace: { texto: 'Consultar en NIC México', url: 'https://www.registry.mx/' },
+        },
+        {
+          titulo: 'Guarda tu comprobante y contraseña',
+          detalle: 'Asegúrate de que el dominio quede a tu nombre, no al de un tercero.',
+        },
+      ],
+    },
+  ];
+
+  await ctx.avance('Listas tus sugerencias de dominio', 1);
+
+  return {
+    titulo: 'Dominios para tu negocio',
+    contenido,
+    vista,
+    archivos: [archivoResumen],
+    miniatura: null,
+    salidas: { descargar: true, conectar: 'no' },
+    preguntas:
+      ocupados.length > 0
+        ? [
+            {
+              texto: `Notamos que ${ocupados[0].dominio} ya aparece ocupado. Si ya es tuyo, avísanos para tomarlo en cuenta; si no, te propusimos 3 opciones que parecen libres.`,
+              botones: [
+                { valor: 'es_mio', texto: 'Ya es mío' },
+                { valor: 'no_es_mio', texto: 'No es mío' },
+              ],
+            },
+          ]
+        : [],
+  };
+};

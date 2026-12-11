@@ -1,0 +1,460 @@
+/*
+ * RESUMEN (escena 6): calificación Antes → Ahora, desglose, orden de ataque, alertas (coral con
+ * escudo), competidores, asesor (azul neutro, sin semáforo) y botones finales.
+ */
+
+.resumen-seccion {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ───────────── Calificación ───────────── */
+
+.nota-final {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px 12px;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.16), transparent 70%),
+    var(--camara-iluminada);
+  border: 1px solid var(--borde);
+}
+.nota-final__caja {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 92px;
+}
+.nota-final__rotulo {
+  font-family: var(--fuente-pixel);
+  font-size: 14px;
+  color: var(--texto-2);
+}
+.nota-final__numero {
+  font-family: var(--fuente-pixel);
+  font-size: 48px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--texto);
+}
+.nota-final__numero--antes {
+  font-size: 34px;
+  color: var(--texto-2);
+}
+.nota-final__caja--ahora .nota-final__numero {
+  color: #15803d;
+}
+.nota-final__de {
+  font-family: var(--fuente-pixel);
+  font-size: 14px;
+  color: var(--texto-2);
+}
+.nota-final__flecha {
+  color: var(--texto-2);
+}
+.resumen__frase {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.desglose {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.desglose__boton {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px minmax(76px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--tarjeta);
+  color: var(--texto);
+  text-align: left;
+  cursor: pointer;
+}
+.desglose__boton:hover {
+  background: #fffaf3;
+}
+.desglose__nombre {
+  font-family: var(--fuente-pixel);
+  font-size: 15px;
+}
+.desglose__barra {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: #efe7dc;
+  overflow: hidden;
+}
+.desglose__antes,
+.desglose__ahora {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+}
+.desglose__antes {
+  background: color-mix(in srgb, var(--color-hormiga) 30%, white);
+  z-index: 1;
+}
+.desglose__ahora {
+  background: var(--color-hormiga);
+  transition: width 600ms ease;
+}
+.desglose__numeros {
+  font-size: 14px;
+  color: var(--texto-2);
+  white-space: nowrap;
+}
+.desglose__numeros strong {
+  color: var(--texto);
+}
+
+/* ───────────── Cierre de la Gerenta ───────────── */
+
+.cierre {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff8e8;
+  border: 1px solid #f6d79a;
+}
+.cierre__retrato {
+  flex: none;
+}
+.cierre__cuerpo p {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+.cierre__autor {
+  font-family: var(--fuente-pixel);
+  font-size: 14px;
+  color: #92400e;
+}
+
+/* ───────────── Orden de ataque ───────────── */
+
+.ataque {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ataque__fila {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  background: var(--tarjeta);
+  color: var(--texto);
+  text-align: left;
+  cursor: pointer;
+}
+.ataque__fila:hover {
+  background: #fffaf3;
+  border-color: #cfb89f;
+}
+.ataque__fila--hecha {
+  background: #f6fbf7;
+}
+.ataque__numero {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--texto);
+  color: #fff;
+  font-family: var(--fuente-pixel);
+  font-size: 18px;
+}
+.ataque__fila--hecha .ataque__numero {
+  background: #15803d;
+}
+.ataque__textos {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ataque__textos strong {
+  font-size: 15px;
+}
+.ataque__quien {
+  font-family: var(--fuente-pixel);
+  font-size: 13px;
+}
+.ataque__flecha {
+  flex: none;
+  color: var(--texto-2);
+}
+.resumen__mas {
+  align-self: center;
+}
+@container (max-width: 360px) {
+  .ataque__fila .insignia {
+    display: none;
+  }
+}
+
+/* ───────────── Alertas de riesgo (caja coral con escudo) ───────────── */
+
+.resumen__sin-alertas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ecfdf3;
+  color: #14532d;
+  font-weight: 600;
+  font-size: 15px;
+}
+.alertas-riesgo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff1f0;
+  border: 1.5px solid #f7b4ae;
+}
+.alertas-riesgo__titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--fuente-pixel);
+  font-size: 17px;
+  color: #991b1b;
+}
+.alertas-riesgo__escudo {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #fff;
+}
+.alertas-riesgo__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.alerta-riesgo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #fbd0cb;
+}
+.alerta-riesgo strong {
+  font-size: 15px;
+  color: #7f1d1d;
+}
+.alerta-riesgo p {
+  margin: 0;
+  font-size: 15px;
+}
+.alerta-riesgo__botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* ───────────── Competidores ───────────── */
+
+.competidores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.competidor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: 16px;
+  background: var(--tarjeta);
+}
+.competidor__cabeza {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.competidor__inicial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--fondo-suave);
+  border: 1px solid var(--borde);
+  font-weight: 800;
+}
+.competidor__textos {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.competidor__textos strong {
+  font-size: 16px;
+}
+.competidor__textos span {
+  color: var(--texto-2);
+  font-size: 14px;
+}
+.comparativa {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.comparativa th,
+.comparativa td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--borde);
+  text-align: left;
+  vertical-align: top;
+}
+.comparativa thead th {
+  color: var(--texto-2);
+  font-size: 13px;
+}
+.comparativa tbody th {
+  font-weight: 600;
+  color: var(--texto-2);
+}
+.comparativa tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.comparativa__tu {
+  font-weight: 700;
+}
+.competidor__botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ───────────── Esto lo ve un asesor (azul neutro, sin semáforo) ───────────── */
+
+.asesor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--asesor) 9%, white);
+  border: 1.5px solid color-mix(in srgb, var(--asesor) 35%, white);
+}
+.asesor__titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #1e3a5f;
+}
+.asesor__icono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--asesor);
+  color: #fff;
+}
+.asesor__nota {
+  margin: 0;
+  font-size: 15px;
+  color: #2c4a6b;
+}
+.asesor__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.asesor__lista li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid color-mix(in srgb, var(--asesor) 22%, white);
+}
+.asesor__lista strong {
+  font-size: 15px;
+  color: #1e3a5f;
+}
+.asesor__lista span {
+  font-size: 15px;
+  color: var(--texto-2);
+}
+.boton.asesor__boton {
+  align-self: flex-start;
+  background: var(--asesor);
+  border-color: var(--asesor);
+  color: #fff;
+}
+.boton.asesor__boton:not(:disabled):hover {
+  background: #2f5c8e;
+  border-color: #2f5c8e;
+}
+
+/* ───────────── Botones finales ───────────── */
+
+.finales {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+.finales__nota {
+  margin: -2px 0 0;
+  color: var(--texto-2);
+  font-size: 15px;
+  text-align: center;
+}
+.boton.resumen__otro {
+  align-self: center;
+}
+.confirmar--neutro {
+  border-color: var(--borde);
+  background: var(--fondo-suave);
+}

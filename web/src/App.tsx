@@ -1,94 +1,106 @@
 /**
- * CARRIL A2: este archivo es tuyo. Reemplázalo por la disposición real
- * (barra superior, hormiguero 55 % / trabajo 45 %, cajón en celular, dock y píldora guía).
+ * DISPOSICIÓN · carril A2 (documento visual §2).
  *
- * Lo que hay aquí es solo un cascarón para comprobar que el estado y el simulador funcionan.
+ *  Celular (< 760 px de ANCHO DEL CONTENEDOR):
+ *    barra fija · hormiguero a pantalla completa con scroll vertical · píldora guía y dock fijos abajo.
+ *    Al tocar una hormiguita o cámara sube un cajón al ~80 % que deja asomar una franja viva del hormiguero.
+ *  Escritorio y panel de Deska (≥ 760 px):
+ *    barra fija · hormiguero 55 % | trabajo 45 % · píldora guía sobre el hormiguero · dock abajo.
+ *
+ *  El <Hormiguero /> (carril A1) se monta SIEMPRE en el mismo lugar del árbol para no reiniciar sus
+ *  animaciones al pasar de la escena 0 a la 1 ni al cambiar de disposición.
+ *
+ *  ?bloques  → galería con un ejemplo de cada tipo de bloque de vista previa.
  */
-import { useEffect, useState } from 'react';
-import { ELENCO, TEXTO_ESTADO_CAMARA, TEXTO_ESTADO_HORMIGA, TEXTO_SEMAFORO } from '../../shared/contrato';
-import { ES_SIMULADO, acciones, useEstado, useSesion, vista } from './estado';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { Barra } from './barra/Barra';
+import { Dock } from './dock/Dock';
+import { acciones, useEstado, useVista, vista } from './estado';
+import { Guia } from './guia/Guia';
 import { Hormiguero } from './hormiguero';
+import { Inicio } from './inicio/Inicio';
+import { GaleriaBloques } from './trabajo/bloques/Galeria';
+import { Cajon } from './trabajo/Cajon';
+import { Trabajo, objetivoDe } from './trabajo/Trabajo';
+import { Avisos, FranjaSinConexion } from './ui/Avisos';
+import { ANCHO_DIVIDIDA, useMedida } from './ui/medida';
+import './estilos/base.css';
+import './estilos/disposicion.css';
+import './estilos/tarjetas.css';
+import './estilos/platica.css';
+import './estilos/ficha.css';
+import './estilos/bloques.css';
+import './estilos/resumen.css';
+
+/** Bajar el cajón: cierra lo que esté abierto (también el resumen). */
+function cerrarCajon() {
+  vista.cerrarResumen();
+  vista.cerrar();
+}
+
+const VER_BLOQUES = new URLSearchParams(globalThis.location?.search ?? '').has('bloques');
+/** Alto de la barra superior (igual que en disposicion.css). */
+const ALTO_BARRA = 56;
 
 export function App() {
+  return VER_BLOQUES ? <GaleriaBloques /> : <Aplicacion />;
+}
+
+function Aplicacion() {
   const estado = useEstado();
-  const sesion = useSesion();
-  const [frase, setFrase] = useState('Vendo pasteles para bodas, se llama Dulce Lupita');
+  const v = useVista();
+  const raiz = useRef<HTMLDivElement>(null);
+  const { ancho, alto } = useMedida(raiz);
+  const amplio = ancho >= ANCHO_DIVIDIDA;
 
   useEffect(() => {
     void acciones.retomar();
   }, []);
 
-  if (!estado) {
-    return (
-      <main style={{ maxWidth: 560, margin: '10vh auto', padding: 24 }}>
-        <h1 style={{ fontFamily: 'var(--fuente-pixel)' }}>Vamos a ver cómo está tu negocio hoy</h1>
-        <p>Cascarón provisional{ES_SIMULADO ? ' · modo simulado' : ''}.</p>
-        <textarea value={frase} onChange={(e) => setFrase(e.target.value)} rows={3} style={{ width: '100%', padding: 12 }} />
-        <button style={{ minHeight: 44, padding: '0 20px', marginTop: 12 }} disabled={sesion.fase === 'cargando'} onClick={() => void acciones.empezar(frase)}>
-          Empezar
-        </button>
-        {sesion.error && <p role="alert">{sesion.error}</p>}
-      </main>
-    );
-  }
+  // En celular el cajón sigue mostrando lo último mientras baja (no salta a otra cosa).
+  const abierto = !!estado && (v.resumenAbierto || v.hormiga !== null || v.camaraId !== null);
+  const objetivoVivo = objetivoDe(v);
+  const ultimoAbierto = useRef(objetivoVivo);
+  if (abierto) ultimoAbierto.current = objetivoVivo;
+  const objetivo = amplio ? objetivoVivo : ultimoAbierto.current;
 
-  const ultimo = estado.mensajes.filter((m) => m.hilo === 'gerenta').at(-1);
+  // Franja viva del hormiguero que queda a la vista sobre el cajón (≈ 20 % de alto, mínimo 64 px).
+  const franja = Math.max(64, Math.round(alto * 0.2) - ALTO_BARRA);
+  const clases = ['app', amplio ? 'app--amplio' : 'app--celular', estado ? 'app--activa' : 'app--inicio'];
 
   return (
-    <main style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 55fr) minmax(0, 45fr)', height: '100%' }}>
-      <Hormiguero />
-      <section style={{ overflow: 'auto', padding: 16, background: 'var(--tarjeta)', fontSize: 14 }}>
-        <h2 style={{ fontFamily: 'var(--fuente-pixel)', margin: 0 }}>
-          {estado.negocio.nombre} · {estado.puntaje.ahora ?? '–'}/100 · {estado.negocio.etapa}
-        </h2>
-        {estado.guia && <p>💡 {estado.guia.texto}</p>}
-        {ultimo && (
-          <div style={{ border: '1px solid var(--borde)', borderRadius: 12, padding: 12 }}>
-            <strong>{ultimo.autor === 'dueno' ? 'Tú' : 'Gerenta'}:</strong> {ultimo.texto}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-              {ultimo.tarjetas.map((t) => (
-                <button key={t.activoId} onClick={() => void acciones.confirmarActivo(t.activoId, 'si')}>
-                  Sí, es el mío: {t.titulo} ({t.estado})
-                </button>
-              ))}
-              {ultimo.botones.map((b) => (
-                <button key={b.valor} onClick={() => void acciones.enviarMensaje('gerenta', b.texto, { boton: b.valor })}>
-                  {b.texto}
-                </button>
-              ))}
-            </div>
+    <div
+      ref={raiz}
+      className={clases.join(' ')}
+      data-cajon={!amplio && abierto ? 'abierto' : undefined}
+      style={{ '--franja': `${franja}px` } as CSSProperties}
+    >
+      <Barra amplio={amplio} />
+      <FranjaSinConexion />
+      <main className="app__cuerpo">
+        <section className="app__hormiguero" aria-label="Tu hormiguero">
+          <Hormiguero className="app__lienzo" />
+          {estado && amplio && <Guia amplio />}
+        </section>
+        {!estado ? (
+          <Inicio />
+        ) : amplio ? (
+          <div className="app__trabajo">
+            <Trabajo amplio objetivo={objetivo} />
           </div>
+        ) : (
+          <Cajon abierto={abierto} alCerrar={cerrarCajon}>
+            <Trabajo amplio={false} objetivo={objetivo} />
+          </Cajon>
         )}
-        {!vista || estado.negocio.etapa === 'platica' ? null : (
-          <ul>
-            {estado.hormigas
-              .filter((h) => h.clave !== 'gerenta')
-              .map((h) => (
-                <li key={h.clave}>
-                  <strong style={{ color: ELENCO[h.clave].color }}>{ELENCO[h.clave].nombre}</strong>:{' '}
-                  {h.activada ? (h.estado ? TEXTO_ESTADO_HORMIGA[h.estado] : '') : (h.motivo ?? 'sin decidir')}
-                  <ul>
-                    {estado.camaras
-                      .filter((c) => c.hormiga === h.clave)
-                      .map((c) => {
-                        const e = estado.entregables.find((x) => x.id === c.entregableId);
-                        return (
-                          <li key={c.id}>
-                            {c.ordenAtaque ? `#${c.ordenAtaque} ` : ''}
-                            {c.titulo} — {TEXTO_ESTADO_CAMARA[c.estado]}
-                            {c.semaforo ? ` (${TEXTO_SEMAFORO[c.semaforo]})` : ''} {c.etiqueta ?? ''}
-                            {e && c.estado === 'esperando_visto_bueno' && c.id === e.camaraId && (
-                              <button onClick={() => void acciones.accionEntregable(e.id, { accion: 'me_gusta' })}>Me gusta ✓</button>
-                            )}
-                          </li>
-                        );
-                      })}
-                  </ul>
-                </li>
-              ))}
-          </ul>
-        )}
-      </section>
-    </main>
+      </main>
+      {estado && (
+        <footer className="app__pie">
+          {!amplio && <Guia amplio={false} />}
+          <Dock amplio={amplio} />
+        </footer>
+      )}
+      <Avisos mostrarError={!!estado} />
+    </div>
   );
 }

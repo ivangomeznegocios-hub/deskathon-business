@@ -23,14 +23,18 @@ export function camaraTerminada(c: Camara): boolean {
   if (c.estado === 'listo' || c.estado === 'omitido') return true;
   if (c.estado !== 'semaforo') return false;
   if (c.necesita) return false;
-  if (c.semaforo === 'verde' || c.semaforo === 'gris') return true;
-  // Amarillo o rojo: termina solo si no hay nada que construirle.
+  if (c.semaforo === 'verde') return true;
+  // Amarillo, rojo o gris: termina solo si no hay nada que construirle.
   return !elementoDe(c.clave)?.solucion;
 }
 
-/** ¿Falta construirle su solución? (ya tiene semáforo amarillo o rojo y existe solución en el catálogo) */
+/**
+ * ¿Falta construirle su solución? Ya tiene semáforo (amarillo, rojo o gris) y existe solución en el catálogo.
+ * El gris también se resuelve: aunque no se pudo leer, la solución se arma con lo que el dueño sí confirmó.
+ * Lo que la hormiguita le pidió al dueño (`necesita`) no detiene la primera versión.
+ */
 export function camaraEsperaConstruccion(c: Camara): boolean {
-  return c.estado === 'semaforo' && !c.necesita && (c.semaforo === 'amarillo' || c.semaforo === 'rojo') && !!elementoDe(c.clave)?.solucion;
+  return c.estado === 'semaforo' && (c.semaforo === 'amarillo' || c.semaforo === 'rojo' || c.semaforo === 'gris') && !!elementoDe(c.clave)?.solucion;
 }
 
 export function revisionCompleta(camaras: Camara[]): boolean {
@@ -41,11 +45,13 @@ function calificar(camaras: Camara[], ahora: boolean): number | null {
   let suma = 0;
   let total = 0;
   for (const c of camaras) {
-    if (!c.semaforo || c.semaforo === 'gris') continue;
+    if (!c.semaforo) continue;
+    // "Ahora": una cámara resuelta (aprobada, descargada o publicada) vale completa, aunque no se haya podido leer.
+    const resuelta = ahora && c.estado === 'listo';
+    // Lo que quedó en gris y sigue sin resolverse no cuenta: no sabemos cómo está.
+    if (c.semaforo === 'gris' && !resuelta) continue;
     const peso = elementoDe(c.clave)?.peso ?? 1;
-    const base = VALOR[c.semaforo] ?? 0;
-    // "Ahora": una cámara resuelta (aprobada, descargada o publicada) vale completa.
-    const valor = ahora && c.estado === 'listo' ? 1 : base;
+    const valor = resuelta ? 1 : (VALOR[c.semaforo] ?? 0);
     suma += peso * valor;
     total += peso;
   }
@@ -72,7 +78,7 @@ export function calcularPuntaje(camaras: Camara[], antesGuardado: Puntaje | null
     antes: antesGuardado?.antes ?? (completa ? calificar(camaras, false) : null),
     ahora: calificar(camaras, true),
     desglose,
-    faltaRevisar: camaras.filter((c) => c.semaforo === 'gris').length,
+    faltaRevisar: camaras.filter((c) => c.semaforo === 'gris' && c.estado !== 'listo').length,
   };
 }
 
@@ -97,7 +103,7 @@ export function calcularEstadoHormiga(suyas: Camara[], preguntaPendiente = false
   const total = suyas.length || 1;
   const hechas = suyas.filter((c) => camaraTerminada(c) || c.estado === 'esperando_visto_bueno').length;
   const progreso = Math.round((hechas / total) * 100) / 100;
-  if (suyas.some((c) => c.necesita && c.estado !== 'omitido') || preguntaPendiente) return { estado: 'te_necesita', progreso };
+  if (suyas.some((c) => c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') || preguntaPendiente) return { estado: 'te_necesita', progreso };
   if (suyas.some((c) => c.estado === 'esperando_visto_bueno')) return { estado: 'listo_para_ver', progreso };
   if (suyas.some((c) => !camaraTerminada(c))) return { estado: 'trabajando', progreso };
   return { estado: 'termino', progreso: 1 };
@@ -120,7 +126,7 @@ export function calcularGuia(estado: EstadoNegocio): Guia | null {
 
   const necesita = activas.find((h) => h.estado === 'te_necesita');
   if (necesita) {
-    const camara = camaras.find((c) => c.hormiga === necesita.clave && c.necesita && c.estado !== 'omitido');
+    const camara = camaras.find((c) => c.hormiga === necesita.clave && c.necesita && c.estado !== 'omitido' && c.estado !== 'listo');
     return {
       texto: camara ? `${nombre(necesita.clave)} necesita algo tuyo para "${camara.titulo}".` : `${nombre(necesita.clave)} te hizo una pregunta.`,
       boton: `Ir con ${nombre(necesita.clave)}`,

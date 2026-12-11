@@ -1,0 +1,812 @@
+/*
+ * DISPOSICIÓN (documento visual §2): barra fija, hormiguero, espacio de trabajo, píldora guía y dock.
+ * La disposición la decide el ANCHO DEL CONTENEDOR (clases .app--celular / .app--amplio que pone App.tsx),
+ * no el de la ventana: el panel de Deska se puede redimensionar.
+ */
+
+.app {
+  --alto-barra: 56px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--fondo-suave);
+  color: var(--texto);
+}
+
+.app__cuerpo {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.app__hormiguero {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.app__lienzo {
+  width: 100%;
+  height: 100%;
+}
+
+.app__pie {
+  flex: none;
+  position: relative;
+  z-index: 6;
+  background: var(--tarjeta);
+  border-top: 1px solid var(--borde);
+  box-shadow: 0 -4px 16px rgba(35, 31, 32, 0.06);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ═══════════════ Celular ═══════════════ */
+
+.app--activa.app--celular .app__hormiguero {
+  position: absolute;
+  inset: 0;
+}
+/* Con el cajón arriba solo se ve la franja de arriba: si el hormiguero se desplaza a un túnel, que caiga ahí. */
+.app--celular[data-cajon='abierto'] .app__lienzo {
+  scroll-padding-bottom: calc(100% - var(--franja, 120px));
+}
+
+.cajon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: var(--franja, 120px);
+  z-index: 5;
+  pointer-events: none;
+}
+.cajon__hoja {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--tarjeta);
+  border-radius: 22px 22px 0 0;
+  box-shadow:
+    0 -10px 34px rgba(35, 31, 32, 0.2),
+    0 -1px 0 var(--borde);
+  transform: translateY(105%);
+  visibility: hidden;
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s linear 320ms;
+}
+.cajon--abierto .cajon__hoja {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s;
+}
+.cajon__asa {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  height: 22px;
+  touch-action: none;
+}
+.cajon__asa-boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.cajon__asa-boton span {
+  width: 44px;
+  height: 5px;
+  border-radius: 3px;
+  background: #d8c8b5;
+}
+.cajon__contenido {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cajon .panel__cabeza {
+  touch-action: none;
+}
+
+/* ═══════════════ Escritorio y panel de Deska: 55 % | 45 % ═══════════════ */
+
+.app--activa.app--amplio .app__cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+}
+.app__trabajo {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--tarjeta);
+  border-left: 1px solid var(--borde);
+}
+.app--amplio .app__hormiguero .guia {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  z-index: 3;
+}
+.app--amplio .app__lienzo {
+  scroll-padding-bottom: 96px;
+}
+
+.trabajo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ═══════════════ Barra superior ═══════════════ */
+
+.barra {
+  flex: none;
+  position: relative;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--alto-barra);
+  padding: 0 10px 0 12px;
+  background: var(--tarjeta);
+  border-bottom: 1px solid var(--borde);
+}
+.barra__marca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.marca-pixel {
+  image-rendering: pixelated;
+  flex: none;
+}
+.barra__marca-texto {
+  font-family: var(--fuente-pixel);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.barra__marca-texto small {
+  font-family: var(--fuente);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--texto-2);
+  letter-spacing: 0;
+}
+.app--celular .barra__marca-texto small {
+  display: none;
+}
+.barra__separador {
+  flex: none;
+  width: 1px;
+  height: 26px;
+  background: var(--borde);
+}
+.barra__negocio {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app--inicio .barra__negocio {
+  display: none;
+}
+.barra__botones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.barra__boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--tarjeta);
+  color: var(--texto);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion);
+}
+.barra__boton:hover {
+  background: #fff7ec;
+}
+.barra__boton--activo {
+  background: #fff1dc;
+  border-color: var(--gerenta);
+}
+.barra__boton--resumen {
+  background: var(--texto);
+  border-color: var(--texto);
+  color: #fffdf9;
+}
+.barra__boton--resumen:hover {
+  background: #3b3335;
+}
+.barra__boton--resumen.barra__boton--activo {
+  background: #fff1dc;
+  border-color: var(--gerenta);
+  color: var(--texto);
+}
+.app--celular .barra__boton {
+  padding: 0 10px;
+}
+
+/* Puntaje vivo 0–100 */
+.puntaje {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--fondo-suave);
+  border: 1px solid var(--borde);
+}
+.puntaje__rotulo {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.puntaje__numero {
+  font-family: var(--fuente-pixel);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.puntaje__numero small {
+  margin-left: 1px;
+  font-size: 13px;
+  color: var(--texto-2);
+}
+.puntaje__barra {
+  display: inline-flex;
+  gap: 2px;
+}
+.puntaje__barra span {
+  width: 7px;
+  height: 13px;
+  background: #e7dccd;
+}
+.puntaje__barra span.lleno {
+  background: var(--verde);
+}
+.puntaje--subio {
+  animation: destello 1s ease-out;
+}
+.puntaje__sube {
+  position: absolute;
+  right: -8px;
+  top: -12px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: #15803d;
+  color: #fff;
+  font-family: var(--fuente-pixel);
+  font-size: 13px;
+  font-weight: 700;
+  animation: subir 2.4s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes subir {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  15% {
+    opacity: 1;
+    transform: none;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* ═══════════════ Dock ═══════════════ */
+
+.dock {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dock::-webkit-scrollbar {
+  display: none;
+}
+.dock__lista {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-width: min-content;
+  margin: 0;
+  padding: 6px 8px;
+  list-style: none;
+}
+.app--celular .dock__lista {
+  justify-content: space-around;
+  padding: 4px 4px 6px;
+}
+.dock__boton {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 58px;
+  min-height: 60px;
+  padding: 5px 6px 6px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--texto);
+  transition:
+    background-color var(--transicion),
+    box-shadow var(--transicion);
+}
+.dock__boton:hover {
+  background: #f6efe4;
+}
+.dock__boton--elegida,
+.dock__boton--elegida:hover {
+  background: color-mix(in srgb, var(--color-hormiga) 13%, white);
+  box-shadow: inset 0 0 0 2px var(--color-hormiga);
+}
+.dock__retrato {
+  position: relative;
+  display: inline-flex;
+}
+.dock__textos {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.dock__nombre {
+  font-family: var(--fuente-pixel);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.dock__estado {
+  font-size: 13px;
+  color: var(--texto-2);
+  white-space: nowrap;
+}
+.dock__progreso {
+  display: block;
+  width: 38px;
+  height: 4px;
+  border-radius: 2px;
+  background: #ede3d6;
+  overflow: hidden;
+}
+.dock__progreso span {
+  display: block;
+  height: 100%;
+  background: var(--color-hormiga);
+  transition: width 600ms ease;
+}
+.dock__globito,
+.dock__listo,
+.dock__estrella,
+.dock__engrane {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #fff;
+}
+.dock__globito {
+  top: -7px;
+  right: -9px;
+  width: 21px;
+  height: 21px;
+  background: var(--ambar);
+  color: #fff;
+  font-family: var(--fuente-pixel);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  animation: pulso 1.6s ease-in-out infinite;
+}
+.dock__listo {
+  top: -6px;
+  right: -8px;
+  width: 20px;
+  height: 20px;
+  background: #16a34a;
+  color: #fff;
+  animation: destello 1.2s ease-out 3;
+}
+.dock__estrella {
+  top: -6px;
+  right: -8px;
+  width: 20px;
+  height: 20px;
+  background: #fff7d6;
+  color: #e0a100;
+  box-shadow: 0 0 0 1px #f5d77a;
+}
+.dock__engrane {
+  bottom: -4px;
+  right: -7px;
+  width: 19px;
+  height: 19px;
+  background: #fff;
+  color: var(--color-hormiga);
+  box-shadow: 0 0 0 1px var(--borde);
+}
+.dock__item--nueva .dock__boton {
+  animation: brinco 460ms ease-out;
+}
+
+.app--amplio .dock__boton {
+  flex-direction: row;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 14px 6px 8px;
+}
+.app--amplio .dock__textos {
+  align-items: flex-start;
+}
+.app--amplio .dock__nombre {
+  font-size: 15px;
+}
+
+/* ═══════════════ Píldora guía ═══════════════ */
+
+.guia {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 8px;
+  background: #fff8e8;
+  border: 1px solid #f3d9a4;
+  border-radius: 16px;
+  box-shadow: var(--sombra);
+}
+.app--celular .guia {
+  margin: 6px 8px 0;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.guia__retrato {
+  flex: none;
+  display: inline-flex;
+}
+.guia__texto {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.guia__frase {
+  display: block;
+  animation: aparecer-suave 320ms ease-out;
+}
+.guia__boton {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--texto);
+  color: #fffdf9;
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.guia__boton:hover {
+  background: #3b3335;
+}
+
+/* ═══════════════ Avisos suaves ═══════════════ */
+
+.avisos {
+  position: absolute;
+  top: calc(var(--alto-barra) + 8px);
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(540px, calc(100% - 20px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.aviso {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px 8px 14px;
+  border-radius: 14px;
+  background: var(--tarjeta);
+  border: 1px solid var(--borde);
+  border-left: 5px solid var(--gerenta);
+  box-shadow: 0 12px 32px rgba(35, 31, 32, 0.18);
+  animation: aparecer-suave 260ms ease-out;
+}
+.aviso--problema {
+  background: #fff5f4;
+  border-color: #fecaca;
+  border-left-color: var(--rojo);
+}
+.aviso__texto {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+}
+.aviso__ir {
+  flex: none;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--texto);
+  color: #fffdf9;
+  font-weight: 700;
+  font-size: 14px;
+}
+.aviso__cerrar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--texto-2);
+}
+
+.sin-conexion {
+  flex: none;
+  position: relative;
+  z-index: 6;
+  padding: 6px 14px;
+  background: #fef3c7;
+  border-bottom: 1px solid #fde68a;
+  color: #78350f;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* ═══════════════ Escena 0 · Inicio ═══════════════ */
+
+.app--inicio .app__cuerpo {
+  display: grid;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.inicio {
+  display: contents;
+}
+.app--inicio.app--celular .app__cuerpo {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto clamp(170px, 30vh, 290px) auto;
+  grid-template-areas: 'cabeza' 'escena' 'tarjeta';
+  align-content: start;
+  background: linear-gradient(180deg, var(--tierra-1) 0%, var(--tierra-2) 60%, var(--tierra-3) 100%);
+}
+.app--inicio .app__hormiguero {
+  grid-area: escena;
+}
+.inicio__cabeza {
+  grid-area: cabeza;
+  padding: 22px 20px 10px;
+  background: var(--cielo);
+  text-align: center;
+}
+.inicio__titulo {
+  margin: 0;
+  font-family: var(--fuente-pixel);
+  font-size: clamp(26px, 6.6vw, 40px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: 0.005em;
+  color: var(--texto);
+  text-wrap: balance;
+}
+.inicio__subtitulo {
+  margin: 10px auto 0;
+  max-width: 32em;
+  font-size: 16px;
+  color: #3f3835;
+  text-wrap: pretty;
+}
+.inicio__tarjeta {
+  grid-area: tarjeta;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: -16px 12px 24px;
+  padding: 18px 16px;
+}
+/* Escritorio y panel: el hormiguero se queda quieto a la izquierda; solo la columna de la derecha se
+   desplaza si no cabe (y se centra cuando sí cabe). */
+.app--inicio.app--amplio .app__cuerpo {
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'escena lado';
+  overflow: hidden;
+  background: var(--fondo-suave);
+}
+.app--inicio.app--amplio .inicio {
+  container: inicio / size;
+  grid-area: lado;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app--inicio.app--amplio .inicio > * {
+  flex: none;
+}
+.app--inicio.app--amplio .inicio__cabeza {
+  padding: 24px 32px 4px;
+  background: none;
+  text-align: left;
+}
+.app--inicio.app--amplio .inicio__titulo {
+  font-size: clamp(28px, 3.2vw, 40px);
+}
+.app--inicio.app--amplio .inicio__subtitulo {
+  margin-left: 0;
+}
+.app--inicio.app--amplio .inicio__tarjeta {
+  margin: 14px 32px 24px;
+  max-width: 560px;
+}
+.app--inicio.app--amplio .app__hormiguero {
+  border-right: 1px solid var(--borde);
+}
+/* Panel de Deska (720 px de alto): todo cabe sin desplazar, con "Empezar" a la vista. */
+@container inicio (max-height: 760px) {
+  .app--inicio.app--amplio .inicio__cabeza {
+    padding: 10px 24px 0;
+  }
+  .app--inicio.app--amplio .inicio__titulo {
+    font-size: 26px;
+  }
+  .app--inicio.app--amplio .inicio__subtitulo {
+    margin-top: 6px;
+  }
+  .app--inicio.app--amplio .inicio__tarjeta {
+    gap: 8px;
+    margin: 10px 24px 8px;
+    padding: 12px 16px;
+  }
+  .app--inicio.app--amplio .inicio__campo {
+    min-height: 0;
+    height: 92px;
+  }
+  .app--inicio.app--amplio .inicio__chips {
+    margin-top: 6px;
+  }
+}
+
+.inicio__etiqueta {
+  font-size: 17px;
+  font-weight: 800;
+}
+.inicio__campo {
+  min-height: 108px;
+}
+.inicio__ayuda {
+  margin: -4px 0 0;
+  font-size: 15px;
+  color: var(--texto-2);
+}
+.inicio__enlaces {
+  padding: 10px 12px;
+  border: 1px solid #bae6fd;
+  border-radius: 12px;
+  background: #f0f9ff;
+  animation: aparecer-suave 260ms ease-out;
+}
+.inicio__enlaces-titulo {
+  font-size: 15px;
+  font-weight: 700;
+  color: #075985;
+}
+.inicio__enlaces ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.inicio__enlaces li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid #bae6fd;
+  border-radius: 999px;
+  background: #fff;
+  color: #075985;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.inicio__ejemplos-titulo {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.inicio__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.inicio__empezar {
+  width: 100%;
+  margin-top: 2px;
+}
+.inicio__error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fee2e2;
+  color: #7f1d1d;
+  font-size: 15px;
+}
+.inicio__confianza {
+  margin: 0;
+  font-size: 15px;
+  color: var(--texto-2);
+  text-align: center;
+}
+.inicio__abriendo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 0;
+  font-weight: 700;
+}

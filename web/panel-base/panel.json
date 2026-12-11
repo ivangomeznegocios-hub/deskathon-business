@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "hormigia",
+  "name": "HormigIA",
+  "version": "1.0.0",
+  "description": "Un equipo de hormiguitas revisa cómo se ve tu negocio en internet y te entrega resuelto lo que falta: página, redes, marca y Google.",
+  "author": "Punto Empresarios Club",
+  "icon": "icon.svg",
+  "color": "#F59E0B",
+  "category": "productivity",
+  "permissions": ["open-url", "clipboard-write"],
+  "network": [],
+  "sdk": 1,
+  "contributes": {
+    "panel": { "entry": "index.html", "scope": "workspace", "size": { "width": 1100, "height": 720 } }
+  }
+}

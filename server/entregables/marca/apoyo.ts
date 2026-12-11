@@ -1,0 +1,207 @@
+/**
+ * Utilidades compartidas de las constructoras de Marca (carril E).
+ * Extraen únicamente datos confirmados del negocio y componen miniaturas consistentes.
+ */
+import type { ArchivoRef } from '../../../shared/contrato';
+import type { ContextoConstruccion, KitMarca } from '../../tipos';
+import { normalizarHex, oscurecer, sanearColoresKit, textoSobre } from '../../render/color';
+import { resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
+import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
+
+export const REGLAS_MARCA_COMUNES = [
+  'Escribe en español de México, de tú, claro, cercano y sin tecnicismos.',
+  'Prohibido usar palabras técnicas como scraping, prompt, pipeline, API, deploy, token, backend, render o bug.',
+  'NUNCA inventes datos del negocio: ni precios, ni horarios, ni teléfonos, ni años de experiencia, ni premios, ni direcciones, ni cifras que no aparezcan en los datos confirmados.',
+  'Usa únicamente información confirmada del negocio que se te entrega abajo.',
+].join('\n');
+
+export function slugificar(texto: string): string {
+  const base = texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || 'mi-negocio';
+}
+
+export function nombreNegocio(ctx: ContextoConstruccion): string {
+  return ctx.negocio.nombre?.trim() || ctx.kit.nombre?.trim() || 'Tu negocio';
+}
+
+/** Resume SOLO datos confirmados para pasárselos a `ctx.ia.generarEstructurado`. */
+export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
+  const n = ctx.negocio;
+  const p = n.perfil ?? {};
+  const lineas: string[] = [];
+
+  lineas.push(`Nombre: ${nombreNegocio(ctx)}`);
+  if (n.frase) lineas.push(`Cómo lo describió el dueño: ${n.frase}`);
+  if (n.giro) lineas.push(`Giro: ${n.giro}`);
+  if (n.tipo) lineas.push(`Tipo de operación: ${n.tipo}`);
+  if (n.cliente) lineas.push(`A quién le vende: ${n.cliente}`);
+  if (n.ciudad) lineas.push(`Ciudad: ${n.ciudad}`);
+  if (p.queVende) lineas.push(`Qué vende: ${p.queVende}`);
+  if (p.publico) lineas.push(`Público: ${p.publico}`);
+  if (p.direccion) lineas.push(`Dirección confirmada: ${p.direccion}`);
+  if (p.horario) lineas.push(`Horario confirmado: ${p.horario}`);
+  if (n.whatsapp) lineas.push(`WhatsApp confirmado: sí`);
+  const estiloVisual = p.marca?.estiloVisual || ctx.kit.estiloVisual;
+  if (estiloVisual) {
+    lineas.push(`Estilo visual preferido: ${estiloVisual}`);
+  }
+  if (p.productos && p.productos.length > 0) {
+    const prodTxt = p.productos
+      .slice(0, 8)
+      .map((pr) => `${pr.nombre}${pr.descripcion ? ` (${pr.descripcion})` : ''}${pr.precio ? ` — ${pr.precio}` : ''}`)
+      .join('; ');
+    lineas.push(`Productos o servicios confirmados: ${prodTxt}`);
+  }
+
+  // Señales reales de perfiles leídos
+  const ig = ctx.lecturas.instagram;
+  if (ig?.descripcion) lineas.push(`Descripción actual en Instagram: ${ig.descripcion}`);
+  const fb = ctx.lecturas.facebook;
+  if (fb?.descripcion) lineas.push(`Descripción actual en Facebook: ${fb.descripcion}`);
+  const google = ctx.lecturas.google;
+  if (google?.categoria) lineas.push(`Categoría en Google: ${google.categoria}`);
+  if (google?.descripcion) lineas.push(`Descripción en Google: ${google.descripcion}`);
+  const sitio = ctx.lecturas.sitio;
+  if (sitio?.titulo) lineas.push(`Título de su página actual: ${sitio.titulo}`);
+  if (sitio?.colores && sitio.colores.length > 0) {
+    lineas.push(`Colores detectados en su página actual: ${sitio.colores.slice(0, 6).join(', ')}`);
+  }
+
+  if (ctx.hallazgos.length > 0) {
+    lineas.push(
+      'Hallazgos de revisión:\n' +
+        ctx.hallazgos.map((h) => `- [${h.semaforo}] ${h.resumen}`).join('\n'),
+    );
+  }
+
+  const mensajesDueno = ctx.hilo.filter((m) => m.autor === 'dueno').slice(-5);
+  if (mensajesDueno.length > 0) {
+    lineas.push(
+      'Comentarios recientes del dueño:\n' +
+        mensajesDueno.map((m) => `- ${m.texto}`).join('\n'),
+    );
+  }
+
+  if (ctx.instruccion) {
+    lineas.push(`AJUSTE PEDIDO POR EL DUEÑO (prioridad máxima): ${ctx.instruccion}`);
+  }
+  if (ctx.anterior) {
+    lineas.push(
+      `Versión anterior (#${ctx.anterior.numero})${ctx.anterior.comentarioDueno ? ` — comentario: "${ctx.anterior.comentarioDueno}"` : ''}: ${JSON.stringify(ctx.anterior.contenido).slice(0, 900)}`,
+    );
+  }
+
+  return lineas.join('\n');
+}
+
+export function coloresDetectados(ctx: ContextoConstruccion): string[] {
+  const encontrados: string[] = [];
+  const sitioColores = ctx.lecturas.sitio?.colores ?? [];
+  for (const c of sitioColores) {
+    const n = normalizarHex(c, '');
+    if (n && !encontrados.includes(n)) encontrados.push(n);
+  }
+  if (ctx.negocio.perfil?.marca && ctx.negocio.perfil.marca.origen !== 'neutra') {
+    const m = ctx.negocio.perfil.marca.colores;
+    for (const c of [m.primario, m.secundario, m.acento, m.fondo, m.texto]) {
+      const n = normalizarHex(c, '');
+      if (n && !encontrados.includes(n)) encontrados.push(n);
+    }
+  }
+  return encontrados;
+}
+
+/** Genera una miniatura 192×144 nítida para la cámara encendida del hormiguero. */
+export async function guardarMiniaturaMarca(
+  ctx: ContextoConstruccion,
+  opciones: {
+    nombreArchivo: string;
+    kit: KitMarca;
+    etiqueta: string;
+    titulo: string;
+    barrasColores?: string[];
+  },
+): Promise<ArchivoRef> {
+  const c = sanearColoresKit(opciones.kit.colores);
+  const fTit = resolverFuente(opciones.kit.tipografias.titulos, 'Plus Jakarta Sans').familia;
+  const fCue = resolverFuenteCuerpo(opciones.kit.tipografias.cuerpo).familia;
+  const fondo = c.fondo;
+  const fg = textoSobre(fondo, [c.texto, '#1A1618'], 7.0);
+  const tagFg = textoSobre(c.primario, ['#FFFFFF', '#1A1618'], 4.5);
+
+  const arbol = satoriDiv(
+    {
+      width: 192,
+      height: 144,
+      backgroundColor: fondo,
+      flexDirection: 'column',
+      justifyContent: 'space-between',
+      padding: 14,
+      border: `2px solid ${oscurecer(c.fondo, 0.12)}`,
+      borderRadius: 12,
+      overflow: 'hidden',
+    },
+    satoriDiv(
+      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', width: '100%' },
+      satoriDiv(
+        {
+          paddingTop: 3,
+          paddingBottom: 3,
+          paddingLeft: 8,
+          paddingRight: 8,
+          borderRadius: 99,
+          backgroundColor: c.primario,
+          color: tagFg,
+          fontFamily: fCue,
+          fontWeight: 700,
+          fontSize: 10,
+        },
+        opciones.etiqueta.slice(0, 18),
+      ),
+      satoriDiv({ width: 10, height: 10, borderRadius: 99, backgroundColor: c.acento }),
+    ),
+    satoriDiv(
+      {
+        fontFamily: fTit,
+        fontWeight: 700,
+        fontSize: 18,
+        lineHeight: 1.12,
+        color: fg,
+      },
+      opciones.titulo.slice(0, 32),
+    ),
+    opciones.barrasColores && opciones.barrasColores.length > 0
+      ? satoriDiv(
+          { flexDirection: 'row', gap: 4, width: '100%', height: 18 },
+          ...opciones.barrasColores.slice(0, 5).map((hex) =>
+            satoriDiv({
+              flex: 1,
+              height: 18,
+              borderRadius: 4,
+              backgroundColor: normalizarHex(hex),
+              border: '1px solid rgba(0,0,0,0.12)',
+            }),
+          ),
+        )
+      : satoriDiv(
+          { flexDirection: 'row', gap: 6, width: '100%', alignItems: 'center' },
+          satoriDiv({ width: 42, height: 6, borderRadius: 4, backgroundColor: c.primario }),
+          satoriDiv({ width: 22, height: 6, borderRadius: 4, backgroundColor: c.acento }),
+          satoriDiv({ flex: 1, height: 6, borderRadius: 4, backgroundColor: c.secundario, opacity: 0.3 }),
+        ),
+  );
+
+  const bytes = await renderizarArbolSatori(arbol, 192, 144, [fTit, fCue], 'png');
+  return ctx.archivos.guardar({
+    nombre: opciones.nombreArchivo,
+    mime: 'image/png',
+    bytes,
+    origen: 'generado',
+  });
+}

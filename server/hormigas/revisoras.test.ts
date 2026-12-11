@@ -1,0 +1,263 @@
+/**
+ * Pruebas de las revisoras con el arnés: IA simulada, sin Apify y sin red (dominios y usuarios simulados).
+ * Carril C.  npx vitest run server/hormigas
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Activo, ClaveRama } from '../../shared/contrato';
+import { crearArnes, LECTURAS_DEMO } from '../arnes';
+import { obtenerIA } from '../ia';
+import { USO_CERO, type IA } from '../ia/tipos';
+import type { Lecturas } from '../tipos';
+import { REVISORAS } from '.';
+import { invitaAComprar, redesSugeridas } from './redes';
+import { mismaDireccion } from './visibilidad';
+
+vi.mock('../herramientas/dominio', async (original) => {
+  const real = await original<typeof import('../herramientas/dominio')>();
+  return {
+    ...real,
+    revisarDominio: vi.fn(async (dominio: string) => ({ dominio, estado: 'parece_libre' as const, fuenteUrl: null, consultadoEn: new Date().toISOString(), como: 'dns' as const })),
+  };
+});
+
+vi.mock('../herramientas/usuario', async (original) => {
+  const real = await original<typeof import('../herramientas/usuario')>();
+  return {
+    ...real,
+    revisarUsuario: vi.fn(async (red: string, usuario: string) => ({ red, usuario, estado: 'no_pude_confirmar' as const, url: `https://example.com/${usuario}`, consultadoEn: new Date().toISOString() })),
+  };
+});
+
+beforeEach(() => {
+  vi.stubEnv('APIFY_TOKEN', '');
+  vi.stubEnv('IA_SIMULADA', '1');
+  vi.stubEnv('IA_SILENCIO', '1');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const silencio = () => {
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+};
+
+function lecturasFrescas(): Lecturas {
+  const l = structuredClone(LECTURAS_DEMO);
+  const ahora = new Date().toISOString();
+  for (const v of Object.values(l)) if (v && typeof v === 'object' && 'leidoEn' in v) (v as { leidoEn: string }).leidoEn = ahora;
+  return l;
+}
+
+const haceDias = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+async function correr(
+  rama: ClaveRama,
+  o: { lecturas?: Lecturas; activos?: Activo[]; ia?: IA; capturas?: { nombre: string; bytes: Uint8Array }[]; negocio?: Record<string, unknown>; hilo?: { autor: 'dueno' | 'hormiga'; texto: string }[] } = {},
+) {
+  silencio();
+  const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: o.lecturas ?? lecturasFrescas(), negocio: o.negocio as never });
+  if (o.activos) arnes.activos.splice(0, arnes.activos.length, ...o.activos.map((a) => ({ ...a, confirmado: 'si' as const })));
+  const capturas = [];
+  for (const c of o.capturas ?? []) capturas.push(await arnes.archivos.guardar({ nombre: c.nombre, mime: 'image/png', bytes: c.bytes, origen: 'dueno' }));
+  const hilo = (o.hilo ?? []).map((m, i) => ({ id: `m${i}`, hilo: rama, autor: m.autor, texto: m.texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: new Date().toISOString() }));
+  const r = arnes.contextoRevision(rama, { ...(o.activos ? { activos: o.activos } : {}), ...(o.ia ? { ia: o.ia } : {}), capturas, hilo });
+  await REVISORAS[rama]!(r.ctx);
+  return { ...r, arnes };
+}
+
+function comprobarReglas(r: Awaited<ReturnType<typeof correr>>) {
+  // Todas cerradas.
+  expect(r.sinCerrar()).toEqual([]);
+  // Ningún color sin hallazgo con evidencia.
+  for (const [clave, v] of r.cierres) {
+    if (v.semaforo === 'gris') continue;
+    const hs = r.hallazgos.filter((h) => h.camaraId === `cam-${clave}`);
+    expect(hs.length, `${clave} cerró en ${v.semaforo} sin hallazgo`).toBeGreaterThan(0);
+    for (const h of hs) expect(h.evidencias.length).toBeGreaterThan(0);
+  }
+  // Un solo mensaje de pedidos por hormiguita.
+  expect(r.mensajes.filter((m) => /captura|Mándame|Pásame|Busca en Google/.test(m)).length).toBeLessThanOrEqual(1);
+  // Nada de palabras prohibidas en lo que ve el dueño.
+  const visible = [...r.hallazgos.map((h) => `${h.resumen} ${h.detalle ?? ''}`), ...[...r.cierres.values()].map((c) => c.porque), ...r.mensajes].join(' ');
+  expect(visible).not.toMatch(/\b(scraping|prompt|pipeline|API|deploy|token|backend|render|bug)\b/i);
+}
+
+describe('revisoras con el negocio de ejemplo', () => {
+  for (const rama of ['marca', 'redes', 'visibilidad', 'infraestructura', 'publicidad'] as ClaveRama[]) {
+    it(`${rama}: cierra todo, con evidencia y un solo pedido`, async () => {
+      const r = await correr(rama);
+      comprobarReglas(r);
+    });
+  }
+
+  it('redes: con publicaciones viejas, frecuencia en rojo citando la última publicación', async () => {
+    const r = await correr('redes');
+    expect(r.cierres.get('redes.frecuencia')?.semaforo).toBe('rojo');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-redes.frecuencia')!;
+    expect(h.evidencias.some((e) => e.tipo === 'enlace' && /instagram\.com/.test(e.url ?? ''))).toBe(true);
+  });
+
+  it('visibilidad: reseña baja sin respuesta → alerta', async () => {
+    const r = await correr('visibilidad');
+    expect(r.alertas.some((a) => a.tipo === 'resena_sin_responder')).toBe(true);
+    expect(r.cierres.get('visibilidad.resenas')?.semaforo).toBe('amarillo');
+  });
+});
+
+describe('redes', () => {
+  it('publica seguido → frecuencia verde', async () => {
+    const l = lecturasFrescas();
+    l.instagram = {
+      ...l.instagram!,
+      publicaciones: [1, 3, 6, 9, 13, 20].map((n, i) => ({ fecha: haceDias(n), texto: i % 2 ? 'Pide tu pastel por WhatsApp' : 'Pastel de boda', url: `https://www.instagram.com/p/x${i}/`, imagenId: null, meGusta: 10 })),
+      ultimaPublicacion: haceDias(1),
+    };
+    // Con su Facebook abandonado (última publicación en julio) baja a amarillo…
+    const conFacebook = await correr('redes', { lecturas: structuredClone(l) });
+    expect(conFacebook.cierres.get('redes.frecuencia')?.semaforo).toBe('amarillo');
+    // …y solo con Instagram al día, verde.
+    delete l.facebook;
+    const r = await correr('redes', { lecturas: l });
+    expect(r.cierres.get('redes.frecuencia')?.semaforo).toBe('verde');
+    comprobarReglas(r);
+  });
+
+  it('sin redes → rojo honesto; si dijo que usa una pero falta el enlace → se le pide', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    const sinNada = await correr('redes', { lecturas: structuredClone(l), activos: [], negocio: { whatsapp: null, perfil: { atiendeEnZona: true } } });
+    expect(sinNada.cierres.get('redes.cuales')?.semaforo).toBe('rojo');
+    expect(sinNada.cierres.get('redes.frecuencia')?.semaforo).toBe('rojo');
+    comprobarReglas(sinNada);
+
+    const dijo = await correr('redes', { lecturas: l, activos: [] });
+    const f = dijo.cierres.get('redes.frecuencia');
+    expect(f?.semaforo).toBe('gris');
+    expect(f?.necesita?.texto).toMatch(/enlace de tu perfil de Instagram/);
+    comprobarReglas(dijo);
+  });
+
+  it('perfil confirmado que no se puede leer → gris pidiendo captura; con la captura, se revisa', async () => {
+    const ig: Activo = { id: 'act-ig', tipo: 'instagram', url: 'https://www.instagram.com/dulcelupita.demo/', origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null };
+    const sinLectura = lecturasFrescas();
+    delete sinLectura.instagram;
+    delete sinLectura.facebook;
+    const primera = await correr('redes', { lecturas: sinLectura, activos: [ig] });
+    const gris = primera.cierres.get('redes.frecuencia');
+    expect(gris?.semaforo).toBe('gris');
+    expect(gris?.necesita?.tipo).toBe('captura');
+    expect(primera.mensajes.length).toBe(1);
+
+    // El dueño manda la captura: la IA (simulada aquí) la lee y la cámara se cierra con evidencia de captura.
+    const base = obtenerIA();
+    const ia: IA = {
+      modo: 'simulada',
+      correrAgente: (o) => base.correrAgente(o),
+      juzgar: (o) => base.juzgar(o),
+      generarEstructurado: async <T,>() => ({
+        dato: {
+          que: 'perfil_instagram', usuario: 'dulcelupita.demo', nombre: 'Dulce Lupita', descripcion: 'Pasteles en Puebla', enlace: null, seguidores: 1240, publicaciones: 87,
+          fechaUltimaPublicacion: haceDias(3).slice(0, 10), calificacion: null, totalResenas: null, telefono: null, direccion: null, horario: null, resenas: [], loQueSeVe: 'Perfil de Instagram.',
+        } as T,
+        uso: USO_CERO,
+      }),
+    };
+    const segunda = await correr('redes', { lecturas: structuredClone(sinLectura), activos: [ig], ia, capturas: [{ nombre: 'perfil.png', bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...new Array(300).fill(0)]) }] });
+    expect(segunda.cierres.get('redes.frecuencia')?.semaforo).toBe('verde');
+    const h = segunda.hallazgos.find((x) => x.camaraId === 'cam-redes.frecuencia')!;
+    expect(h.evidencias[0].tipo).toBe('captura');
+    expect(segunda.arnes.lecturas.instagram?.comoSeLeyo).toBe('captura');
+  });
+
+  it('redes sugeridas según el tipo de negocio (plan §5)', () => {
+    expect(redesSugeridas({ giro: 'Pastelería', tipo: 'fisico', cliente: 'personas', frase: 'Pasteles de boda' }).redes.slice(0, 2)).toEqual(['instagram', 'facebook']);
+    expect(redesSugeridas({ giro: 'Consultoría fiscal', tipo: 'fisico', cliente: 'empresas', frase: '' }).redes[0]).toBe('linkedin');
+    expect(redesSugeridas({ giro: 'Maquila de ropa', tipo: 'fisico', cliente: 'ambos', frase: '' }).redes).toEqual(['linkedin', 'facebook', 'whatsapp']);
+    expect(redesSugeridas({ giro: 'Guitarras', tipo: 'en_linea', cliente: 'personas', frase: '' }).redes).toEqual(['instagram', 'tiktok', 'youtube', 'facebook']);
+    expect(redesSugeridas({ giro: 'Impresión 3D a pedido', tipo: 'en_linea', cliente: 'personas', frase: '' }).redes).toContain('pinterest');
+  });
+
+  it('reconoce cuando una publicación invita a comprar', () => {
+    expect(invitaAComprar('Pídelo por WhatsApp 222 123 4567')).toBe(true);
+    expect(invitaAComprar('Link en bio para tus pedidos')).toBe(true);
+    expect(invitaAComprar('Pastel de tres pisos para la boda de Ana y Luis 💍')).toBe(false);
+  });
+});
+
+describe('visibilidad', () => {
+  it('teléfono distinto en Facebook → datos en rojo con alerta', async () => {
+    const l = lecturasFrescas();
+    l.facebook = { ...l.facebook!, telefono: '222 999 8888', direccion: null } as never;
+    const r = await correr('visibilidad', { lecturas: l });
+    expect(r.cierres.get('visibilidad.datos')?.semaforo).toBe('rojo');
+    expect(r.alertas.some((a) => a.tipo === 'datos_distintos')).toBe(true);
+    comprobarReglas(r);
+  });
+
+  it('sin Apify ni IA real, la búsqueda en Google queda en gris pidiendo una captura (nunca inventada)', async () => {
+    const r = await correr('visibilidad');
+    const g = r.cierres.get('visibilidad.google');
+    expect(g?.semaforo).toBe('gris');
+    expect(g?.necesita?.texto).toMatch(/Busca en Google/);
+  });
+
+  it('compara direcciones sin fijarse en el formato', () => {
+    expect(mismaDireccion('Av. Juárez 123, Centro, 72000 Puebla, Pue.', 'Avenida Juárez #123 Col. Centro, Puebla')).toBe(true);
+    expect(mismaDireccion('Av. Juárez 123, Centro, Puebla', 'Av. Juárez 456, Centro, Puebla')).toBe(false);
+    expect(mismaDireccion('Calle 5 de Mayo 10, 72000 Puebla', 'Calle 5 de Mayo 10, 72160 Puebla')).toBe(false);
+  });
+});
+
+describe('infraestructura', () => {
+  it('sin página: rojo con evidencia, y dominios con su nombre revisados', async () => {
+    const r = await correr('infraestructura');
+    expect(r.cierres.get('infra.pagina')?.semaforo).toBe('rojo');
+    comprobarReglas(r);
+  });
+});
+
+describe('publicidad', () => {
+  it('sin poder revisar la biblioteca ni respuesta del dueño → gris con pregunta y botones', async () => {
+    const r = await correr('publicidad');
+    const c = r.cierres.get('publicidad.anuncios');
+    expect(c?.semaforo).toBe('gris');
+    expect(c?.necesita?.tipo).toBe('dato');
+    expect(r.mensajes.length).toBe(1);
+  });
+
+  it('si el dueño ya dijo que no se anuncia → rojo con su respuesta como evidencia', async () => {
+    const r = await correr('publicidad', { negocio: { perfil: { atiendeEnZona: true, notas: { anuncios: 'No' } } } });
+    expect(r.cierres.get('publicidad.anuncios')?.semaforo).toBe('rojo');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.anuncios')!;
+    expect(h.evidencias[0].tipo).toBe('dato_del_dueno');
+    comprobarReglas(r);
+  });
+});
+
+describe('enlaces que el dueño pega en el chat', () => {
+  it('el enlace de Instagram pegado en el chat cuenta como suyo en la siguiente revisión', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    const r = await correr('redes', {
+      lecturas: l,
+      activos: [],
+      negocio: { whatsapp: null, perfil: { atiendeEnZona: true } },
+      hilo: [{ autor: 'dueno', texto: 'Este es mi insta: https://www.instagram.com/dulcelupita.demo/?hl=es' }],
+    });
+    // Sin lector, su Instagram queda en gris pidiendo captura (ya no "no tienes redes").
+    expect(r.cierres.get('redes.frecuencia')?.semaforo).toBe('gris');
+    const cuales = r.hallazgos.find((x) => x.camaraId === 'cam-redes.cuales')!;
+    expect(cuales.evidencias.some((e) => e.tipo === 'dato_del_dueno' && /instagram\.com\/dulcelupita\.demo/.test(e.cita ?? ''))).toBe(true);
+    comprobarReglas(r);
+  });
+});
+
+describe('marca', () => {
+  it('lee la respuesta del registro anotada desde el chat', async () => {
+    const r = await correr('marca', { negocio: { perfil: { atiendeEnZona: true, notas: { marca_registrada: 'sí, ya está' } } } });
+    expect(r.cierres.get('marca.registro')?.semaforo).toBe('verde');
+  });
+});
