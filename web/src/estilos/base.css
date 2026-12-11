@@ -471,11 +471,15 @@ html.modo-tranquilo .puntitos > span {
 }
 
 /* Lo demás de la interfaz (no el hormiguero, que maneja su propio modo tranquilo): entradas, brincos y
-   cajón llegan directo a su estado final. Se usa 1 ms y no "none" para que nada se quede a medio aparecer. */
-html.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion),
-html.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion) *,
-html.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion) *::before,
-html.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion) *::after {
+   cajón llegan directo a su estado final. Se usa 1 ms y no "none" para que nada se quede a medio aparecer,
+   y "running" porque tokens.css PAUSA todo en modo tranquilo: una burbuja o ficha nueva se quedaría
+   congelada en su primer cuadro (opacidad 0, invisible). ":root" sube la especificidad porque
+   tokens.css se carga después que estos estilos. */
+html:root.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion),
+html:root.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion) *,
+html:root.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion) *::before,
+html:root.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie, .inicio, .avisos, .sin-conexion) *::after {
+  animation-play-state: running !important;
   animation-duration: 1ms !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;

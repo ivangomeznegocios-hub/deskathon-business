@@ -55,6 +55,9 @@ function emitir<T extends TipoEvento>(tipo: T, datos: DatosEvento<T>): void {
   estado = aplicarEvento(estado, evento);
 }
 
+/** Lo que el dueño subió en esta demostración (para que su foto salga en su mensaje). */
+const subidos = new Map<string, ArchivoRef>();
+
 function decir(hilo: ClaveHormiga, autor: MensajeVisible['autor'], texto: string, extra: Partial<MensajeVisible> = {}): MensajeVisible {
   const mensaje: MensajeVisible = { id: `men-${++nMensaje}`, hilo, autor, texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: ahora(), ...extra };
   emitir('mensaje.guardado', mensaje);
@@ -271,7 +274,8 @@ export const clienteSimulado: ClienteApi = {
   },
 
   async enviarMensaje(_id, m) {
-    const mensaje = decir(m.hilo, 'dueno', m.texto, { camaraId: m.camaraId ?? null });
+    const adjuntos = (m.adjuntos ?? []).map((id) => subidos.get(id)).filter((a): a is ArchivoRef => !!a);
+    const mensaje = decir(m.hilo, 'dueno', m.texto, { camaraId: m.camaraId ?? null, adjuntos });
     if (m.hilo === 'gerenta') {
       if (estado?.negocio.etapa === 'platica') {
         pasoPlatica++;
@@ -299,7 +303,9 @@ export const clienteSimulado: ClienteApi = {
   },
 
   async subirArchivo(_id, archivo, nombre): Promise<ArchivoRef> {
-    return { id: `arc-${Date.now()}`, nombre, mime: archivo.type || 'application/octet-stream', peso: archivo.size, url: URL.createObjectURL(archivo) };
+    const ref: ArchivoRef = { id: `arc-${Date.now()}-${subidos.size}`, nombre, mime: archivo.type || 'application/octet-stream', peso: archivo.size, url: URL.createObjectURL(archivo) };
+    subidos.set(ref.id, ref);
+    return ref;
   },
 
   async activarHormiga(_id, clave) {

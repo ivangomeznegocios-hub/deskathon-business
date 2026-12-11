@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { fichaCoincide, mapearFacebook, mapearFicha, mapearInstagram, mapearTiktok, usuarioDeUrl, leerPerfil, leerFichaGoogle } from './apify';
 import { coloresDeCss, contraste, esColorDeMarca } from './colores';
 import { dominioRegistrable, interpretarRdap, interpretarWhoisMx, limpiarDominio } from './dominio';
-import { analizarHtml, clasificarRed, coloresDePagina, esSubdominioGratis, leerPagina, normalizarWhatsapp } from './pagina';
+import { analizarHtml, clasificarRed, coloresDePagina, esSubdominioGratis, leerPagina, nombreTipografia, normalizarWhatsapp } from './pagina';
 import { normalizarDireccion, traer } from './red';
 import { correosEnTexto, diasDesde, parecido, telefonoMx, telefonosEnTexto } from './texto';
 import { interpretarPerfilPublico, revisarUsuario, usuarioValido } from './usuario';
@@ -67,6 +67,14 @@ describe('colores', () => {
     expect(esColorDeMarca('#777777')).toBe(false);
     expect(contraste('#000000', '#FFFFFF')).toBeCloseTo(21, 0);
   });
+  it('usa la paleta del tema de Wix y no confunde los colores de la plataforma con los de la marca', () => {
+    const css = ':root{--color_11:255,255,255;--color_18:185,152,103;--color_19:230,222,214} a{color:#116DFF} .b{background:#116dff} .w{color:#25D366}';
+    const c = coloresDeCss(css).map((x) => x.hex);
+    expect(c[0]).toBe('#B99867');
+    expect(c).not.toContain('#116DFF');
+    expect(c).not.toContain('#25D366');
+    expect(coloresDePagina(null, css)).toEqual(['#B99867', '#E6DED6']);
+  });
 });
 
 describe('página', () => {
@@ -96,6 +104,17 @@ describe('página', () => {
     expect(a.formularios).toBe(1);
     expect(a.datosNegocio).toMatchObject({ tipo: 'Bakery', nombre: 'Dulce Lupita', telefono: '222 765 4321', direccion: 'Av. Juárez 123, Puebla, Pue.' });
     expect(coloresDePagina(a.temaColor, a.cssEnLinea)[0]).toBe('#D9467A');
+  });
+  it('limpia nombres de tipografías y no toma el icono de la plataforma como logo', () => {
+    expect(nombreTipografia('futura-lt-w01')).toBe('Futura');
+    expect(nombreTipografia('din-next-w01')).toBe('Din Next');
+    expect(nombreTipografia('dinneuzeitgroteskltw01-_812426')).toBe('Dinneuzeitgrotesk');
+    expect(nombreTipografia('Playfair Display')).toBe('Playfair Display');
+    const wix = analizarHtml('<html><head><title>Hola</title><link rel="icon" href="https://www.wix.com/favicon.ico"><link rel="apple-touch-icon" href="https://static.parastorage.com/client/pfavico.ico"></head><body><h1>Hola</h1></body></html>', 'https://ejemplo.mx/');
+    expect(wix.icono).toBeNull();
+    expect(wix.logoUrl).toBeNull();
+    const propio = analizarHtml('<html><head><link rel="apple-touch-icon" href="/img/icono-180.png"></head><body></body></html>', 'https://ejemplo.mx/');
+    expect(propio.icono).toBe('https://ejemplo.mx/img/icono-180.png');
   });
   it('clasifica enlaces y WhatsApp', () => {
     expect(clasificarRed('https://www.instagram.com/reel/xyz/')).toBeNull();

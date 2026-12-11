@@ -12,7 +12,7 @@ import { diasDesde, fechaLarga, miles, sinAcentos, usuarioComparable } from '../
 import { revisarUsuario, usuarioValido, type EstadoUsuario, type RedConUsuario } from '../herramientas/usuario';
 import { capturasParaModelo, leerCapturas, perfilDeCaptura, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
-import { activosDe, asegurarRed, asegurarSitio, completarPerfil, perfilParaModelo } from './lecturas';
+import { activosDe, asegurarRed, asegurarSitio, completarPerfil, esDePagina, perfilParaModelo } from './lecturas';
 import type { EvidenciaNueva } from '../tipos';
 
 /* ═══════════════════════════ Redes que le convienen (plan §5) ═══════════════════════════ */
@@ -131,15 +131,18 @@ async function leer(r: Revision): Promise<void> {
     disponibilidad: [],
   };
   datos.set(r, d);
+  // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
+  const pagina = seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null });
   const [capturas, sitio, ig, fb, tt] = await Promise.all([
     seguro(r, 'Capturas', () => leerCapturas(r), [] as CapturaLeida[]),
-    seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null }),
-    seguro(r, 'Instagram', () => asegurarRed(r, 'instagram'), null),
-    seguro(r, 'Facebook', () => asegurarRed(r, 'facebook'), null),
-    seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok'), null),
+    pagina,
+    seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: pagina }), null),
+    seguro(r, 'Facebook', () => asegurarRed(r, 'facebook', { sitio: pagina }), null),
+    seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok', { sitio: pagina }), null),
   ]);
   d.capturas = capturas;
   d.sitio = sitio.lectura;
+  d.confirmadas = activosDe(r, TIPOS_RED);
   for (const x of [ig, fb, tt]) {
     if (!x?.activo) continue;
     if (x.lectura) {
@@ -223,7 +226,7 @@ function redesQueTiene(r: Revision, d: DatosRedes): RedQueTiene[] {
   const res = new Map<RedSocial, RedQueTiene>();
   for (const a of d.confirmadas) {
     const red = a.tipo as RedSocial;
-    if (!res.has(red)) res.set(red, { red, url: a.url, como: 'confirmada' });
+    if (!res.has(red)) res.set(red, { red, url: a.url, como: esDePagina(a) ? 'pagina' : 'confirmada' });
   }
   // Su página (confirmada como suya) enlaza a sus redes: cuentan para saber dónde está.
   if (d.sitio?.abre) {
@@ -593,7 +596,7 @@ function usuarios(d: DatosRedes): { red: RedSocial; usuario: string; url: string
     const u = perfil?.usuario ?? usuarioDeUrl(a.tipo as 'instagram', a.url);
     // Facebook con número de perfil ("profile.php?id=…") no tiene usuario elegido.
     if (!u || (a.tipo === 'facebook' && /^\d{6,}$/.test(u))) continue;
-    if (!res.some((x) => x.red === a.tipo)) res.push({ red: a.tipo as RedSocial, usuario: u, url: perfil && !d.capturaDe.has(perfil) ? perfil.url : a.url, perfil });
+    if (!res.some((x) => x.red === a.tipo)) res.push({ red: a.tipo as RedSocial, usuario: u, url: perfil && !d.capturaDe.has(perfil) ? perfil.url : a.url, perfil, desdePagina: esDePagina(a) });
   }
   if (d.sitio?.abre) {
     for (const enlace of d.sitio.redes) {
@@ -635,11 +638,11 @@ export function dictamenUsuario(r: Revision, d: DatosRedes): Dictamen | null {
     .map((u) =>
       u.perfil && d.capturaDe.has(u.perfil)
         ? evPerfil(d, u.perfil, `Usuario: @${u.usuario}.`)
-        : u.desdePagina && d.sitio
-          ? ev.enlace('Tu página', d.sitio.urlFinal ?? d.sitio.url, `Tu página enlaza a tu ${nombreRed(u.red)}: ${u.url} (usuario @${u.usuario}).`)
-          : r.citable(u.url)
+        : r.citable(u.url)
           ? ev.enlace(nombreRed(u.red), u.url, `Usuario: @${u.usuario}.`)
-          : ev.dueno(`Nos pasaste el enlace de tu ${nombreRed(u.red)}: ${u.url} (usuario @${u.usuario}).`),
+          : u.desdePagina && d.sitio
+            ? ev.enlace('Tu página', d.sitio.urlFinal ?? d.sitio.url, `Tu página enlaza a tu ${nombreRed(u.red)}: ${u.url} (usuario @${u.usuario}).`)
+            : ev.dueno(`Nos pasaste el enlace de tu ${nombreRed(u.red)}: ${u.url} (usuario @${u.usuario}).`),
     );
   const libres = d.disponibilidad.filter((e) => e.estado === 'parece_libre');
   const ocupados = d.disponibilidad.filter((e) => e.estado === 'ocupado');
@@ -765,7 +768,8 @@ async function agente(r: Revision) {
     {
       tipo: 'texto' as const,
       texto: `Tipo de negocio que reconocimos: ${d.sugerencia.tipo}. Redes que le convienen (en orden): ${d.sugerencia.redes.map((x) => NOMBRE_RED[x]).join(', ')}.
-Redes confirmadas como suyas: ${JSON.stringify(d.confirmadas.map((a) => ({ red: a.tipo, url: a.url })))}
+Redes confirmadas como suyas: ${JSON.stringify(d.confirmadas.filter((a) => !esDePagina(a)).map((a) => ({ red: a.tipo, url: a.url })))}
+Perfiles que enlaza su página y que tomamos como suyos: ${JSON.stringify(d.confirmadas.filter((a) => esDePagina(a)).map((a) => ({ red: a.tipo, url: a.url })))}
 Redes que dijo el dueño que usa: ${JSON.stringify(r.ctx.negocio.perfil.redesQueUsa ?? [])} · Su WhatsApp: ${r.ctx.negocio.whatsapp ?? 'sin dato'}
 Redes enlazadas desde su página (no confirmadas): ${JSON.stringify(enlazadas)}
 Usuario en otras redes: ${JSON.stringify(d.disponibilidad)}`,

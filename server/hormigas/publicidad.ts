@@ -58,15 +58,22 @@ export function dondeAnunciarse(r: Revision): { donde: string; porque: string } 
 }
 
 async function leer(r: Revision): Promise<void> {
-  const fb = activosDe(r, 'facebook').find((a) => !esDelHilo(a)) ?? activosDe(r, 'facebook')[0] ?? null;
-  const d: DatosPublicidad = { sitio: null, anuncios: null, motivo: null, respuesta: respuestaAnuncios(r), paginaFacebook: fb?.url ?? null };
+  const d: DatosPublicidad = { sitio: null, anuncios: null, motivo: null, respuesta: respuestaAnuncios(r), paginaFacebook: null };
   datos.set(r, d);
-  const [sitio, anuncios] = await Promise.all([
-    seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null }),
-    fb
-      ? seguro(r, 'Anuncios', () => conTope(anunciosActivos(fb.url, r.ctx.negocio.nombre, { tiempoMs: 60_000 }), 65_000, { lectura: null, motivo: 'El lector tardó demasiado.' }), { lectura: null, motivo: 'No se pudo revisar.' })
-      : Promise.resolve({ lectura: null, motivo: 'No hay una página de Facebook confirmada.' }),
-  ]);
+  // Su página de Facebook: la confirmada; si no hay, la que enlaza su página (por eso a veces espera a la página).
+  const pagina = seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null });
+  const leerAnuncios = async (): Promise<{ lectura: AnunciosLeidos | null; motivo: string | null }> => {
+    let fb = activosDe(r, 'facebook').find((a) => !esDelHilo(a)) ?? activosDe(r, 'facebook')[0] ?? null;
+    if (!fb) {
+      await pagina;
+      fb = activosDe(r, 'facebook')[0] ?? null;
+    }
+    d.paginaFacebook = fb?.url ?? null;
+    if (!fb) return { lectura: null, motivo: 'No hay una página de Facebook confirmada.' };
+    const url = fb.url;
+    return seguro(r, 'Anuncios', () => conTope(anunciosActivos(url, r.ctx.negocio.nombre, { tiempoMs: 60_000 }), 65_000, { lectura: null, motivo: 'El lector tardó demasiado.' }), { lectura: null, motivo: 'No se pudo revisar.' });
+  };
+  const [sitio, anuncios] = await Promise.all([pagina, leerAnuncios()]);
   d.sitio = sitio.lectura;
   d.anuncios = anuncios.lectura;
   d.motivo = anuncios.motivo;

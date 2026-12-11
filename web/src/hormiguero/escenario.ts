@@ -151,7 +151,8 @@ export function ramasDelEstado(estado: EstadoNegocio | null): EntradaMapa['ramas
 
 export function calcularMapa(e: EntradaMapa): Mapa {
   const escala = escalaPara(e.anchoCss);
-  const ancho = Math.max(150, Math.floor(e.anchoCss / escala));
+  // Hacia arriba: el sobrante (menos de un pixel de arte) lo recorta el contenedor, sin rayitas al lado.
+  const ancho = Math.max(150, Math.ceil(e.anchoCss / escala));
   const altoVista = Math.max(36, Math.ceil(e.altoCss / escala));
   const M = MEDIDA;
 

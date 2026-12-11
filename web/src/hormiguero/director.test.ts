@@ -44,6 +44,17 @@ describe('director del hormiguero', () => {
     for (const a of d.actores.values()) expect(a.ruta.length).toBe(0);
   });
 
+  it('recarga desde la escena 0: el negocio llega ya avanzado y se dibuja directo', () => {
+    const d = new Director();
+    const vacio = calcularMapa({ anchoCss: 605, altoCss: 660, inicio: true, ramas: [] });
+    d.sincronizar(null, vista(), vacio, false, 0);
+    const e = estadoCon('trabajando', ['marca', 'redes', 'visibilidad']);
+    d.sincronizar(e, vista({ bajo: true }), mapaDe(e), false, 50);
+    expect(d.resumen().excavaciones).toEqual({ marca: 'lista', redes: 'lista', visibilidad: 'lista' });
+    expect(d.pops.length).toBe(0);
+    for (const a of d.actores.values()) expect(a.especial).toBeNull();
+  });
+
   it('los túneles que llegan antes de bajar se guardan y se excavan al bajar', () => {
     const d = new Director();
     const platica = estadoCon('platica', [], false);

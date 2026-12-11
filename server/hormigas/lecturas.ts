@@ -11,7 +11,7 @@ import type { KitMarca, LecturaPerfil, PerfilNegocio } from '../tipos';
 import { buscarFichas, fichaCoincide, hayApify, leerPerfilConMotivo, type LecturaFichaAmplia, type LecturaPerfilAmplia, type RedApify } from '../herramientas/apify';
 import { clasificarRed, leerPagina, type LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope, fechaCorta } from '../herramientas/red';
-import { formatoTelefono, telefonoMx } from '../herramientas/texto';
+import { formatoTelefono, parecido, telefonoMx } from '../herramientas/texto';
 import type { Revision } from './comun';
 
 const FRESCO_MS = 6 * 3_600_000;
@@ -64,11 +64,59 @@ export function esDelHilo(a: Activo): boolean {
   return DEL_HILO.has(a);
 }
 
-/** Activos confirmados de un tipo (+ los enlaces que el dueño pegó en el chat de esta hormiguita). */
+/** Perfiles que enlaza la página del dueño (la que confirmó como suya). */
+const DE_PAGINA = new WeakSet<Activo>();
+const sitioDeLaCorrida = new WeakMap<Revision, LecturaPaginaAmplia>();
+const paginaLeida = new WeakMap<Revision, Activo[]>();
+const REDES_PERFIL = ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'x', 'pinterest'];
+
+/**
+ * Perfiles que enlaza su propia página: si no hay uno confirmado de esa red, se leen como suyos (su página
+ * los presenta como suyos). Uno por red: si enlaza varios, el que más se parece a su nombre. Nunca uno que
+ * el dueño dijo que no es suyo. Solo existen después de leer la página en esta corrida.
+ */
+export function enlacesDePagina(r: Revision): Activo[] {
+  const s = sitioDeLaCorrida.get(r);
+  if (!s?.abre) return [];
+  const previo = paginaLeida.get(r);
+  if (previo) return previo;
+  const nombre = r.ctx.negocio.nombre ?? '';
+  const porRed = new Map<string, { url: string; parecido: number }>();
+  for (const u of s.redes) {
+    const c = clasificarRed(u);
+    if (!c || !REDES_PERFIL.includes(c.red)) continue;
+    if (r.ctx.activos.some((a) => a.confirmado === 'no' && misma(a.url, c.url))) continue;
+    const usuario = c.url.replace(/^https:\/\/(www\.)?[^/]+\//, '').replace(/[@/]/g, ' ');
+    const p = nombre ? parecido(usuario, nombre) : 0;
+    const antes = porRed.get(c.red);
+    if (!antes || p > antes.parecido) porRed.set(c.red, { url: c.url, parecido: p });
+  }
+  const res: Activo[] = [];
+  for (const [red, x] of porRed) {
+    const a: Activo = { id: `pagina-${res.length + 1}`, tipo: red as TipoActivo, url: x.url, origen: 'encontrado', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null };
+    DE_PAGINA.add(a);
+    res.push(a);
+  }
+  paginaLeida.set(r, res);
+  return res;
+}
+
+/** ¿Este perfil salió de los enlaces de su página (y no de la lista confirmada)? */
+export function esDePagina(a: Activo): boolean {
+  return DE_PAGINA.has(a);
+}
+
+/**
+ * Activos confirmados de un tipo (+ los enlaces que el dueño pegó en el chat de esta hormiguita, + los
+ * perfiles que enlaza su página cuando de esa red no hay otro).
+ */
 export function activosDe(r: Revision, tipos: TipoActivo | TipoActivo[]): Activo[] {
   const t = Array.isArray(tipos) ? tipos : [tipos];
   const confirmados = r.ctx.activos.filter((a) => t.includes(a.tipo) && (a.confirmado ?? 'si') === 'si');
-  return [...confirmados, ...enlacesDelHilo(r).filter((a) => t.includes(a.tipo) && !confirmados.some((c) => c.tipo === a.tipo))];
+  const delHilo = enlacesDelHilo(r).filter((a) => t.includes(a.tipo) && !confirmados.some((c) => c.tipo === a.tipo));
+  const yaHay = [...confirmados, ...delHilo];
+  const dePagina = enlacesDePagina(r).filter((a) => t.includes(a.tipo) && !yaHay.some((c) => c.tipo === a.tipo));
+  return [...yaHay, ...dePagina];
 }
 
 /** Tiempo para una lectura, dejando margen para el agente. */
@@ -91,12 +139,14 @@ export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Pro
   }
   const previa = r.ctx.lecturas.sitio as LecturaPaginaAmplia | undefined;
   if (previa && misma(previa.url, activo.url) && fresca(previa.leidoEn) && (!o.velocidad || previa.velocidadMovil != null || 'motivoVelocidad' in previa)) {
+    sitioDeLaCorrida.set(r, previa);
     registrarSitio(r, previa);
     r.nota(`Página ${activo.url}: uso la lectura de hace un rato (${previa.abre ? 'abrió' : 'no abrió'}).`);
     return { activo, lectura: previa };
   }
   await r.avance(o.velocidad ? 'Midiendo tu página…' : 'Leyendo tu página…');
   const l = await leerPagina(activo.url, { archivos: r.ctx.archivos, velocidad: o.velocidad, tiempoMs: tiempoLectura(r, o.velocidad ? 80_000 : 25_000) });
+  sitioDeLaCorrida.set(r, l);
   registrarSitio(r, l);
   await r.ctx.guardarLectura('sitio', l).catch(() => undefined);
   r.nota(
@@ -130,8 +180,17 @@ const NOMBRE_RED: Record<string, string> = { instagram: 'Instagram', facebook: '
  */
 const IMAGENES: Record<RedApify, number> = { instagram: 6, facebook: 3, tiktok: 3 };
 
-export async function asegurarRed(r: Revision, red: RedApify): Promise<RedLeida> {
-  const activo = activosDe(r, red)[0] ?? null;
+/**
+ * Lee el perfil de una red. Si no hay uno confirmado y se pasa `sitio` (la lectura de su página en curso),
+ * espera a la página y usa el perfil de esa red que su página enlaza.
+ */
+export async function asegurarRed(r: Revision, red: RedApify, o: { sitio?: Promise<unknown> } = {}): Promise<RedLeida> {
+  let activo = activosDe(r, red)[0] ?? null;
+  if (!activo && o.sitio) {
+    await o.sitio.catch(() => undefined);
+    activo = activosDe(r, red)[0] ?? null;
+    if (activo) r.nota(`${NOMBRE_RED[red]}: uso el perfil que enlaza tu página (${activo.url}).`);
+  }
   if (!activo) return { red, activo: null, lectura: null, motivo: 'No hay un perfil confirmado.' };
   const previa = r.ctx.lecturas[red] as LecturaPerfilAmplia | undefined;
   if (previa && fresca(previa.leidoEn) && (misma(previa.url, activo.url) || previa.comoSeLeyo === 'captura')) {

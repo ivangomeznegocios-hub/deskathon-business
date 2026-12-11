@@ -252,6 +252,44 @@ function pintarCaseta(ctx: Ctx, mapa: Mapa): void {
   rect(ctx, tablero.x, tablero.y, tablero.w, 1, '#355640');
 }
 
+/** Detallitos que dan vida: honguitos en el pasto, una lombriz y cristalitos en lo hondo. */
+function pintarDetalles(ctx: Ctx, mapa: Mapa): void {
+  const { ancho, cielo } = mapa;
+  const m = mapa.superficie.monticulo;
+  const c = mapa.superficie.caseta;
+  const libre = (x: number) => (x < c.x - 6 || x > c.x + c.w + 30) && (x < m.x - 4 || x > m.x + m.w + 4) && x < ancho - 8;
+  // Honguitos (2 o 3).
+  let puestos = 0;
+  for (let i = 0; i < 12 && puestos < 3; i++) {
+    const x = Math.floor(ruido(i, 7, 101) * (ancho - 12)) + 4;
+    if (!libre(x)) continue;
+    puestos++;
+    rect(ctx, x + 1, cielo - 2, 1, 3, '#F4EFE6');
+    rect(ctx, x - 1, cielo - 4, 5, 2, '#E0393B');
+    rect(ctx, x, cielo - 5, 3, 1, '#E0393B');
+    rect(ctx, x, cielo - 4, 1, 1, '#FFFFFF');
+    rect(ctx, x + 2, cielo - 3, 1, 1, '#FFFFFF');
+  }
+  // Una lombriz en el estrato de en medio.
+  const e2 = mapa.estratos[1];
+  if (e2.y1 - e2.y0 > 20) {
+    const lx = Math.floor(ruido(3, 3, 103) * (ancho * 0.25)) + 4;
+    const ly = Math.round(e2.y0 + (e2.y1 - e2.y0) * 0.55);
+    for (let k = 0; k < 9; k++) rect(ctx, lx + k, ly + Math.round(Math.sin(k * 0.9) * 1.2), 1, 2, '#E98A9A');
+    rect(ctx, lx + 8, ly - 1, 1, 1, '#231F20');
+  }
+  // Cristalitos en lo más hondo.
+  const e3 = mapa.estratos[2];
+  for (let i = 0; i < Math.max(2, Math.round(ancho / 70)); i++) {
+    const x = Math.floor(ruido(i, 9, 107) * (ancho - 8)) + 2;
+    const y = Math.round(e3.y0 + 10 + ruido(i, 11, 109) * Math.max(4, e3.y1 - e3.y0 - 20));
+    const color = i % 2 ? '#8FD3F4' : '#C4B5FD';
+    rect(ctx, x + 1, y, 1, 4, color);
+    rect(ctx, x, y + 1, 3, 2, color);
+    rect(ctx, x + 1, y + 1, 1, 1, '#FFFFFF');
+  }
+}
+
 /** Todo lo que no cambia con el tiempo. Se vuelve a pintar solo si cambia el mapa. */
 export function crearFondo(mapa: Mapa): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -264,6 +302,7 @@ export function crearFondo(mapa: Mapa): HTMLCanvasElement {
   pintarPasto(ctx, mapa);
   pintarMonticulo(ctx, mapa);
   pintarCaseta(ctx, mapa);
+  pintarDetalles(ctx, mapa);
   return c;
 }
 

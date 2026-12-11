@@ -143,9 +143,13 @@ export class Director {
       this.asegurarActor('gerenta', ahora, true);
       this.colocarEnMeta(this.actores.get('gerenta') as Actor);
       this.primera = false;
+      this.revisarGlobos();
       return;
     }
     if (this.estado && this.estado.negocio.id !== estado.negocio.id) this.reiniciar();
+    // Recarga: primero se vio la escena 0 y luego llegó el negocio ya avanzado (con `vista.bajo`).
+    // Eso no es "nuevo": se dibuja directo, sin repetir ¡fum! ni excavaciones.
+    if (!this.estado && vista.bajo) this.primera = true;
     const previo = this.estado;
     this.estado = estado;
     const primera = this.primera;
@@ -579,10 +583,13 @@ export class Director {
     return lista;
   }
 
+  /** Avisa a la capa HTML si cambió algo que ella dibuja: globitos, actores o ramales ya excavados. */
   private revisarGlobos(): void {
-    const firma = this.globos()
+    const globos = this.globos()
       .map((g) => `${g.clave}:${Math.round(g.x)}:${Math.round(g.y)}:${g.texto}`)
       .join('|');
+    const fases = [...this.excavaciones].map(([k, e]) => `${k}${e.fase === 'lista' ? 1 : 0}`).join('');
+    const firma = `${globos}#${fases}#${[...this.actores.keys()].join(',')}`;
     if (firma !== this.firmaGlobos) {
       this.firmaGlobos = firma;
       this.alCambiarGlobos?.();

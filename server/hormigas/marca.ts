@@ -46,12 +46,14 @@ const NOMBRE_RED: Record<string, string> = { instagram: 'Instagram', facebook: '
 async function leer(r: Revision): Promise<void> {
   const d: DatosMarca = { sitio: null, redes: [], ficha: null, capturas: [], sinLeer: [], imagenes: [] };
   datos.set(r, d);
+  // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
+  const pagina = seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null });
   const [capturas, sitio, ig, fb, tt] = await Promise.all([
     seguro(r, 'Capturas', () => leerCapturas(r), [] as CapturaLeida[]),
-    seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null }),
-    seguro(r, 'Instagram', () => asegurarRed(r, 'instagram'), null),
-    seguro(r, 'Facebook', () => asegurarRed(r, 'facebook'), null),
-    seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok'), null),
+    pagina,
+    seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: pagina }), null),
+    seguro(r, 'Facebook', () => asegurarRed(r, 'facebook', { sitio: pagina }), null),
+    seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok', { sitio: pagina }), null),
   ]);
   d.capturas = capturas;
   d.sitio = sitio.lectura;
@@ -146,11 +148,20 @@ function dictamenTextos(r: Revision, d: DatosMarca): Dictamen | null {
         firmeza: 'sugerido',
       };
     }
+    // Solo se nombra lo que sí se revisó.
+    const donde =
+      revisados.length > 1
+        ? `Ni en ${revisados.slice(0, -1).join(', ni en ')} ni en ${revisados[revisados.length - 1]} hay`
+        : revisados.length === 1
+          ? `En ${revisados[0]} no hay`
+          : 'No encontramos';
     return {
       camara: 'marca.textos',
       semaforo: 'rojo',
-      resumen: 'No encontramos una descripción clara de a qué te dedicas en tus perfiles ni en tu página.',
-      evidencias: [ev.medicion('Revisión de tus perfiles', `Revisamos ${revisados.length ? revisados.join(', ') : 'tus enlaces confirmados'} el ${r.fecha}: sin descripción del negocio.`)],
+      resumen: `${donde} una frase clara que diga a qué te dedicas.`,
+      evidencias: d.sitio?.abre
+        ? [ev.enlace('Tu página', d.sitio.urlFinal ?? d.sitio.url, `${d.sitio.titulo ? `Título: "${d.sitio.titulo}"` : 'Sin título'}; sin descripción del negocio.`)]
+        : [ev.medicion('Revisión de tus perfiles', `Revisamos ${revisados.length ? revisados.join(', ') : 'tus enlaces confirmados'} el ${r.fecha}: sin descripción del negocio.`)],
       firmeza: 'sugerido',
     };
   }

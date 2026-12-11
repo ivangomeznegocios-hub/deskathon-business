@@ -139,9 +139,8 @@ export function Hormiguero({ className }: PropsHormiguero) {
   const S = mapa?.escala ?? 2;
 
   /* ── Director: cada cambio de estado o vista ── */
-  useEffect(() => {
-    director.alCambiarGlobos = () => setPulso((n) => n + 1);
-  }, [director]);
+  // Antes de la primera sincronía: si crea hormiguitas o termina un ramal, la capa HTML se vuelve a dibujar.
+  director.alCambiarGlobos = () => setPulso((n) => n + 1);
 
   useLayoutEffect(() => {
     if (!mapa) return;
@@ -244,18 +243,21 @@ export function Hormiguero({ className }: PropsHormiguero) {
 
   const yaUbicado = useRef(false);
   const bajoPrevio = useRef(v.bajo);
+  const habiaNegocio = useRef(!!estado);
   useLayoutEffect(() => {
     if (!mapa) return;
     if (!yaUbicado.current) {
       yaUbicado.current = true;
       if (v.bajo) desplazar(mapa.vistaAbajo * mapa.escala, 0);
     } else if (v.bajo && !bajoPrevio.current) {
-      desplazar(mapa.vistaAbajo * mapa.escala, 1300);
+      // Paneo suave solo si el dueño baja en vivo; al recargar, directo.
+      desplazar(mapa.vistaAbajo * mapa.escala, habiaNegocio.current ? 1300 : 0);
     } else if (!v.bajo && bajoPrevio.current) {
       desplazar(0, 0);
     }
     bajoPrevio.current = v.bajo;
-  }, [mapa, v.bajo, desplazar]);
+    habiaNegocio.current = !!estado;
+  }, [mapa, v.bajo, desplazar, estado]);
 
   const hormigaPrevia = useRef(v.hormiga);
   const camaraPrevia = useRef(v.camaraId);

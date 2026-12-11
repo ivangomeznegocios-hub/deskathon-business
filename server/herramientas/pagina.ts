@@ -154,6 +154,19 @@ export function clasificarRed(href: string): { red: string; url: string } | null
   return null;
 }
 
+/**
+ * Cuentas de las plataformas y de las propias redes que vienen en las plantillas ("facebook.com/wix",
+ * "instagram.com/wordpress"): no son del negocio.
+ */
+const CUENTAS_DE_PLATAFORMA = /^(wix|wixcom|wixespanol|wordpress|wordpressdotcom|woocommerce|elementor|shopify|squarespace|godaddy|hostinger|webflow|jimdo|weebly|tiendanube|wpengine|canva|facebook|instagram|meta|tiktok|youtube|google|twitter|x|linkedin|pinterest|yourpage|yourusername|username|tuusuario|tupagina)$/i;
+
+export function esCuentaDePlataforma(url: string): boolean {
+  const c = clasificarRed(url);
+  if (!c) return false;
+  const usuario = c.url.replace(/^https:\/\/(www\.)?[^/]+\//, '').replace(/^@/, '').replace(/\/$/, '').split('/').pop() ?? '';
+  return CUENTAS_DE_PLATAFORMA.test(usuario);
+}
+
 /** "https://wa.me/5212221234567?text=hola" → "https://wa.me/522221234567". null si no es liga de WhatsApp. */
 export function normalizarWhatsapp(href: string): string | null {
   let u: URL;
@@ -412,7 +425,7 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
       continue;
     }
     const r = clasificarRed(abs);
-    if (r && !redes.has(r.url)) redes.set(r.url, r.red);
+    if (r && !redes.has(r.url) && !esCuentaDePlataforma(r.url)) redes.set(r.url, r.red);
   }
   for (const f of etiquetas(html, 'iframe')) {
     const src = absoluta(f.src, base);

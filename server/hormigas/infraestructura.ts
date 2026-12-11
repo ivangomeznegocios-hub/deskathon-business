@@ -54,11 +54,13 @@ async function leer(r: Revision): Promise<void> {
   const d: DatosInfra = { sitio: null, sitioUrl: null, instagram: null, tiktok: null, facebook: null, dominio: null, candidatos: [], capturas: [], redesSinLeer: [] };
   datos.set(r, d);
   const previas = r.ctx.lecturas;
+  // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
+  const pagina = seguro(r, 'Página', () => asegurarSitio(r, { velocidad: true }), { activo: null, lectura: null });
   const [capturas, sitio, ig, tt] = await Promise.all([
     seguro(r, 'Capturas', () => leerCapturas(r), [] as CapturaLeida[]),
-    seguro(r, 'Página', () => asegurarSitio(r, { velocidad: true }), { activo: null, lectura: null }),
-    seguro(r, 'Instagram', () => asegurarRed(r, 'instagram'), null),
-    seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok'), null),
+    pagina,
+    seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: pagina }), null),
+    seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok', { sitio: pagina }), null),
   ]);
   d.capturas = capturas;
   d.sitio = sitio.lectura;
@@ -245,6 +247,7 @@ function dictamenWhatsapp(r: Revision, d: DatosInfra): Dictamen | null {
     resumen: tuyo ? `Tienes WhatsApp, pero no hay un botón para escribirte en un toque ${donde === 'en tu página' ? 'desde tu página' : donde}.` : `No encontramos un botón para escribirte por WhatsApp ${donde}.`,
     detalle: sinLeer.length ? `Tu ${sinLeer.join(' ni tu ')} no lo pude leer; si ahí tienes la liga, cuéntame.` : undefined,
     evidencias: [
+      ...(s ? [ev.enlace('Tu página', s.urlFinal ?? s.url, `Revisamos todos los enlaces de tu página el ${r.fecha}: ninguno lleva a WhatsApp.`)] : []),
       ev.medicion('Revisión de tus enlaces', `Revisamos ${[s ? 'tu página' : null, ...perfiles.map((x) => `tu ${x.red}`)].filter(Boolean).join(', ') || 'tus enlaces confirmados'} el ${r.fecha}: ninguna liga a WhatsApp.`),
       ...(tuyo ? [ev.dueno(`Tu WhatsApp: ${formatoTelefono(tuyo)}.`)] : []),
     ],

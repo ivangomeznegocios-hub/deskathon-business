@@ -10,6 +10,7 @@ import { USO_CERO, type IA } from '../ia/tipos';
 import type { Lecturas } from '../tipos';
 import { REVISORAS } from '.';
 import { invitaAComprar, redesSugeridas } from './redes';
+import { analizarHtml } from '../herramientas/pagina';
 import { mismaDireccion } from './visibilidad';
 
 vi.mock('../herramientas/dominio', async (original) => {
@@ -50,6 +51,19 @@ function lecturasFrescas(): Lecturas {
 }
 
 const haceDias = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+/** Lectura de una página (como la deja el lector) que enlaza a estas redes. */
+function sitioQueEnlaza(url: string, redes: string[]) {
+  const html = `<html><head><title>Dulce Lupita</title></head><body><h1>Pasteles de boda</h1>${redes.map((u) => `<a href="${u}">red</a>`).join('')}</body></html>`;
+  const a = analizarHtml(html, url);
+  return {
+    url, urlFinal: url, abre: true, https: true, titulo: a.titulo, descripcion: a.descripcion, vistaMovil: a.vistaMovil, pesoKb: 20, telefonos: a.telefonos, whatsapp: a.whatsapp,
+    correos: a.correos, redes: a.redes, colores: [], textoPrincipal: a.textoPrincipal, estadoHttp: 200, motivo: null, respuestaMs: 300, nombreSitio: a.nombreSitio, h1: a.h1,
+    logoUrl: null, imagenPrincipal: null, icono: null, temaColor: null, tipografias: [], plataforma: a.plataforma, subdominioGratis: false, mapas: a.mapas,
+    enlaceResenas: a.enlaceResenas, enlacesWhatsapp: a.enlacesWhatsapp, formularios: a.formularios, senales: a.senales, datosNegocio: a.datosNegocio,
+    velocidadMovil: null, leidoEn: new Date().toISOString(),
+  };
+}
 
 async function correr(
   rama: ClaveRama,
@@ -121,6 +135,27 @@ describe('redes', () => {
     const r = await correr('redes', { lecturas: l });
     expect(r.cierres.get('redes.frecuencia')?.semaforo).toBe('verde');
     comprobarReglas(r);
+  });
+
+  it('perfiles que solo enlaza su página: cuentan como suyos y, sin poder leerlos, quedan en gris pidiendo captura', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    const web = 'https://dulcelupita.mx/';
+    l.sitio = sitioQueEnlaza(web, ['https://www.instagram.com/dulcelupita/', 'https://www.facebook.com/DulceLupitaPasteles', 'https://www.facebook.com/wix']) as never;
+    const activos: Activo[] = [{ id: 'act-web', tipo: 'sitio', url: web, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null }];
+    const negocio = { whatsapp: null, perfil: { atiendeEnZona: true } };
+    const r = await correr('redes', { lecturas: structuredClone(l), activos, negocio });
+    for (const c of ['redes.contenido', 'redes.frecuencia', 'redes.perfiles']) expect(r.cierres.get(c)?.semaforo, c).toBe('gris');
+    expect(r.cierres.get('redes.frecuencia')?.necesita?.texto).toMatch(/Instagram/);
+    expect(r.hallazgos.find((h) => h.camaraId === 'cam-redes.cuales')?.resumen).toMatch(/Instagram y Facebook/);
+    expect(r.hallazgos.map((h) => h.resumen).join(' ')).not.toMatch(/@wix\b/);
+    comprobarReglas(r);
+    // Marca no afirma de los perfiles que no pudo leer.
+    const m = await correr('marca', { lecturas: l, activos, negocio });
+    const textos = r.hallazgos.concat(m.hallazgos).find((h) => h.camaraId === 'cam-marca.textos');
+    if (textos) expect(textos.resumen).not.toMatch(/tus perfiles/);
+    comprobarReglas(m);
   });
 
   it('sin redes → rojo honesto; si dijo que usa una pero falta el enlace → se le pide', async () => {

@@ -74,8 +74,9 @@ async function leer(r: Revision): Promise<void> {
 
   const [ficha, ig, fb, busquedas, asistente] = await Promise.all([
     necesitaFicha ? seguro(r, 'Google Maps', () => asegurarFicha(r, { buscar: true, telefonos: s?.telefonos ?? [], sitios: s ? [s.urlFinal ?? s.url] : [], desdeSitio: s?.mapas ?? [] }), null) : Promise.resolve(null),
-    r.tiene('visibilidad.datos') ? seguro(r, 'Instagram', () => asegurarRed(r, 'instagram'), null) : Promise.resolve(null),
-    r.tiene('visibilidad.datos') ? seguro(r, 'Facebook', () => asegurarRed(r, 'facebook'), null) : Promise.resolve(null),
+    // La página ya se leyó: si no hay perfil confirmado, se usa el que ella enlaza.
+    r.tiene('visibilidad.datos') ? seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: Promise.resolve() }), null) : Promise.resolve(null),
+    r.tiene('visibilidad.datos') ? seguro(r, 'Facebook', () => asegurarRed(r, 'facebook', { sitio: Promise.resolve() }), null) : Promise.resolve(null),
     r.tiene('visibilidad.google') && hayApify() && consultas.length
       ? seguro(r, 'Búsqueda en Google', () => conTope(buscarEnGoogle(consultas, { tiempoMs: 60_000 }), 65_000, null), null)
       : Promise.resolve(null),

@@ -62,3 +62,15 @@ Todos los P0 y el P1 funcionando, probados con el arnés y revisados visualmente
 - Cuando un color primario de marca es vibrante pero queda por debajo de 4.5:1 con texto blanco (p. ej. `#D9467A`), las plantillas de fondo sólido, el sello y el ícono lo oscurecen suavemente hasta lograr ≥ 4.6:1 con blanco.
 - El paquete de arte (`recursos/arte/`) se generó por código como composiciones editoriales vectoriales rasterizadas a JPEG (≤ 68 KB, 1080×1350, sin texto, marcas ni rostros).
 - `logo` en versión 1 guarda un `kit.logo` provisional del concepto `a` y lo reemplaza al instante con los 6 archivos definitivos cuando llega `ctx.opcionElegida`; así `manual_marca` y la landing nunca se quedan sin logo si se construyen antes de la elección.
+
+---
+
+# Segunda vuelta (E2)
+Actualizado: 16:20
+
+## En proceso
+- Revisión visual completa hecha (motor, logo, paleta, manual, textos). Lo que no pasa: arte de respaldo
+  abstracto (parece foto vacía), espacio muerto en plantillas, nombres cortados ("Taller Industrial San…"),
+  iniciales "DL" en todo, logos genéricos (corona, flor de círculos, iniciales en círculo).
+- Trabajando en: ajuste de texto medido con las fuentes reales, íconos por giro, arte ilustrado con los
+  colores de la marca, rediseño de las 8 plantillas. Sin cambiar firmas ni nombres exportados.
