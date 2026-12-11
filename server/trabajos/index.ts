@@ -122,6 +122,9 @@ export async function encolar(p: PeticionTrabajo, o: { despachar?: boolean } = {
   const datos = p.datos ?? {};
   const base = await db();
   await base.tx(async (c) => {
+    // Candado del negocio (como en `tomar`): con Postgres de verdad, dos encolados a la vez no verían el
+    // pendiente del otro y meterían dos trabajos del mismo carril (PGlite los formaba solo). Carril P.
+    await c.consultar('SELECT id FROM negocio WHERE id = $1::text FOR UPDATE', [p.negocioId]);
     const esperando = await c.consultar("SELECT id, datos FROM trabajo WHERE negocio_id = $1::text AND carril = $2::text AND estado = 'pendiente' LIMIT 1 FOR UPDATE", [p.negocioId, carril]);
     if (esperando[0]) {
       await c.consultar('UPDATE trabajo SET datos = $2::text::jsonb WHERE id = $1::text', [esperando[0].id, j(mezclarDatos(esperando[0].datos ?? {}, datos))]);
@@ -242,17 +245,32 @@ export async function despachar(negocioId: string): Promise<void> {
   }
 }
 
-/** Cuántos trabajos pendientes ya podrían arrancar (su carril está libre y hay cupo). */
-async function cuantosPuedenArrancar(negocioId: string): Promise<number> {
+/**
+ * Cuántos trabajos pendientes pueden arrancar YA: su carril está libre y caben en el cupo que queda libre.
+ * (Antes se contaba cada pendiente por separado contra el cupo: con 1 lugar libre y 5 en espera salían 5
+ * llamadas internas y 4 no encontraban nada. En Vercel cada una es una invocación. Carril P.)
+ * Con `quietaDesde`, solo cuenta si la fila del negocio no se ha movido desde entonces (nada se encoló,
+ * se tomó ni terminó).
+ */
+async function cuantosPuedenArrancar(negocioId: string, quietaDesde?: number): Promise<number> {
   const base = await db();
-  const filas = await base.consultar(
-    `SELECT count(*)::int AS n FROM trabajo t
+  const quieta = quietaDesde != null ? 'AND NOT EXISTS (SELECT 1 FROM trabajo r WHERE r.negocio_id = t.negocio_id AND GREATEST(r.creado, COALESCE(r.tomado, 0), COALESCE(r.terminado, 0)) > $2::float8)' : '';
+  const [f] = await base.consultar(
+    `SELECT count(*) FILTER (WHERE t.clase = 'platica')::int AS platica,
+            count(*) FILTER (WHERE t.clase <> 'platica' AND t.tipo = 'revisar')::int AS revisiones,
+            count(*) FILTER (WHERE t.clase <> 'platica' AND t.tipo <> 'revisar')::int AS pesados,
+            (SELECT count(*)::int FROM trabajo c WHERE c.negocio_id = $1::text AND c.estado = 'corriendo' AND c.clase = 'pesado') AS ocupados,
+            (SELECT count(*)::int FROM trabajo c WHERE c.negocio_id = $1::text AND c.estado = 'corriendo' AND c.tipo = 'revisar') AS revisando
+     FROM trabajo t
      WHERE t.negocio_id = $1::text AND t.estado = 'pendiente'
        AND NOT EXISTS (SELECT 1 FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.carril = t.carril)
-       ${CUPO}`,
-    [negocioId, MAX_PESADOS, MAX_REVISIONES()],
+       ${quieta}`,
+    quietaDesde != null ? [negocioId, quietaDesde] : [negocioId],
   );
-  return Number(filas[0]?.n ?? 0);
+  if (!f) return 0;
+  const libres = Math.max(0, MAX_PESADOS - Number(f.ocupados));
+  const revisiones = Math.min(Number(f.revisiones), Math.max(0, MAX_REVISIONES() - Number(f.revisando)));
+  return Number(f.platica) + Math.min(libres, revisiones + Number(f.pesados));
 }
 
 async function despacharRemoto(negocioId: string): Promise<void> {
@@ -290,6 +308,8 @@ export async function correrUno(negocioId: string): Promise<boolean> {
 /* ───────────── Vigilante ───────────── */
 
 const ultimaVigilancia = new Map<string, number>();
+/** Una fila con algo listo para arrancar y quieta este tiempo perdió su llamada interna: el vigilante la empuja. */
+const REDESPACHO_MS = Math.max(3000, Number(process.env.REDESPACHO_MS ?? 10_000));
 
 /** Rescata trabajos que se quedaron a medias y empuja lo pendiente. Barato: se puede llamar en cada sondeo. */
 export async function vigilar(negocioId: string, cadaMs = 8000): Promise<void> {
@@ -309,7 +329,12 @@ export async function vigilar(negocioId: string, cadaMs = 8000): Promise<void> {
     const trabajo = aTrabajo(f);
     await fallas[trabajo.tipo]?.(trabajo, new Error('Se quedó a medias.')).catch((e) => console.error('[trabajos] falló el aviso de falla', e));
   }
-  if ((await cuantosPuedenArrancar(negocioId)) > 0) await despachar(negocioId);
+  // Solo se empuja una fila QUIETA (nadie encoló, tomó ni terminó nada en REDESPACHO_MS) que ya tiene algo listo
+  // para arrancar: eso es una llamada interna que se perdió. Si la fila se mueve, quien encola o termina ya despacha.
+  // En Vercel cada sondeo de la interfaz puede caer en otra invocación, donde el freno en memoria de arriba no
+  // sirve: sin esto, cada sondeo mandaba hasta 5 invocaciones de más mientras hubiera algo pendiente. Carril P.
+  const quietaDesde = muertos.length > 0 ? undefined : ahora - REDESPACHO_MS;
+  if ((await cuantosPuedenArrancar(negocioId, quietaDesde)) > 0) await despachar(negocioId);
 }
 
 /** Resumen de costo y trabajos de un negocio (para la bitácora de pruebas). */

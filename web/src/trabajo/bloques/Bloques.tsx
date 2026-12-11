@@ -10,6 +10,7 @@ import { BloqueCampos, BloquePasos, BloqueTabla } from './listas';
 import { BloqueOpciones, BloquePaleta, BloqueTipografias } from './marca';
 import { BloqueAnuncio, BloqueCalendario, BloqueGuion, BloquePublicaciones } from './redes';
 import { BloqueSitio } from './Sitio';
+import { Resguardo } from '../../ui/Resguardo';
 
 export interface ContextoBloques {
   /** Elegir una opción (logo, estilo…). Sin esto, las opciones se ven pero no se eligen. */
@@ -65,11 +66,17 @@ export function Bloque({ bloque, contexto = {} }: { bloque: BloqueVista; context
   }
 }
 
-export function Bloques({ bloques, contexto }: { bloques: BloqueVista[]; contexto?: ContextoBloques }) {
+/**
+ * `llave` (entregable + versión): si un bloque raro no se pudo mostrar, al llegar otra versión se vuelve a
+ * intentar. Cada bloque tiene su propia red de seguridad: si uno falla, los demás se siguen viendo.
+ */
+export function Bloques({ bloques, contexto, llave }: { bloques: BloqueVista[]; contexto?: ContextoBloques; llave?: string }) {
   return (
     <div className="bloques">
       {bloques.map((b, i) => (
-        <Bloque key={`${i}-${b.tipo}`} bloque={b} contexto={contexto} />
+        <Resguardo key={`${i}-${b.tipo}`} llave={llave} que="esta parte de tu solución">
+          <Bloque bloque={b} contexto={contexto} />
+        </Resguardo>
       ))}
     </div>
   );

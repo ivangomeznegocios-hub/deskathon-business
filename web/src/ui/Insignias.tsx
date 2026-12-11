@@ -59,11 +59,12 @@ export function FormaSemaforo({ semaforo, tamano = 18, conNombre = false }: { se
   );
 }
 
-export function InsigniaSemaforo({ semaforo, chica = false }: { semaforo: Semaforo; chica?: boolean }) {
+/** `antes`: la cámara ya quedó resuelta; el semáforo se muestra como lo que había ("Antes: Falta"). */
+export function InsigniaSemaforo({ semaforo, chica = false, antes = false }: { semaforo: Semaforo; chica?: boolean; antes?: boolean }) {
   return (
-    <span className={`insignia insignia--${semaforo}${chica ? ' insignia--chica' : ''}`}>
+    <span className={`insignia insignia--${semaforo}${chica ? ' insignia--chica' : ''}${antes ? ' insignia--antes' : ''}`}>
       <FormaSemaforo semaforo={semaforo} tamano={chica ? 14 : 16} />
-      {TEXTO_SEMAFORO[semaforo]}
+      {antes ? `Antes: ${TEXTO_SEMAFORO[semaforo]}` : TEXTO_SEMAFORO[semaforo]}
     </span>
   );
 }

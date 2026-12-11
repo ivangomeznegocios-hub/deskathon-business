@@ -367,6 +367,19 @@
   background: #faf7f2;
   border-color: var(--borde);
 }
+/* Ya la dejó para después: se recuerda sin insistir (tono neutro, sin ámbar). */
+.peticion--calma {
+  background: var(--fondo-suave);
+  border: 1px dashed var(--borde);
+}
+.peticion--calma .peticion__texto {
+  font-weight: 600;
+  color: var(--texto-2);
+}
+.peticion--calma .peticion__icono {
+  background: #efe6da;
+  color: var(--texto-2);
+}
 .peticion__texto {
   display: flex;
   gap: 8px;

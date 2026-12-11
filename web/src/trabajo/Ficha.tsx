@@ -67,9 +67,13 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
 
 function EstadoFicha({ camara, entregable }: { camara: Camara; entregable: Entregable | null }) {
   const publicado = entregable?.estado === 'publicado';
+  // H-19 · Ya resuelta: el semáforo dice lo que había ("Antes: Falta"); el gris (no se pudo medir) ya no se
+  // muestra, porque la solución quedó de todos modos.
+  const resuelta = camara.estado === 'listo' || publicado || entregable?.estado === 'aprobado';
+  const semaforo = camara.semaforo && !(resuelta && camara.semaforo === 'gris') ? camara.semaforo : null;
   return (
     <span className="ficha__estado">
-      {camara.semaforo && <InsigniaSemaforo semaforo={camara.semaforo} chica />}
+      {semaforo && <InsigniaSemaforo semaforo={semaforo} chica antes={resuelta && semaforo !== 'verde'} />}
       {(!camara.semaforo || camara.estado !== 'semaforo') &&
         (publicado ? (
           <span className="insignia insignia--verde insignia--chica">
@@ -230,6 +234,7 @@ function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) 
         )}
         <Bloques
           bloques={entregable.vista}
+          llave={`${entregable.id}:${entregable.version}`}
           contexto={{
             negocio,
             alElegir: puedeElegir ? (opcion) => void acciones.accionEntregable(entregable.id, { accion: 'elegir', opcion }) : undefined,
@@ -284,18 +289,22 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
   const [comentario, setComentario] = useState('');
   const [confirmar, setConfirmar] = useState(false);
   const [descarga, setDescarga] = useState<'listo' | 'bajando' | 'hecho' | 'fallo'>('listo');
-  const fase = camara.estado === 'omitido' ? 'omitido' : (entregable?.estado ?? camara.estado);
+  // La versión también cuenta: con el servidor real la versión nueva puede llegar de golpe (sin que se vea
+  // el "construyendo" de en medio) y aun así hay que cerrar lo que estaba abierto.
+  const fase = camara.estado === 'omitido' ? 'omitido' : `${entregable?.estado ?? camara.estado}:${entregable?.version ?? 0}`;
   const anterior = useRef(fase);
 
   // Cambió la fase (aprobó, se rehízo, se publicó): se limpian los pasos abiertos y, si el foco se
   // quedó en un botón que ya no existe, pasa al primer botón de las acciones nuevas.
   useEffect(() => {
     if (anterior.current === fase) return;
+    const versionNueva = anterior.current.split(':')[1] !== fase.split(':')[1];
     anterior.current = fase;
     setEnviando(null);
     setRehacer(false);
     setConfirmar(false);
     setDescarga('listo');
+    if (versionNueva) setComentario('');
     const activo = document.activeElement;
     if (!activo || activo === document.body) caja.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }, [fase]);
@@ -321,7 +330,9 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
     const texto = comentario.trim();
     void hacer('rehacer', async () => {
       await acciones.accionEntregable(entregable.id, texto ? { accion: 'hazlo_de_nuevo', comentario: texto } : { accion: 'hazlo_de_nuevo' });
-      setComentario('');
+      // Se cierra el campo: la hormiguita ya está en ello aunque la versión nueva tarde. El comentario se
+      // guarda hasta que llega la versión nueva (si no se pudo pedir, al volver a abrir sigue ahí).
+      setRehacer(false);
     });
   }
 

@@ -14,8 +14,9 @@
  *   node pruebas/frio/servidor.mjs                     arma y sirve (necesita DATABASE_URL)
  *   --puerto=8793  --listos=2  --modo=nuevo|azar  --procesos=3 (azar)  --sin-armar  --paquete=<api.func>
  *
- * Mientras corre: GET /__frio/estado (cuentas) · POST /__frio/matar-trabajo?tras=8000 (mata a la mitad la
- * siguiente invocación de un trabajo, para probar al vigilante). Bitácora: tmp/P/frio.log.
+ * Mientras corre: GET /__frio/estado (cuentas) · POST /__frio/matar-trabajo?patron=[revisar:infraestructura]
+ * (mata el proceso que imprima ese texto: un trabajo a medias, para probar al vigilante) o ?tras=8000 (la
+ * siguiente invocación de un trabajo, a los 8 s). Bitácora: tmp/P/frio.log.
  */
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -32,7 +33,7 @@ const PUERTO = Number(arg('puerto', process.env.PUERTO_FRIO ?? 8793));
 const MODO = arg('modo', 'nuevo');
 const LISTOS = Math.max(1, Number(arg('listos', 1)));
 /** Tope de procesos vivos a la vez (la máquina es compartida): lo que pase espera turno, nada se pierde. */
-const MAX_VIVOS = Math.max(3, Number(arg('max-vivos', 10)));
+const MAX_VIVOS = Math.max(3, Number(arg('max-vivos', 5)));
 const PROCESOS = Math.max(1, Number(arg('procesos', 3)));
 const DURACION_S = Number(process.env.DURACION_MAXIMA ?? 300);
 const CARPETA = path.join(RAIZ, 'tmp', 'P', 'funcion');
@@ -104,15 +105,33 @@ const esperando = [];
 let arrancando = 0;
 let armado = null;
 let matarSiguiente = null;
+let matarPatron = null;
 
 function crearProceso() {
-  const hijo = fork(path.join(RAIZ, 'pruebas', 'frio', 'trabajador.cjs'), [], { env: entorno, cwd: FUNCION, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: [] });
+  let hijo;
+  try {
+    // Generación joven chica: la máquina es compartida y la memoria virtual escasea.
+    hijo = fork(path.join(RAIZ, 'pruebas', 'frio', 'trabajador.cjs'), [], { env: entorno, cwd: FUNCION, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--max-semi-space-size=4'] });
+  } catch (e) {
+    return noSeCreo(e);
+  }
+  hijo.on('error', (e) => anotar(`[${hijo.pid ?? '?'}] error del proceso: ${e.message}`));
+  if (!hijo.pid) return noSeCreo(new Error('sin pid'));
   cuentas.procesos++;
   cuentas.vivos++;
   cuentas.maxVivos = Math.max(cuentas.maxVivos, cuentas.vivos);
   const p = { hijo, pid: hijo.pid, puerto: 0, usado: false, listo: false };
   const eco = (flujo) => (trozo) => {
-    for (const l of String(trozo).split(/\r?\n/)) if (l.trim()) bitacora.write(`${hora()} [${hijo.pid}${flujo}] ${l}\n`);
+    for (const l of String(trozo).split(/\r?\n/)) {
+      if (!l.trim()) continue;
+      bitacora.write(`${hora()} [${hijo.pid}${flujo}] ${l}\n`);
+      if (matarPatron && l.includes(matarPatron)) {
+        matarPatron = null;
+        cuentas.matados++;
+        anotar(`[${hijo.pid}] MATADO A PROPÓSITO a media tarea (vio "${l.slice(0, 80)}")`);
+        hijo.kill('SIGKILL');
+      }
+    }
   };
   hijo.stdout.on('data', eco(''));
   hijo.stderr.on('data', eco('!'));
@@ -152,6 +171,15 @@ function crearProceso() {
   return p;
 }
 
+/** No se pudo crear un proceso (memoria): se reintenta en un momento, sin tumbar el servidor. */
+function noSeCreo(e) {
+  cuentas.sinCrear = (cuentas.sinCrear ?? 0) + 1;
+  anotar(`NO SE PUDO CREAR UN PROCESO (${e.code ?? e.message}); reintento en 2 s`);
+  if (MODO === 'nuevo') arrancando--;
+  setTimeout(() => (MODO === 'azar' ? crearProceso() : reponer()), 2000);
+  return null;
+}
+
 function entregar(p) {
   if (MODO === 'azar') return listos.push(p);
   const quien = esperando.shift();
@@ -163,7 +191,7 @@ function reponer() {
   // Uno de reserva siempre listo, sin pasar del tope de procesos vivos.
   while (MODO === 'nuevo' && !cerrando && listos.length + arrancando < LISTOS + esperando.length && cuentas.vivos < MAX_VIVOS) {
     arrancando++;
-    crearProceso();
+    if (crearProceso() === null) break;
   }
 }
 function tomarProceso() {
@@ -195,6 +223,7 @@ function estadoFrio() {
     cargaMsPromedio: prom(cuentas.cargaMs),
     memoriaMBPromedio: prom(cuentas.memoriaMB),
     agotados: cuentas.agotados,
+    sinCrear: cuentas.sinCrear ?? 0,
     matados: cuentas.matados,
     escrituras: cuentas.escrituras,
     mayusculas: cuentas.mayusculas,
@@ -219,8 +248,13 @@ const servidor = http.createServer(async (req, res) => {
   const u = new URL(req.url, ORIGEN);
   if (u.pathname === '/__frio/estado') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(estadoFrio()));
   if (u.pathname === '/__frio/matar-trabajo' && req.method === 'POST') {
-    matarSiguiente = Number(u.searchParams.get('tras') ?? 8000);
-    anotar(`armado: la siguiente invocación de un trabajo muere a los ${matarSiguiente} ms`);
+    if (u.searchParams.get('patron')) {
+      matarPatron = u.searchParams.get('patron');
+      anotar(`armado: muere el proceso que imprima "${matarPatron}"`);
+    } else {
+      matarSiguiente = Number(u.searchParams.get('tras') ?? 8000);
+      anotar(`armado: la siguiente invocación de un trabajo muere a los ${matarSiguiente} ms`);
+    }
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
   }
   if (!A_LA_FUNCION.test(u.pathname)) return servirEstatico(u, res);

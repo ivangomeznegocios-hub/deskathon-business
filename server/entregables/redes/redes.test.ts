@@ -73,9 +73,10 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
     const res = await CONSTRUCTORAS_REDES.semana1!(arnes.contextoConstruccion('semana1'));
 
     expect(res.salidas?.conectar).toBe('pronto');
-    expect(res.archivos.length).toBe(8); // 7 imágenes + 1 txt
-    expect(res.archivos.filter((a) => a.mime.startsWith('image/'))).toHaveLength(7);
+    // 7 imágenes de publicación (01-lunes… 07-domingo) + textos .txt + "Así se verá tu perfil"
+    expect(res.archivos.filter((a) => /^\d{2}-/.test(a.nombre) && a.mime.startsWith('image/'))).toHaveLength(7);
     expect(res.archivos.some((a) => a.nombre.endsWith('.txt'))).toBe(true);
+    expect(res.archivos.some((a) => a.nombre === 'asi-se-vera-tu-perfil.png')).toBe(true);
     expect(res.miniatura).toBeTruthy();
 
     const cal = res.vista.find((b) => b.tipo === 'calendario');
@@ -147,7 +148,8 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
     arnes.negocio.perfil.fotos = fotosIds;
     const res = await CONSTRUCTORAS_REDES.semana1!(arnes.contextoConstruccion('semana1'));
     const contenido = res.contenido as { fotosRealesUsadas: number; usoAmbientacion: boolean };
-    expect(contenido.fotosRealesUsadas).toBe(4);
+    // Las fotos van en las ranuras que lucen foto (lunes, martes y viernes); la cuarta sale en la vista del perfil.
+    expect(contenido.fotosRealesUsadas).toBe(3);
     expect(contenido.usoAmbientacion).toBe(false);
     expect(res.preguntas).toBeUndefined();
   }, 60_000);

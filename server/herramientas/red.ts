@@ -146,6 +146,7 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
       const u = new URL(actual);
       if (!o.permitirInternas) {
         const donde = await revisarDireccion(u);
+        rastro('traer', u.hostname, `dirección ${donde}`, `${Date.now() - inicio} ms`);
         if (donde === 'privada') return { ok: false, motivo: 'direccion_privada', detalle: `${u.hostname} no es una dirección pública.`, ms: Date.now() - inicio };
         if (donde === 'lenta') return { ok: false, motivo: 'tiempo', detalle: `No encontramos el servidor de ${u.hostname} a tiempo.`, ms: Date.now() - inicio };
       }
@@ -161,6 +162,7 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
           ...(o.cabeceras ?? {}),
         },
       });
+      rastro('traer', u.hostname, `cabeceras ${r.status}`, `${Date.now() - inicio} ms`);
       const destino: string | null = r.headers.get('location');
       if (r.status >= 300 && r.status < 400 && destino) {
         await r.body?.cancel().catch(() => undefined);
@@ -169,6 +171,7 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
         continue;
       }
       const { bytes, truncado } = o.metodo === 'HEAD' ? { bytes: new Uint8Array(0), truncado: false } : await leerCuerpo(r, maxBytes);
+      rastro('traer', u.hostname, `cuerpo ${bytes.byteLength} B`, `${Date.now() - inicio} ms`);
       const declarado = Number(r.headers.get('content-length'));
       return {
         ok: true,
@@ -187,6 +190,7 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
     const tiempo = err.name === 'TimeoutError' || err.name === 'AbortError';
+    rastro('traer', url, `falló: ${err.name} ${err.cause?.code ?? ''}`, `${Date.now() - inicio} ms`);
     return {
       ok: false,
       motivo: tiempo ? 'tiempo' : 'sin_respuesta',
@@ -247,4 +251,9 @@ export function conTope<T>(p: Promise<T>, ms: number, porDefecto: T): Promise<T>
       },
     );
   });
+}
+
+/** Rastro de tiempos para diagnosticar lecturas lentas. Solo con DESKANT_RASTRO=1; nunca llega a la pantalla. */
+export function rastro(...partes: unknown[]): void {
+  if (process.env.DESKANT_RASTRO === '1') console.error(`[rastro ${new Date().toISOString().slice(11, 19)}]`, ...partes);
 }

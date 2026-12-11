@@ -165,8 +165,7 @@ function aspectoSvg(svg: string): number {
 export function logoAMono(svg: string, color: string): string {
   return svg
     .replace(/(fill|stroke|stop-color)\s*=\s*"(?!none|url\()[^"]*"/gi, `$1="${color}"`)
-    .replace(/(fill|stroke|stop-color)\s*:\s*(?!none|url\()[^;"]+/gi, `$1:${color}`)
-    .replace(/(<mask\b[\s\S]*?<\/mask>)/gi, (m) => m.replace(new RegExp(`(fill|stroke)="${color}"`, 'gi'), (x) => x)); // las máscaras se restauran abajo
+    .replace(/(fill|stroke|stop-color)\s*:\s*(?!none|url\()[^;"]+/gi, `$1:${color}`);
 }
 
 function restaurarMascaras(original: string, mono: string): string {
@@ -268,7 +267,8 @@ export async function prepararContexto(p: PeticionPlantilla): Promise<Contexto> 
   const H = dims.alto;
   const ancho = W > H * 1.15;
   const historia = p.formato === 'historia';
-  const u = ancho ? (Math.min(W, H) / 1080) * 1.12 : Math.min(W, H) / 1080;
+  // Escala de lectura: la portada se ve a la mitad de su tamaño y la horizontal a ~45 %, por eso su letra es mayor.
+  const u = p.formato === 'portada' ? 0.92 : p.formato === 'horizontal' ? 0.8 : Math.min(W, H) / 1080;
   const m: Margenes =
     p.formato === 'historia'
       ? { arriba: 250, abajo: 300, izq: 88, der: 88 }
@@ -324,7 +324,7 @@ export function ajustarTitulo(c: Contexto, texto: string, anchoMax: number, alto
     anchoMax,
     altoMax,
     tamMax,
-    tamMin: Math.max(20, tamMax * 0.42),
+    tamMin: Math.max(20, tamMax * 0.34),
     interlineado: c.interTitulo,
     maxLineas: 6,
     trackingEm: display ? 0.01 : -0.005,
@@ -486,11 +486,17 @@ export function firma(c: Contexto, sup: Superficie, alto: number, anchoMax: numb
 }
 
 /** Foto real (recorte tipo "cover") o arte de ambientación con los colores de la marca, al tamaño exacto. */
-export function ranuraVisual(c: Contexto, w: number, h: number, estilo: Estilo = {}, desplazarArte = 0): NodoSatori {
+export function ranuraVisual(c: Contexto, w: number, h: number, estilo: Estilo = {}, desplazarArte = 0, tonoArte?: 'claro' | 'oscuro'): NodoSatori {
   const ww = Math.max(8, Math.round(w));
   const hh = Math.max(8, Math.round(h));
   if (c.foto) return img(c.foto, ww, hh, estilo);
-  const svg = arteSvg(c.arte.giro, c.arte.indice + desplazarArte, c.paletaArte, ww, hh);
+  // Composiciones: 0 protagonista (clara), 1 patrón (oscura), 2 bodegón (clara), 3 acercamiento (oscura).
+  let indice = c.arte.indice + desplazarArte;
+  if (tonoArte) {
+    const pares = tonoArte === 'oscuro' ? [1, 3] : [0, 2];
+    indice = pares[Math.abs(indice) % 2];
+  }
+  const svg = arteSvg(c.arte.giro, indice, c.paletaArte, ww, hh);
   return img(svgADataUri(svg), ww, hh, estilo);
 }
 
@@ -547,10 +553,17 @@ export function separarAntesDespues(texto: string): [string, string] | null {
 
 /** Renglones de horario: "Lunes a viernes de 9:00 a 19:00 · Sábado 10 a 14 h" → [[días, horas], …]. */
 export function separarHorario(texto: string): Array<[string, string]> {
+  const hora = String.raw`\d{1,2}(?::\d{2})?\s*(?:a\.?\s?m\.?|p\.?\s?m\.?|hrs?\.?|h\b)?`;
+  const rango = new RegExp(`${hora}\\s*(?:a|-|–|—|hasta)\\s*${hora}`, 'i');
   const filas = texto.split(/\n|·|;|\|/).map((s) => s.trim()).filter(Boolean);
-  return filas.slice(0, 6).map((f) => {
-    const m = f.match(/^(.*?[^\d\s:,-])\s*[:,-]?\s*(?:de\s+)?(\d.*)$/i);
-    if (m && m[1].length >= 2) return [m[1].trim(), m[2].trim()];
+  return filas.slice(0, 6).map((f): [string, string] => {
+    const m = f.match(rango);
+    if (m && m.index !== undefined && m.index > 1) {
+      const dias = f.slice(0, m.index).replace(/[\s:,–—-]+$/, '').replace(/\s+de$/i, '').trim();
+      if (dias.length >= 2) return [dias, f.slice(m.index).trim()];
+    }
+    const cerrado = f.match(/^(.*?)\s*[:,-]?\s*(cerrado|descanso)\s*\.?$/i);
+    if (cerrado && cerrado[1].length >= 2) return [cerrado[1].trim(), cerrado[2].charAt(0).toUpperCase() + cerrado[2].slice(1).toLowerCase()];
     return [f, ''];
   });
 }

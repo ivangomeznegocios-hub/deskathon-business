@@ -20,6 +20,12 @@ const { fileURLToPath } = require('node:url');
 const FUNCION = path.resolve(process.env.FRIO_FUNCION || '');
 const UNA_SOLA = process.env.FRIO_UNA !== '0';
 const DURACION_MS = Number(process.env.FRIO_DURACION_S || 300) * 1000;
+/**
+ * Lo que se pidió con waitUntil después de contestar. En Vercel puede durar hasta el plazo; aquí se corta antes
+ * (1.5 s) porque lo único que lo usa es soltar las conexiones inactivas (attachDatabasePool, ~8 s) y la máquina
+ * de pruebas es compartida. No esconde estado en memoria: el proceso igual muere.
+ */
+const ESPERA_FONDO_MS = Number(process.env.FRIO_ESPERA_FONDO_MS || 1500);
 const TEMPORAL = path.resolve(os.tmpdir());
 
 const avisar = (tipo, datos = {}) => {
@@ -208,8 +214,9 @@ const servidor = http.createServer((req, res) => {
     avisar('respondio', { ms: Date.now() - inicio, estado: res.statusCode, ruta });
     if (!UNA_SOLA) return;
     // Como Vercel: lo que se pidió con waitUntil sigue hasta su plazo; todo lo demás muere con el proceso.
-    while (pendientes.size > 0 && Date.now() < plazo) {
-      await Promise.race([Promise.allSettled([...pendientes]), new Promise((r) => setTimeout(r, Math.max(10, plazo - Date.now())))]);
+    const hasta = Math.min(plazo, Date.now() + ESPERA_FONDO_MS);
+    while (pendientes.size > 0 && Date.now() < hasta) {
+      await Promise.race([Promise.allSettled([...pendientes]), new Promise((r) => setTimeout(r, Math.max(10, hasta - Date.now())))]);
     }
     avisar('fin', { conWaitUntil: Date.now() - inicio });
     process.exit(0);

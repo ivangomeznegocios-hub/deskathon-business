@@ -10,7 +10,7 @@ import { normalizarUrl } from '../nucleo/evidencia';
 import type { KitMarca, LecturaPerfil, PerfilNegocio } from '../tipos';
 import { buscarFichas, fichaCoincide, hayApify, leerPerfilConMotivo, type LecturaFichaAmplia, type LecturaPerfilAmplia, type RedApify } from '../herramientas/apify';
 import { clasificarRed, leerPagina, type LecturaPaginaAmplia } from '../herramientas/pagina';
-import { conTope, fechaCorta } from '../herramientas/red';
+import { conTope, fechaCorta, rastro } from '../herramientas/red';
 import { formatoTelefono, parecido, telefonoMx } from '../herramientas/texto';
 import type { Revision } from './comun';
 
@@ -150,9 +150,12 @@ export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Pro
     r.nota(`Página ${activo.url}: uso la lectura de hace un rato (${previa.abre ? 'abrió' : 'no abrió'}).`);
     return { activo, lectura: previa };
   }
+  rastro(r.hormiga, 'sitio: empiezo a leer', activo.url);
   await r.avance(o.velocidad ? 'Midiendo tu página…' : 'Leyendo tu página…');
+  rastro(r.hormiga, 'sitio: aviso de avance entregado');
   const leer = (velocidad: boolean, ms: number) => leerPagina(activo.url, { archivos: r.ctx.archivos, velocidad, tiempoMs: ms });
   let l = await leer(o.velocidad, tiempoLectura(r, o.velocidad ? 80_000 : 25_000));
+  rastro(r.hormiga, 'sitio: lectura lista', l.abre ? 'abrió' : l.motivo);
   if (!l.abre && previa?.abre && mismaFresca) {
     // Hace un rato sí abrió: un tropiezo ahora no quiere decir que esté caída.
     r.nota(`Página ${activo.url}: esta vez no respondió (${l.motivo}); uso la lectura de hace un rato, que sí abrió.`);
@@ -170,6 +173,7 @@ export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Pro
   sitioDeLaCorrida.set(r, l);
   registrarSitio(r, l);
   await r.ctx.guardarLectura('sitio', l).catch(() => undefined);
+  rastro(r.hormiga, 'sitio: lectura guardada');
   r.nota(
     l.abre
       ? `Página ${activo.url}: abrió (${l.respuestaMs ?? '?'} ms, ${l.pesoKb ?? '?'} KB). Velocidad en celular: ${l.velocidadMovil ?? `sin medir (${l.motivoVelocidad ?? 'sin dato'})`}.`

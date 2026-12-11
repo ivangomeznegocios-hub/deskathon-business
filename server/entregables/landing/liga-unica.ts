@@ -1,6 +1,7 @@
 /**
  * Entregable P1: Liga única (`/l/<negocio>`) para la biografía de redes sociales.
- * Reúne todos los enlaces confirmados del negocio en una página mínima, rápida y bonita en celular.
+ * Reúne todos los enlaces confirmados del negocio en una página mínima, rápida y bonita en celular,
+ * con los mismos colores, letras y logo que su página (y la paleta del giro si la marca aún es neutra).
  */
 import type { ArchivoRef, BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion, FilaNegocio, KitMarca, ResultadoConstruccion } from '../../tipos';
@@ -10,24 +11,21 @@ import {
   type EnlaceLigaUnica,
   type LigaUnicaIA,
 } from './esquema';
+import { icono, iconoDeRed, kitParaPagina, paletaPagina } from './estilo';
 import { generarMiniaturaLiga, generarQrPng } from './recursos-visuales';
 import {
-  asegurarContraste,
   escaparAtributo,
   escaparHtml,
   formatearTelefonoVisible,
   hexARgba,
-  luminancia,
-  mezclarHex,
   normalizarWhatsapp,
-  parBotonContraste,
   resolverFuentesMarca,
   sanitizarSvgLogo,
   slugSeguro,
   urlWhatsapp,
-  validarColorHex,
   validarUrl,
 } from './seguridad';
+import { aNosotros, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -52,188 +50,140 @@ const ETIQUETA_TIPO: Record<EnlaceLigaUnica['tipo'], string> = {
   otro: 'Enlace',
 };
 
-function iconoEnlace(tipo: EnlaceLigaUnica['tipo']): string {
-  const base = 'width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
-  switch (tipo) {
-    case 'whatsapp':
-      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42ZM12.06 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.86 9.86 0 0 1-1.52-5.26c0-5.46 4.44-9.9 9.91-9.9 2.65 0 5.13 1.03 7 2.9a9.84 9.84 0 0 1 2.9 7c0 5.46-4.44 9.88-9.91 9.88Z"/></svg>`;
-    case 'pagina':
-      return `<svg ${base}><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`;
-    case 'google_maps':
-      return `<svg ${base}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
-    case 'telefono':
-      return `<svg ${base}><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
-    case 'correo':
-      return `<svg ${base}><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
-    default:
-      return `<svg ${base}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
-  }
+function inicialesDe(nombre: string): string {
+  const palabras = nombre
+    .split(/\s+/)
+    .map((p) => p.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((p) => p && !/^(de|del|la|las|el|los|y)$/i.test(p));
+  return (palabras.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || 'N').slice(0, 2);
 }
 
 /** Función pura que dibuja la página mínima de Liga Única (`/l/<slug>` y borrador). */
 export function dibujarLigaUnica(
   contenido: ContenidoLigaUnica,
-  kit: KitMarca,
+  kitOriginal: KitMarca,
   negocio: FilaNegocio,
   opciones: OpcionesDibujoLiga = {},
 ): string {
   const borrador = Boolean(opciones.borrador) && !opciones.autocontenido;
-  const nombre = (contenido.nombre || negocio.nombre || kit.nombre || 'Tu negocio').trim();
-  const iniciales = nombre
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('') || 'N';
-
-  const botonPrimario = parBotonContraste(validarColorHex(kit.colores.primario, '#1F3A5F'));
-  const primario = botonPrimario.fondo;
-  const secundario = validarColorHex(kit.colores.secundario, '#2E4F7A');
-  const acento = validarColorHex(kit.colores.acento, '#D97706');
-  const fondoBase = validarColorHex(kit.colores.fondo, '#FFFDF9');
-  const fondo = luminancia(fondoBase) < 0.25 ? '#FAF8F5' : fondoBase;
-  const texto = asegurarContraste(validarColorHex(kit.colores.texto, '#231F20'), fondo, 5.5);
-  const textoSuave = asegurarContraste(mezclarHex(texto, fondo, 0.72), fondo, 4.5);
-  const sobrePrimario = botonPrimario.texto;
-  const borde = mezclarHex(texto, fondo, 0.14);
+  const nombre = (contenido.nombre || negocio.nombre || kitOriginal.nombre || 'Tu negocio').trim();
+  const iniciales = inicialesDe(nombre);
+  const kit = kitParaPagina(kitOriginal, `${negocio.giro ?? ''} ${negocio.frase ?? ''}`);
+  const c = paletaPagina(kit);
   const fuentes = resolverFuentesMarca(kit.tipografias.titulos, kit.tipografias.cuerpo);
-
-  const logoSvgLimpio = sanitizarSvgLogo(kit.logo.svg);
-  const logoImgUrl = kit.logo.iconoId || kit.logo.colorId
-    ? validarUrl(`/f/${encodeURIComponent(kit.logo.iconoId || kit.logo.colorId || '')}/logo`, { permitirRelativaPropia: true })
-    : null;
-
-  const avatarHtml = logoImgUrl
-    ? `<img class="avatar-img" src="${escaparAtributo(logoImgUrl)}" alt="${escaparAtributo(nombre)}">`
-    : logoSvgLimpio
-      ? `<div class="avatar-svg" aria-hidden="true">${logoSvgLimpio}</div>`
-      : `<div class="avatar-monograma" aria-hidden="true">${escaparHtml(iniciales)}</div>`;
-
-  const enlacesValidos = contenido.enlaces
-    .map((e) => ({
-      ...e,
-      urlSegura: validarUrl(e.url, { permitirRelativaPropia: true }),
-    }))
-    .filter((e): e is EnlaceLigaUnica & { urlSegura: string } => Boolean(e.urlSegura));
+  const ciudad = limpiarCiudad(contenido.ciudad);
+  const eslogan = kitOriginal.eslogan?.trim() || null;
 
   const urlCanonicoSeguro = validarUrl(opciones.urlCanonico);
+  const origenPublico = urlCanonicoSeguro ? new URL(urlCanonicoSeguro).origin : null;
+  const propia = (ruta: string): string | null => {
+    const segura = validarUrl(ruta, { permitirRelativaPropia: true });
+    if (!segura) return null;
+    return segura.startsWith('/') && opciones.autocontenido && origenPublico ? `${origenPublico}${segura}` : segura;
+  };
+  const cssFuentes = opciones.autocontenido && origenPublico
+    ? fuentes.cssFontFace.replace(/url\('\/recursos\//g, `url('${origenPublico}/recursos/`)
+    : fuentes.cssFontFace;
+
+  // Logo: el ícono va en el círculo; el logo completo (con nombre) se muestra a lo ancho, sin recortarlo.
+  const logoSvgLimpio = sanitizarSvgLogo(kitOriginal.logo.svg);
+  const iconoUrl = kitOriginal.logo.iconoId ? propia(`/f/${encodeURIComponent(kitOriginal.logo.iconoId)}/logo.png`) : null;
+  const logoColorUrl = !iconoUrl && kitOriginal.logo.colorId ? propia(`/f/${encodeURIComponent(kitOriginal.logo.colorId)}/logo.png`) : null;
+  const avatarHtml = iconoUrl
+    ? `<img class="avatar avatar-img" src="${escaparAtributo(iconoUrl)}" alt="" width="96" height="96">`
+    : logoColorUrl
+      ? `<img class="logo-ancho" src="${escaparAtributo(logoColorUrl)}" alt="" height="64">`
+      : logoSvgLimpio
+        ? `<div class="logo-svg" aria-hidden="true">${logoSvgLimpio}</div>`
+        : `<div class="avatar avatar-monograma" aria-hidden="true">${escaparHtml(iniciales)}</div>`;
+
+  const enlacesValidos = contenido.enlaces
+    .map((e) => ({ ...e, urlSegura: e.url.startsWith('/') ? propia(e.url) : validarUrl(e.url) }))
+    .filter((e): e is EnlaceLigaUnica & { urlSegura: string } => Boolean(e.urlSegura));
+
+  const iconoDe = (tipo: EnlaceLigaUnica['tipo']) => icono(tipo === 'pagina' ? 'globo' : iconoDeRed(tipo), 20);
+
+  const favicon = faviconDe(iniciales, c.boton, c.sobreBoton);
 
   return `<!doctype html>
 <html lang="es-MX">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${escaparHtml(nombre)} · Enlaces oficiales</title>
   <meta name="description" content="${escaparAtributo(contenido.subtitulo)}">
   ${borrador ? '<meta name="robots" content="noindex, nofollow">' : ''}
+  <link rel="icon" href="${escaparAtributo(favicon)}">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="es_MX">
   <meta property="og:title" content="${escaparAtributo(`${nombre} · Enlaces oficiales`)}">
   <meta property="og:description" content="${escaparAtributo(contenido.subtitulo)}">
   ${urlCanonicoSeguro ? `<meta property="og:url" content="${escaparAtributo(urlCanonicoSeguro)}">` : ''}
-  <meta name="theme-color" content="${primario}">
+  <meta name="theme-color" content="${c.boton}">
   <style>
-${fuentes.cssFontFace}
+${cssFuentes}
 *,*::before,*::after{box-sizing:border-box}
-body{
-  margin:0;min-height:100vh;
-  font-family:${fuentes.pilaCuerpo};
-  background:linear-gradient(160deg, ${mezclarHex(primario, fondo, 0.14)} 0%, ${fondo} 52%, ${mezclarHex(acento, fondo, 0.10)} 100%);
-  color:${texto};
-  display:flex;flex-direction:column;
-}
-a:focus-visible{outline:3px solid ${acento};outline-offset:2px}
-.cinta-borrador{
-  background:#1F2937;color:#FFFBEB;font-size:13px;font-weight:600;
-  text-align:center;padding:9px 14px;border-bottom:2px solid #F59E0B;
-}
-main{
-  flex:1;width:100%;max-width:460px;margin:0 auto;padding:34px 18px 28px;
-  display:flex;flex-direction:column;align-items:center;
-}
-.avatar-monograma,.avatar-svg,.avatar-img{
-  width:84px;height:84px;border-radius:24px;margin-bottom:14px;
-  box-shadow:0 12px 28px ${hexARgba(primario, 0.24)};
-}
-.avatar-monograma{
-  background:linear-gradient(135deg, ${primario}, ${secundario});
-  color:${sobrePrimario};display:flex;align-items:center;justify-content:center;
-  font-family:${fuentes.pilaTitulos};font-size:30px;font-weight:800;
-}
-.avatar-svg{background:#FFFFFF;padding:12px;border:1px solid ${borde};display:flex;align-items:center;justify-content:center}
-.avatar-svg svg{width:100%;height:100%;object-fit:contain}
-.avatar-img{object-fit:cover;background:#FFFFFF;border:2px solid #FFFFFF}
-h1{font-family:${fuentes.pilaTitulos};font-size:26px;margin:0 0 6px;text-align:center;line-height:1.2}
-.subtitulo{margin:0 0 8px;color:${textoSuave};font-size:15px;text-align:center;line-height:1.5;max-width:36ch}
-.ciudad{
-  font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;
-  background:#FFFFFF;border:1px solid ${borde};color:${textoSuave};margin-bottom:22px;
-}
-.lista{width:100%;display:flex;flex-direction:column;gap:12px;margin-top:8px}
-.enlace{
-  width:100%;min-height:56px;padding:13px 18px;border-radius:16px;
-  background:#FFFFFF;border:1.5px solid ${borde};color:${texto};
-  text-decoration:none;display:flex;align-items:center;gap:13px;
-  box-shadow:0 6px 18px ${hexARgba(texto, 0.05)};
-  transition:transform .12s ease,border-color .15s ease,background .15s ease;
-}
-.enlace:hover{border-color:${primario};transform:translateY(-1px)}
-.enlace:active{transform:scale(0.99)}
-.enlace-destacado{
-  background:${primario};border-color:${primario};color:${sobrePrimario};
-  box-shadow:0 10px 24px ${hexARgba(primario, 0.28)};
-}
-.enlace-destacado:hover{opacity:0.95;border-color:${primario}}
-.enlace-whatsapp{
-  background:#128C4A;border-color:#128C4A;color:#FFFFFF;
-  box-shadow:0 10px 24px rgba(18,140,74,0.26);
-}
-.enlace-whatsapp:hover{background:#0E733D;border-color:#0E733D}
-.enlace-ico{
-  width:38px;height:38px;border-radius:11px;flex-shrink:0;
-  background:${hexARgba(primario, 0.11)};color:${asegurarContraste(primario, '#FFFFFF', 4.5)};
-  display:inline-flex;align-items:center;justify-content:center;
-}
-.enlace-destacado .enlace-ico,.enlace-whatsapp .enlace-ico{
-  background:rgba(255,255,255,0.18);color:currentColor;
-}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;font-family:${fuentes.pilaCuerpo};color:${c.texto};display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;
+  background:radial-gradient(120% 60% at 50% -10%, ${c.tinteAcento} 0%, transparent 60%),radial-gradient(90% 50% at 100% 100%, ${c.tinte} 0%, transparent 70%),${c.fondo}}
+a{color:inherit}
+:focus-visible{outline:3px solid ${c.acento};outline-offset:3px}
+.cinta{background:#1F2937;color:#FFFBEB;font-size:13px;font-weight:600;text-align:center;padding:9px 14px;border-bottom:2px solid #F59E0B}
+main{flex:1;width:100%;max-width:480px;margin:0 auto;padding:40px 20px 28px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.avatar{width:96px;height:96px;border-radius:50%;margin-bottom:16px;box-shadow:0 0 0 4px #FFFFFF,0 14px 30px ${hexARgba(c.boton, 0.28)}}
+.avatar-monograma{background:linear-gradient(135deg, ${c.boton}, ${c.profundo});color:${c.sobreBoton};display:flex;align-items:center;justify-content:center;font-family:${fuentes.pilaTitulos};font-weight:${fuentes.pesoTitulos};font-size:34px;letter-spacing:0}
+.avatar-img{object-fit:cover;background:#FFFFFF}
+.logo-ancho{height:64px;width:auto;max-width:240px;object-fit:contain;margin-bottom:16px}
+.logo-svg{height:64px;max-width:240px;margin-bottom:16px;display:flex;justify-content:center}
+.logo-svg svg{height:100%;width:auto;max-width:240px}
+h1{font-family:${fuentes.pilaTitulos};font-weight:${fuentes.pesoTitulos};font-size:28px;line-height:1.15;margin:0 0 6px;overflow-wrap:break-word;text-wrap:balance}
+.eslogan{margin:0 0 8px;font-style:italic;color:${c.marcaTexto};font-size:15px}
+.subtitulo{margin:0 0 14px;color:${c.textoSuave};font-size:16px;line-height:1.5;max-width:34ch}
+.ciudad{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;background:#FFFFFF;border:1px solid ${c.borde};color:${c.textoSuave};margin-bottom:24px}
+.ciudad svg{color:${c.marcaTexto}}
+.lista{width:100%;display:flex;flex-direction:column;gap:12px}
+.enlace{width:100%;min-height:60px;padding:12px 16px;border-radius:18px;background:#FFFFFF;border:1.5px solid ${c.borde};color:${c.texto};text-decoration:none;display:flex;align-items:center;gap:14px;text-align:left;box-shadow:0 6px 18px ${hexARgba(c.texto, 0.05)};transition:transform .12s ease,border-color .15s ease}
+.enlace:hover{border-color:${c.boton};transform:translateY(-1px)}
+.enlace:active{transform:scale(.99)}
+.enlace-destacado{background:${c.boton};border-color:${c.boton};color:${c.sobreBoton};box-shadow:0 12px 26px ${hexARgba(c.boton, 0.3)}}
+.enlace-whatsapp{background:#128C4A;border-color:#128C4A;color:#FFFFFF;box-shadow:0 12px 26px rgba(18,140,74,0.28)}
+.enlace-ico{width:40px;height:40px;border-radius:12px;flex-shrink:0;background:${c.tinte};color:${c.marcaTexto};display:inline-flex;align-items:center;justify-content:center}
+.enlace-destacado .enlace-ico,.enlace-whatsapp .enlace-ico{background:rgba(255,255,255,0.2);color:currentColor}
 .enlace-txt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.enlace-tit{font-weight:700;font-size:15px;line-height:1.25}
-.enlace-desc{font-size:13px;opacity:0.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vacio{text-align:center;color:${textoSuave};font-size:14px;padding:18px;background:#FFFFFF;border-radius:14px;border:1px solid ${borde}}
-.nota{margin-top:20px;font-size:13px;color:${textoSuave};text-align:center}
-footer{padding:16px 18px 24px;text-align:center;font-size:12px;color:${textoSuave}}
+.enlace-tit{font-weight:700;font-size:16px;line-height:1.25}
+.enlace-desc{font-size:13.5px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.enlace-flecha{flex-shrink:0;opacity:.55}
+.vacio{color:${c.textoSuave};font-size:14px;padding:18px;background:#FFFFFF;border-radius:16px;border:1px dashed ${c.bordeMarca}}
+.nota{margin-top:22px;font-size:13.5px;color:${c.textoSuave}}
+footer{padding:18px 20px 26px;text-align:center;font-size:12.5px;color:${c.textoSuave}}
   </style>
 </head>
 <body>
-  ${borrador ? '<div class="cinta-borrador" role="status">Vista previa: aún no publicada · Solo tú la puedes ver</div>' : ''}
+  ${borrador ? '<div class="cinta" role="status">Vista previa: aún no publicada · Solo tú la puedes ver</div>' : ''}
   <main>
     ${avatarHtml}
     <h1>${escaparHtml(nombre)}</h1>
+    ${eslogan && eslogan.toLowerCase() !== contenido.subtitulo.trim().toLowerCase() ? `<p class="eslogan">“${escaparHtml(eslogan)}”</p>` : ''}
     <p class="subtitulo">${escaparHtml(contenido.subtitulo)}</p>
-    ${contenido.ciudad ? `<div class="ciudad">${escaparHtml(contenido.ciudad)}</div>` : ''}
+    ${ciudad ? `<div class="ciudad">${icono('ubicacion', 15)}${escaparHtml(ciudad)}</div>` : '<div style="height:10px"></div>'}
 
     <nav class="lista" aria-label="Enlaces de ${escaparAtributo(nombre)}">
       ${
         enlacesValidos.length > 0
           ? enlacesValidos
               .map((e) => {
-                const esExterno = e.urlSegura.startsWith('https://');
-                const claseExtra = e.destacado
-                  ? e.tipo === 'whatsapp'
-                    ? ' enlace-whatsapp'
-                    : ' enlace-destacado'
-                  : '';
+                const esExterno = /^https:/.test(e.urlSegura) && !(origenPublico && e.urlSegura.startsWith(origenPublico));
+                const claseExtra = e.destacado ? (e.tipo === 'whatsapp' ? ' enlace-whatsapp' : ' enlace-destacado') : '';
                 return `<a class="enlace${claseExtra}" href="${escaparAtributo(e.urlSegura)}"${esExterno ? ' target="_blank" rel="noopener noreferrer"' : ''}>
-                  <span class="enlace-ico">${iconoEnlace(e.tipo)}</span>
-                  <span class="enlace-txt">
-                    <span class="enlace-tit">${escaparHtml(e.etiqueta)}</span>
-                    ${e.descripcion ? `<span class="enlace-desc">${escaparHtml(e.descripcion)}</span>` : ''}
-                  </span>
-                </a>`;
+        <span class="enlace-ico">${iconoDe(e.tipo)}</span>
+        <span class="enlace-txt"><span class="enlace-tit">${escaparHtml(e.etiqueta)}</span>${e.descripcion ? `<span class="enlace-desc">${escaparHtml(e.descripcion)}</span>` : ''}</span>
+        <span class="enlace-flecha">${icono('flecha', 18)}</span>
+      </a>`;
               })
-              .join('\n')
-          : '<div class="vacio">Aquí aparecerán todos tus enlaces en cuanto nos confirmes tu WhatsApp o tus redes.</div>'
+              .join('\n      ')
+          : borrador
+            ? '<div class="vacio">Aquí aparecerán tus enlaces en cuanto confirmes tu WhatsApp o tus redes.</div>'
+            : ''
       }
     </nav>
 
@@ -254,43 +204,56 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
   const whatsapp = normalizarWhatsapp(ctx.negocio.whatsapp || ctx.lecturas.sitio?.whatsapp || null);
   const landingPrevia = ctx.otros.find((o) => o.tipo === 'landing');
   const urlLanding = landingPrevia?.publicadoUrl || (landingPrevia ? `/s/${slug}` : null);
+  const ciudad = limpiarCiudad(ctx.negocio.ciudad);
+  const queVende = limpiarFrase(ctx.negocio.perfil.queVende || ctx.negocio.frase || '', nombre) || ctx.negocio.giro || '';
+  const queVendeTexto = queVende ? capitalizar(tituloCorto(aNosotros(queVende), 90)) : `Enlaces oficiales de ${nombre}`;
 
   const simulado: LigaUnicaIA = {
-    subtitulo: ctx.kit.eslogan || ctx.negocio.perfil.queVende || ctx.negocio.giro || `Enlaces oficiales de ${nombre}`,
+    subtitulo: queVendeTexto,
     etiquetaPrincipal: urlLanding ? 'Ver nuestra página y cotizar' : whatsapp ? 'Escríbenos por WhatsApp' : 'Conoce más de nosotros',
-    notaPie: ctx.negocio.ciudad ? `Atención en ${ctx.negocio.ciudad}` : null,
+    notaPie: null,
   };
 
-  const { dato: ia } = await ctx.ia.generarEstructurado({
-    rol: 'constructora',
-    sistema: [
-      'Eres la hormiguita de Infraestructura de DeskANT.',
-      'Redacta un subtítulo breve y un texto de botón principal para la página de liga única (bio de redes) de un negocio en México.',
-      'Español de México, de tú, claro y sin tecnicismos. No inventes datos ni promesas.',
-    ].join('\n'),
-    entrada: JSON.stringify({
-      nombre,
-      giro: ctx.negocio.giro,
-      queVende: ctx.negocio.perfil.queVende || ctx.negocio.frase,
-      eslogan: ctx.kit.eslogan,
-      ciudad: ctx.negocio.ciudad,
-      tieneLanding: Boolean(urlLanding),
-      tieneWhatsapp: Boolean(whatsapp),
-      instruccion: ctx.instruccion,
-      anterior: ctx.anterior?.contenido ?? null,
-    }),
-    esquema: EsquemaLigaUnicaIA,
-    esfuerzo: 'low',
-    maxTokens: 500,
-    limite: ctx.limite - 15_000,
-    etiqueta: 'construir:liga_unica',
-    simulado,
-  });
+  let ia: LigaUnicaIA = simulado;
+  if (ctx.quedaMs() > 30_000) {
+    try {
+      const r = await ctx.ia.generarEstructurado({
+        rol: 'constructora',
+        sistema: [
+          'Eres la hormiguita de Infraestructura de DeskANT.',
+          'Redacta un subtítulo breve (qué vende, en una frase) y el texto del botón principal para la página de liga única (enlace de la biografía de redes) de un negocio en México.',
+          'Español de México, de tú, claro y sin tecnicismos. No inventes datos, promesas, precios ni horarios. notaPie: null salvo que el dueño lo pida.',
+        ].join('\n'),
+        entrada: JSON.stringify({
+          nombre,
+          giro: ctx.negocio.giro,
+          queVende,
+          eslogan: ctx.kit.eslogan,
+          ciudad,
+          tieneLanding: Boolean(urlLanding),
+          tieneWhatsapp: Boolean(whatsapp),
+          instruccion: ctx.instruccion,
+          anterior: ctx.anterior?.contenido ?? null,
+        }),
+        esquema: EsquemaLigaUnicaIA,
+        esfuerzo: 'low',
+        maxTokens: 1500,
+        limite: Math.min(ctx.limite - 20_000, Date.now() + 60_000),
+        etiqueta: 'construir:liga_unica',
+        simulado,
+      });
+      ia = r.dato;
+    } catch (err) {
+      ctx.bitacora('La IA no terminó los textos de la liga única; se usan los datos confirmados', { error: String(err).slice(0, 300) });
+    }
+  }
+  const confirmado = `${ctx.negocio.frase} ${queVende} ${ctx.kit.eslogan ?? ''} ${ciudad ?? ''}`;
+  const seguro = (t: string | null | undefined, alterno: string | null) =>
+    t && t.trim() && !pareceInventado(t, confirmado, false) && (whatsapp || !/whats\s*app/i.test(t)) ? t.trim() : alterno;
 
   // Ensambla SOLO enlaces reales y confirmados
   const enlaces: EnlaceLigaUnica[] = [];
   const vistos = new Set<string>();
-
   const agregar = (e: EnlaceLigaUnica) => {
     const valida = validarUrl(e.url, { permitirRelativaPropia: true });
     if (!valida || vistos.has(valida)) return;
@@ -300,7 +263,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
 
   if (urlLanding) {
     agregar({
-      etiqueta: ia.etiquetaPrincipal,
+      etiqueta: seguro(ia.etiquetaPrincipal, simulado.etiquetaPrincipal) ?? simulado.etiquetaPrincipal,
       descripcion: 'Cotizador, información y contacto',
       url: urlLanding,
       tipo: 'pagina',
@@ -310,9 +273,9 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
 
   if (whatsapp) {
     agregar({
-      etiqueta: enlaces.length === 0 ? ia.etiquetaPrincipal : 'Escribir por WhatsApp',
+      etiqueta: 'Escribir por WhatsApp',
       descripcion: formatearTelefonoVisible(whatsapp),
-      url: urlWhatsapp(whatsapp, `Hola ${nombre}, vengo de sus redes y me gustaría información.`),
+      url: urlWhatsapp(whatsapp, `Hola, ${nombre}. Vengo de sus redes y me gustaría información.`),
       tipo: 'whatsapp',
       destacado: enlaces.length === 0,
     });
@@ -341,41 +304,27 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
 
   const tel = ctx.negocio.perfil.telefono || ctx.lecturas.google?.telefono;
   if (tel) {
-    agregar({
-      etiqueta: 'Llamar por teléfono',
-      descripcion: formatearTelefonoVisible(tel),
-      url: `tel:${tel.replace(/[^0-9+]/g, '')}`,
-      tipo: 'telefono',
-    });
+    agregar({ etiqueta: 'Llamar por teléfono', descripcion: formatearTelefonoVisible(tel), url: `tel:${tel.replace(/[^0-9+]/g, '')}`, tipo: 'telefono' });
   }
 
   if (ctx.negocio.perfil.correo) {
-    agregar({
-      etiqueta: 'Enviar correo',
-      descripcion: ctx.negocio.perfil.correo,
-      url: `mailto:${ctx.negocio.perfil.correo}`,
-      tipo: 'correo',
-    });
+    agregar({ etiqueta: 'Enviar correo', descripcion: ctx.negocio.perfil.correo, url: `mailto:${ctx.negocio.perfil.correo}`, tipo: 'correo' });
   }
 
   const contenido: ContenidoLigaUnica = {
     versionEsquema: 1,
     nombre,
-    subtitulo: ia.subtitulo.trim(),
-    ciudad: ctx.negocio.ciudad?.trim() || null,
+    subtitulo: seguro(ia.subtitulo, simulado.subtitulo) ?? simulado.subtitulo,
+    ciudad,
     enlaces,
-    notaPie: ia.notaPie?.trim() || null,
+    notaPie: seguro(ia.notaPie, null),
     generadoEn: new Date().toISOString(),
   };
 
   await ctx.avance('Dibujando tu liga única…', 0.72);
 
   const urlPublicaLiga = ctx.urlPublica(`/l/${slug}`);
-  const htmlDescargable = dibujarLigaUnica(contenido, ctx.kit, ctx.negocio, {
-    borrador: false,
-    autocontenido: true,
-    urlCanonico: urlPublicaLiga,
-  });
+  const htmlDescargable = dibujarLigaUnica(contenido, ctx.kit, ctx.negocio, { borrador: false, autocontenido: true, urlCanonico: urlPublicaLiga });
 
   const archivoHtml = await ctx.archivos.guardar({
     nombre: `liga-unica-${slug}.html`,
@@ -384,47 +333,33 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     origen: 'generado',
   });
 
+  const kitPagina = kitParaPagina(ctx.kit, `${ctx.negocio.giro ?? ''} ${ctx.negocio.frase ?? ''}`);
   const archivos: ArchivoRef[] = [archivoHtml];
   let archivoQr: ArchivoRef | null = null;
   try {
-    const qrBytes = await generarQrPng(urlPublicaLiga, ctx.kit.colores.primario);
-    archivoQr = await ctx.archivos.guardar({
-      nombre: `qr-liga-${slug}.png`,
-      mime: 'image/png',
-      bytes: qrBytes,
-      origen: 'generado',
-    });
+    const qrBytes = await generarQrPng(urlPublicaLiga, kitPagina.colores.primario);
+    archivoQr = await ctx.archivos.guardar({ nombre: `qr-liga-${slug}.png`, mime: 'image/png', bytes: qrBytes, origen: 'generado' });
     archivos.push(archivoQr);
   } catch (err) {
     ctx.bitacora('No se pudo generar el QR de la liga única', { error: String(err) });
   }
 
   let miniatura: ArchivoRef | null = null;
-  const miniaturaImg = await generarMiniaturaLiga(contenido, ctx.kit);
+  const miniaturaImg = await generarMiniaturaLiga(contenido, kitPagina).catch(() => null);
   if (miniaturaImg) {
     const ext = miniaturaImg.mime === 'image/jpeg' ? 'jpg' : 'png';
-    miniatura = await ctx.archivos.guardar({
-      nombre: `miniatura-liga-${slug}.${ext}`,
-      mime: miniaturaImg.mime,
-      bytes: miniaturaImg.bytes,
-      origen: 'generado',
-    });
+    miniatura = await ctx.archivos.guardar({ nombre: `miniatura-liga-${slug}.${ext}`, mime: miniaturaImg.mime, bytes: miniaturaImg.bytes, origen: 'generado' });
   }
 
+  const n = enlaces.length;
   const vista: BloqueVista[] = [
-    {
-      tipo: 'sitio',
-      titulo: 'Tu liga única',
-      url: `/l/borrador/${ctx.entregableId}${ctx.version > 1 ? `?v=${ctx.version}` : ''}`,
-      alto: 520,
-    },
+    { tipo: 'sitio', titulo: 'Tu liga única', url: `/l/borrador/${ctx.entregableId}${ctx.version > 1 ? `?v=${ctx.version}` : ''}`, alto: 560 },
     {
       tipo: 'aviso',
       tono: 'info',
-      texto: `Reúne ${enlaces.length} enlace(s) confirmado(s) en un solo lugar para poner en tu biografía de redes. Nada se publica sin tu confirmación.`,
+      texto: `Reúne ${n === 1 ? 'tu enlace confirmado' : `tus ${n} enlaces confirmados`} en un solo lugar, para ponerlo en la biografía de tus redes. Nada se publica sin tu confirmación.`,
     },
   ];
-
   if (archivoQr) {
     vista.push({
       tipo: 'qr',
@@ -445,7 +380,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     miniatura,
     salidas: { descargar: true, conectar: 'publicar' },
     preguntas:
-      enlaces.length < 2
+      n < 2
         ? [
             {
               texto: '¿Tienes alguna otra red social o número de WhatsApp que quieras sumar a tu liga única?',

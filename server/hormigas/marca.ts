@@ -6,6 +6,7 @@ import type { BotonRapido } from '../../shared/contrato';
 import type { Revisora } from '../tipos';
 import type { LecturaFichaAmplia, LecturaPerfilAmplia } from '../herramientas/apify';
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
+import { coloresDeImagen, distancia, esColorDeMarca, hexARgb, medidasDeImagen, nombreColor, nombresDeColores } from '../herramientas/colores';
 import { nombreContenido, parecido } from '../herramientas/texto';
 import { capturasParaModelo, leerCapturas, perfilDeCaptura, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
@@ -27,6 +28,8 @@ interface DatosMarca {
   sinLeer: { red: string; url: string }[];
   /** Ids de imágenes para el modelo (logo, fotos de perfil, publicaciones). */
   imagenes: { id: string; etiqueta: string }[];
+  /** El logo de su página, medido: tamaño en pixeles y sus colores (null si no hay o no se pudo leer). */
+  logo: { url: string; ancho: number | null; alto: number | null; formato: string | null; colores: string[] } | null;
 }
 
 const datos = new WeakMap<Revision, DatosMarca>();
@@ -44,7 +47,7 @@ const FRASES: Record<string, string> = {
 const NOMBRE_RED: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
 
 async function leer(r: Revision): Promise<void> {
-  const d: DatosMarca = { sitio: null, redes: [], ficha: null, capturas: [], sinLeer: [], imagenes: [] };
+  const d: DatosMarca = { sitio: null, redes: [], ficha: null, capturas: [], sinLeer: [], imagenes: [], logo: null };
   datos.set(r, d);
   // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
   const pagina = seguro(r, 'Página', () => asegurarSitio(r, { velocidad: false }), { activo: null, lectura: null });
@@ -73,7 +76,18 @@ async function leer(r: Revision): Promise<void> {
     d.ficha = previa;
     if (previa.comoSeLeyo !== 'captura') r.leida(previa.url, previa.nombre);
   }
-  if (d.sitio?.logoId) d.imagenes.push({ id: d.sitio.logoId, etiqueta: 'Logo de su página' });
+  if (d.sitio?.logoId) {
+    d.imagenes.push({ id: d.sitio.logoId, etiqueta: 'Logo de su página' });
+    // Se mide el logo: tamaño y colores (sin adivinar: si el formato no se puede leer, queda sin dato).
+    const archivo = await r.ctx.archivos.leer(d.sitio.logoId).catch(() => null);
+    if (archivo && d.sitio.logoUrl) {
+      const m = medidasDeImagen(archivo.bytes);
+      const svg = /svg/i.test(archivo.mime) || /\.svg(\?|$)/i.test(d.sitio.logoUrl);
+      const colores = (coloresDeImagen(archivo.bytes, archivo.mime) ?? []).filter((c) => esColorDeMarca(c.hex) && c.proporcion >= 0.08).map((c) => c.hex);
+      d.logo = { url: d.sitio.logoUrl, ancho: m?.ancho ?? null, alto: m?.alto ?? null, formato: svg ? 'svg' : (m?.formato ?? null), colores };
+      r.nota(`Logo de tu página (${d.logo.url}): ${svg ? 'SVG' : m ? `${m.ancho} × ${m.alto} px` : 'sin medidas'}; colores: ${colores.length ? nombresDeColores(colores).join(', ') : 'sin color de marca'}.`);
+    }
+  }
   for (const x of d.redes) {
     if (x.fotoPerfilId) d.imagenes.push({ id: x.fotoPerfilId, etiqueta: `Foto de perfil de ${NOMBRE_RED[x.red]}` });
   }
@@ -169,11 +183,28 @@ function dictamenTextos(r: Revision, d: DatosMarca): Dictamen | null {
   }
   if (conTexto.length === 1) {
     const l = conTexto[0];
+    const aqui = l.donde === 'Tu página' ? 'tu página' : `tu ${l.donde}`;
+    const sinTexto = lugares(d).filter((x) => x !== l && !(x.descripcion && x.descripcion.length >= 12)).map((x) => (x.donde === 'Tu página' ? 'tu página' : `tu ${x.donde}`));
+    const sinLeer = d.sinLeer.map((x) => `tu ${NOMBRE_RED[x.red]}`);
+    // Es el único lugar suyo que hay (y se leyó): ahí sí lo dice.
+    if (sinTexto.length === 0 && sinLeer.length === 0) {
+      return {
+        camara: 'marca.textos',
+        semaforo: 'verde',
+        resumen: `En ${aqui} dices a qué te dedicas: "${recorte(l.descripcion, 110).replace(/[.\s]+$/, '')}".`,
+        evidencias: [ev.enlace(l.donde, l.url, `Dice: "${(l.descripcion as string).slice(0, 180)}".`)],
+        firmeza: 'sugerido',
+      };
+    }
     return {
       camara: 'marca.textos',
       semaforo: 'amarillo',
-      resumen: `Solo encontramos cómo te describes en ${l.donde === 'Tu página' ? 'tu página' : `tu ${l.donde}`}; en lo demás falta o no se pudo leer.`,
-      evidencias: [ev.enlace(l.donde, l.url, `Dice: "${(l.descripcion as string).slice(0, 180)}".`)],
+      resumen: `En ${aqui} sí dices a qué te dedicas${sinTexto.length ? `; en ${lista(sinTexto)} no` : ''}.`,
+      detalle: sinLeer.length ? `${lista(sinLeer).replace(/^tu/, 'Tu')} no lo pude leer.` : undefined,
+      evidencias: [ev.enlace(l.donde, l.url, `Dice: "${(l.descripcion as string).slice(0, 180)}".`), ...sinTexto.slice(0, 1).flatMap((x) => {
+        const otro = lugares(d).find((y) => (y.donde === 'Tu página' ? 'tu página' : `tu ${y.donde}`) === x);
+        return otro ? [ev.enlace(otro.donde, otro.url, 'Sin una frase que diga a qué te dedicas.')] : [];
+      })],
       firmeza: 'sugerido',
     };
   }
@@ -227,6 +258,70 @@ function sinImagenes(r: Revision, d: DatosMarca, camara: string, peticion: strin
   };
 }
 
+function recorte(t: string | null | undefined, n: number): string {
+  const s = (t ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+function lista(xs: string[]): string {
+  return xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+/** Colores: los de su página, comparados con los de su logo (medidos). Se nombran en palabras sencillas. */
+function dictamenColores(d: DatosMarca, s: LecturaPaginaAmplia): Dictamen {
+  const url = s.urlFinal ?? s.url;
+  const deSitio = s.colores.slice(0, 4);
+  const letras = s.tipografias.length ? `; letras: ${s.tipografias.slice(0, 2).join(', ')}` : '';
+  const evidencias = [ev.enlace('Tu página', url, `Colores de la página: ${deSitio.map((h) => `${nombreColor(h)} (${h})`).join(', ')}${letras}.`)];
+  const otrasRedes = d.redes.length + d.sinLeer.length > 0;
+  const delLogo = d.logo?.colores ?? [];
+  if (d.logo && delLogo.length) {
+    evidencias.push(ev.enlace('Tu página', url, `Logo de la página (${d.logo.url}): ${delLogo.map((h) => `${nombreColor(h)} (${h})`).join(', ')}.`));
+    const cerca = (h: string) => s.colores.some((x) => distancia(hexARgb(h)!, hexARgb(x)!) < 60);
+    const nombresLogo = nombresDeColores(delLogo);
+    if (delLogo.every(cerca)) {
+      const otros = nombresDeColores(deSitio).filter((x) => !nombresLogo.includes(x)).slice(0, 2);
+      return {
+        camara: 'marca.colores',
+        semaforo: otrasRedes ? 'amarillo' : 'verde',
+        resumen: `Tu página repite el ${lista(nombresLogo)} de tu logo${otros.length ? `, junto con ${lista(otros)}` : ''}.${otrasRedes ? ' Falta ver si en tus redes también.' : ''}`,
+        evidencias,
+        firmeza: 'sugerido',
+      };
+    }
+    return {
+      camara: 'marca.colores',
+      semaforo: 'amarillo',
+      resumen: `Tu logo es ${lista(nombresLogo)}, pero tu página usa sobre todo ${lista(nombresDeColores(deSitio).slice(0, 3))}: conviene que sean los mismos.`,
+      evidencias,
+      firmeza: 'sugerido',
+    };
+  }
+  return {
+    camara: 'marca.colores',
+    semaforo: 'amarillo',
+    resumen: `En tu página usas ${lista(nombresDeColores(deSitio).slice(0, 3))}. Falta ver si se repiten igual en ${otrasRedes ? 'tus redes y en ' : ''}tu logo.`,
+    evidencias,
+    firmeza: 'sugerido',
+  };
+}
+
+/** Logo: lo medible con código es su tamaño (uno chico se ve borroso al agrandarlo). Lo demás lo ve el agente. */
+function dictamenLogo(d: DatosMarca): Dictamen | null {
+  const l = d.logo;
+  const s = d.sitio;
+  if (!l || !s?.abre || l.formato === 'svg' || l.ancho == null || l.alto == null) return null;
+  if (Math.max(l.ancho, l.alto) >= 300) return null;
+  return {
+    camara: 'marca.logo',
+    semaforo: 'amarillo',
+    resumen: `El logo de tu página es una imagen chica (${l.ancho} × ${l.alto} pixeles): al agrandarlo para tu foto de perfil o para imprimir se ve borroso.`,
+    detalle: 'Si tienes el archivo original más grande, mándamelo.',
+    evidencias: [ev.enlace('Tu página', s.urlFinal ?? s.url, `Logo de la página: ${l.url} (${l.ancho} × ${l.alto} pixeles).`)],
+    firmeza: 'sugerido',
+  };
+}
+
 async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   const d = datos.get(r);
   if (!d) return [];
@@ -236,16 +331,10 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
     registro,
     r.tiene('marca.textos') ? dictamenTextos(r, d) : null,
     r.tiene('marca.manual') ? dictamenManual(r, d) : null,
-    r.tiene('marca.logo') ? sinImagenes(r, d, 'marca.logo', 'Mándame tu logo: una foto o el archivo que tengas') : null,
+    r.tiene('marca.logo') ? (dictamenLogo(d) ?? sinImagenes(r, d, 'marca.logo', 'Mándame tu logo: una foto o el archivo que tengas')) : null,
     r.tiene('marca.colores')
       ? sitioColores
-        ? {
-            camara: 'marca.colores',
-            semaforo: 'amarillo',
-            resumen: `En tu página usas estos colores: ${sitioColores.colores.slice(0, 3).join(', ')}. Falta ver si se repiten igual en tus redes y en tu logo.`,
-            evidencias: [ev.enlace('Tu página', sitioColores.urlFinal ?? sitioColores.url, `Colores que declara la página: ${sitioColores.colores.join(', ')}${sitioColores.tipografias.length ? `; letras: ${sitioColores.tipografias.slice(0, 2).join(', ')}` : ''}.`)],
-            firmeza: 'sugerido',
-          }
+        ? dictamenColores(d, sitioColores)
         : sinImagenes(r, d, 'marca.colores', 'Mándame una captura de tu perfil o de tu página donde se vean tus colores')
       : null,
     r.tiene('marca.plantillas') ? sinImagenes(r, d, 'marca.plantillas', 'Mándame una captura de tus últimas publicaciones') : null,

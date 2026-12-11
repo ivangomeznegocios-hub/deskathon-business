@@ -6,7 +6,7 @@ import type { Revisora } from '../tipos';
 import { hayApify, type LecturaPerfilAmplia } from '../herramientas/apify';
 import { dominioRegistrable, revisarDominio, type EstadoDominio } from '../herramientas/dominio';
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
-import { conTope } from '../herramientas/red';
+import { conTope, rastro } from '../herramientas/red';
 import { fechaLarga, sinAcentos, telefonoMx, telefonosEnTexto, formatoTelefono } from '../herramientas/texto';
 import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarRed, asegurarSitio, completarPerfil, perfilParaModelo, sitioParaModelo } from './lecturas';
@@ -63,6 +63,7 @@ async function leer(r: Revision): Promise<void> {
     seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: pagina }), null),
     seguro(r, 'TikTok', () => asegurarRed(r, 'tiktok', { sitio: pagina }), null),
   ]);
+  rastro('infraestructura', 'capturas, página y redes listas');
   d.capturas = capturas;
   d.sitio = sitio.lectura;
   d.sitioUrl = sitio.activo?.url ?? null;
@@ -103,7 +104,9 @@ async function leer(r: Revision): Promise<void> {
     for (const c of d.candidatos) r.nota(`Dominio ${c.dominio}: ${c.estado}.`);
     for (const x of [d.dominio, ...d.candidatos]) if (x?.fuenteUrl) r.leida(x.fuenteUrl, `Registro de ${x.dominio}`);
   }
+  rastro('infraestructura', 'dominio listo');
   await completarPerfil(r, { sitio: d.sitio, redes: [d.instagram, d.tiktok, d.facebook] });
+  rastro('infraestructura', 'perfil completado');
 }
 
 /* ───────────── Dictámenes ───────────── */

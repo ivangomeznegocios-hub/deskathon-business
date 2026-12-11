@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Camara, ClaveRama, EstadoNegocio, Etapa } from '../../../shared/contrato';
 import { NEGOCIO_DEMO, camarasDemo } from '../../../shared/ejemplo';
 import { estadoVacio } from '../../../shared/reductor';
 import type { Vista } from '../estado';
+import { olvidarLlegadas } from '../ui/llegadas';
 import { Director } from './director';
 import { calcularMapa, ramasDelEstado } from './escenario';
 
@@ -34,6 +35,8 @@ function correr(d: Director, desde: number, ms: number): number {
 }
 
 describe('director del hormiguero', () => {
+  beforeEach(() => olvidarLlegadas());
+
   it('recarga con vista.bajo: dibuja todo directo, sin repetir animaciones', () => {
     const d = new Director();
     const e = estadoCon('trabajando', ['marca', 'redes']);

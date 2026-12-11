@@ -283,11 +283,27 @@ export function ciudadLimpia(cruda: string | null | undefined): string | null {
   return null;
 }
 
+/** Ciudad tomada de una dirección leída ("Blvd. Hidalgo 2210, León, Gto." → "León"). */
+export function ciudadDeDireccion(direccion: string | null | undefined): string | null {
+  if (!direccion) return null;
+  const partes = direccion
+    .split(',')
+    .map((x) => x.replace(/\b(C\.?\s?P\.?\s*)?\d{5}\b/gi, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  while (partes.length > 0 && /^(m[eé]xico|mexico|mx|méx\.?)$/i.test(partes[partes.length - 1])) partes.pop();
+  if (partes.length < 2) return null;
+  const ultima = partes[partes.length - 1];
+  const esEstado = /^(?:[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,5}\.|[A-Z]\.[A-Z]\.?|CDMX|Méx(?:ico)?\.?|M[eé]xico|Mexico)$/.test(ultima);
+  const candidata = esEstado ? partes[partes.length - 2] : ultima;
+  if (!candidata || /\d/.test(candidata) || /^(centro|col\.?|colonia)\b/i.test(candidata)) return null;
+  return ciudadLimpia(candidata);
+}
+
 export function datosBase(ctx: ContextoConstruccion): DatosBase {
   const n = ctx.negocio;
   const p = n.perfil;
   const nombre = n.nombre?.trim() || ctx.kit.nombre?.trim() || 'Tu negocio';
-  const ciudad = ciudadLimpia(n.ciudad);
+  const ciudad = ciudadLimpia(n.ciudad) ?? ciudadDeDireccion(p.direccion) ?? ciudadDeDireccion(ctx.lecturas.google?.direccion);
   const productos = (p.productos ?? []).map((x) => x.nombre.trim()).filter(Boolean);
   const oferta =
     limpiarOferta(p.queVende) ??
@@ -368,4 +384,118 @@ export function fechaHumana(iso: string | null | undefined, conAnio = false): st
 /** Cámaras de esta solución que quedaron en gris (no se pudo leer). */
 export function camarasEnGris(ctx: ContextoConstruccion): string[] {
   return ctx.camaras.filter((c) => c.semaforo === 'gris').map((c) => c.titulo);
+}
+
+/* ───────────── Teléfonos y categoría (para Google y correcciones) ───────────── */
+
+export interface TelefonoLeido {
+  /** Dónde se leyó: "tu ficha de Google", "tu Facebook"… */
+  fuente: string;
+  /** Últimos 10 dígitos, para comparar. */
+  diez: string;
+  /** Como se muestra: "477 555 0199". */
+  mostrar: string;
+}
+
+const RE_TELEFONO = /(?:\+?52[\s.-]*)?(?:\(?\d{2,3}\)?[\s.-]*)\d{3,4}[\s.-]*\d{4}/g;
+
+function telefonosEnTexto(texto: string | null | undefined): string[] {
+  if (!texto) return [];
+  return (texto.match(RE_TELEFONO) ?? []).map((t) => t.replace(/\D/g, '')).filter((d) => d.length >= 10).map((d) => d.slice(-10));
+}
+
+/** Todos los teléfonos que se leyeron en internet (sin repetir por fuente). */
+export function telefonosLeidos(ctx: ContextoConstruccion): TelefonoLeido[] {
+  const salida: TelefonoLeido[] = [];
+  const agregar = (fuente: string, diez: string) => {
+    if (!/^\d{10}$/.test(diez)) return;
+    if (salida.some((t) => t.fuente === fuente && t.diez === diez)) return;
+    salida.push({ fuente, diez, mostrar: formatearTelefonoMx(diez) ?? diez });
+  };
+  const g = ctx.lecturas.google;
+  for (const d of telefonosEnTexto(g?.telefono)) agregar('tu ficha de Google', d);
+  const nombres: Record<string, string> = { instagram: 'tu Instagram', facebook: 'tu Facebook', tiktok: 'tu TikTok', youtube: 'tu YouTube', linkedin: 'tu LinkedIn' };
+  for (const red of Object.keys(nombres)) {
+    const p = ctx.lecturas[red] as { descripcion?: string | null } | undefined;
+    for (const d of telefonosEnTexto(p?.descripcion)) agregar(nombres[red], d);
+  }
+  for (const t of ctx.lecturas.sitio?.telefonos ?? []) for (const d of telefonosEnTexto(t)) agregar('tu página', d);
+  return salida;
+}
+
+/** El teléfono que dio el dueño (o su WhatsApp), en 10 dígitos. */
+export function telefonoDelDueno(ctx: ContextoConstruccion): { diez: string; mostrar: string } | null {
+  for (const crudo of [ctx.negocio.perfil.telefono, ctx.negocio.whatsapp]) {
+    const d = (crudo ?? '').replace(/\D/g, '');
+    if (d.length >= 10) return { diez: d.slice(-10), mostrar: formatearTelefonoMx(d) ?? d };
+  }
+  return null;
+}
+
+const CATEGORIAS_GOOGLE: [RegExp, string][] = [
+  [/bicicl|\bbici/, 'Taller de bicicletas'],
+  [/maquil|textil|player|confecci|uniform/, 'Fabricante de ropa'],
+  [/serigraf/, 'Servicio de serigrafía'],
+  [/bordad/, 'Servicio de bordado'],
+  [/imprent|impresi/, 'Imprenta'],
+  [/pastel|reposter/, 'Pastelería'],
+  [/panad/, 'Panadería'],
+  [/taco|taquer/, 'Taquería'],
+  [/cafeter|\bcafe\b/, 'Cafetería'],
+  [/restaur|comida|cocina/, 'Restaurante'],
+  [/barber/, 'Barbería'],
+  [/\bunas\b|manicur/, 'Salón de manicura y pedicura'],
+  [/estetic|salon de belleza|peluq/, 'Salón de belleza'],
+  [/dental|dentist/, 'Dentista'],
+  [/veterin/, 'Veterinario'],
+  [/nutri/, 'Nutriólogo'],
+  [/psicol/, 'Psicólogo'],
+  [/fisio/, 'Fisioterapeuta'],
+  [/mecanic|automotr|hojalat/, 'Taller mecánico'],
+  [/plomer/, 'Plomero'],
+  [/electric/, 'Electricista'],
+  [/cerrajer/, 'Cerrajero'],
+  [/celular/, 'Tienda de reparación de teléfonos celulares'],
+  [/computador|laptop/, 'Servicio de reparación de computadoras'],
+  [/florer|flores/, 'Florería'],
+  [/fotograf/, 'Fotógrafo'],
+  [/contab|contador/, 'Contador'],
+  [/abogad/, 'Abogado'],
+  [/gimnas/, 'Gimnasio'],
+  [/yoga/, 'Estudio de yoga'],
+  [/idioma|ingles/, 'Escuela de idiomas'],
+  [/zapat|calzad/, 'Zapatería'],
+  [/ropa|boutique/, 'Tienda de ropa'],
+  [/ferreter/, 'Ferretería'],
+  [/papeler/, 'Papelería'],
+];
+
+/** Categoría de Google sugerida: la que ya tiene su ficha, o la más parecida a su giro. */
+export function categoriaGoogleSugerida(ctx: ContextoConstruccion, base: DatosBase): { categoria: string; deSuFicha: boolean } {
+  const actual = ctx.lecturas.google?.categoria?.trim();
+  if (actual) return { categoria: actual, deSuFicha: true };
+  const g = textoDeGiro(ctx);
+  for (const [re, cat] of CATEGORIAS_GOOGLE) if (re.test(g)) return { categoria: cat, deSuFicha: false };
+  const giro = ctx.negocio.giro?.trim();
+  if (giro && giro.length <= 40) return { categoria: capitalizar(giro), deSuFicha: false };
+  return { categoria: ofertaBreve(base, 40), deSuFicha: false };
+}
+
+/** Cómo nombrar lo que el cliente recibió, según el tipo de negocio ("tu pedido", "el servicio"…). */
+export function loQueRecibio(base: DatosBase): string {
+  const mapa: Record<Arquetipo, string> = {
+    comida: 'tu pedido', a_pedido: 'tu pedido', servicio: 'el servicio', belleza: 'tu visita', salud: 'tu consulta',
+    educacion: 'las clases', tienda: 'tu compra', empresas: 'el trabajo', general: 'la experiencia',
+  };
+  return mapa[base.arquetipo] ?? 'la experiencia';
+}
+
+/** Título de la tarjeta para pedir reseñas, según el tipo de negocio. */
+export function preguntaResena(base: DatosBase): string {
+  const mapa: Record<Arquetipo, string> = {
+    comida: '¿Te gustó tu pedido?', a_pedido: '¿Te gustó tu pedido?', servicio: '¿Te gustó el servicio?', belleza: '¿Te gustó tu visita?',
+    salud: '¿Cómo te atendimos?', educacion: '¿Te gustan nuestras clases?', tienda: '¿Te gustó tu compra?',
+    empresas: '¿Te gustó trabajar con nosotros?', general: '¿Te gustó cómo te atendimos?',
+  };
+  return mapa[base.arquetipo] ?? '¿Te gustó cómo te atendimos?';
 }

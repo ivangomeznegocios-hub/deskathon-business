@@ -113,11 +113,20 @@
 .cabeza__atras:hover {
   background: #f6efe4;
 }
+/* H-11 · En celular el regreso es solo la flecha (el nombre de la hormiguita ya va arriba del título; el
+   botón conserva "Volver a …" para lectores de pantalla) y las insignias del encabezado pueden partirse en dos
+   renglones en vez de salirse de la pantalla. */
+.app--celular .cabeza__atras {
+  justify-content: center;
+  padding: 0;
+}
 .app--celular .cabeza__atras-texto {
-  max-width: 8.5em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: none;
+}
+.app--celular .cabeza .insignia {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.15;
 }
 
 /* ───────────── Bloques de un espacio ───────────── */

@@ -1,8 +1,27 @@
 # Carril B · avance
-Actualizado: 16:39
+Actualizado: 16:46
+
+> **16:42 · Relevo:** el carril B2 (por encargo de Iván) tomó `server/ia/**` y `server/platica/**`. Desde
+> aquí ya no edito esas carpetas. Lo que dejé a medias está en "En proceso" y en "Falta".
 
 ## Ya funciona
-- **16:38 · `crearIAReal()` PROBADA CONTRA LA API DE VERDAD** (llave lista desde las 16:36):
+- **16:38 · Gerenta REAL con un negocio real: cumple el criterio de terminado.**
+  `npx tsx --env-file=.env.local server/platica/demo.ts "Vendo pan dulce y pasteles en la colonia Roma de la CDMX, se llama Panadería Rosetta"`
+  (bitácora completa en `tmp/B/gerenta-real.log`):
+  - Primer turno: 1 búsqueda, encontró su página (panaderiarosetta.mx) y su ficha de Rappi, y las propuso en
+    tarjetas con texto sin pregunta ("…Dime cuáles sí son tuyos."). 8.2 s, US$0.135.
+  - Luego una pregunta por mensaje, con botones; cada turno de 1.6 a 4.1 s y US$0.013–0.019 (lee ~23–27k
+    tokens de caché y escribe ~1k). Guardó nombre, giro, tipo físico, cliente personas, WhatsApp normalizado
+    (522221234567), marca registrada y quién tiene las contraseñas.
+  - Llamó al equipo con 5 motivos concretos de SU negocio (Publicidad SÍ, porque ya tiene página y Rappi).
+  - Total: 8 turnos de la IA (uno se perdió por un error de mi dueño automático, ya corregido), 9 mensajes de
+    la Gerenta, **26.1 s y US$0.24**. Sin errores de la API.
+  - Cosas que vi y ajusté a las 16:39 en las instrucciones (SIN probar con la API todavía): hizo una sola
+    búsqueda y no halló su Instagram → ahora pide al menos 2 (nombre+giro+ciudad y nombre+Instagram+Facebook);
+    guardó la ciudad como "Ciudad de México (colonia Roma)" → `ciudad` ahora dice "sin colonia" y la colonia
+    va en `direccion`; dijo "¡Qué bonita tu página!" sin revisarla → "no elogies ni critiques lo que no
+    revisaste".
+- **16:37 · `crearIAReal()` PROBADA CONTRA LA API DE VERDAD** (llave lista desde las 16:36):
   `npx tsx --env-file=.env.local server/ia/prueba.ts` → las 3 partes bien:
   - Agente (revisora, Sonnet 5.5, búsqueda web): 3 búsquedas, encontró el sitio oficial, usó su herramienta
     después de ver la fuente; 17.7 s, US$0.070. Segundo turno sobre el mismo historial: leyó 10.8k de caché,
@@ -16,9 +35,6 @@ Actualizado: 16:39
   completos, con las firmas de `server/ia/tipos.ts` sin cambios. Probada con un cliente falso (ciclo de
   herramientas, búsqueda/lectura web, pausas, rechazos, reintentos, salidas estructuradas, juicio con imagen):
   `npx vitest run server/ia` → 33 pruebas en verde. Tipos limpios.
-- **Todavía NO probada contra la API de verdad: `ANTHROPIC_API_KEY` está vacía en `.env.local`.** La prueba
-  real ya está lista: `npx tsx --env-file=.env.local server/ia/prueba.ts` (agente con herramienta propia +
-  búsqueda web, salida estructurada y juicio con imagen; imprime el costo). Reviso la llave cada rato.
 - **15:24 · Gerenta conectada** (`platica.turnoGerenta`, ya la toma `server/registro.ts`): apertura fija,
   búsqueda web real, tarjetas "¿es tu negocio?", preguntas de una en una con botones, guarda datos y llama
   al equipo con motivo para cada una de las 5. Sin llave corre un guion de reglas con las mismas
@@ -67,20 +83,22 @@ Actualizado: 16:39
   sus redes. Recorrido completo por HTTP repetido (Gerenta → llamado → mini-chat → resumen): bien.
   `npx vitest run server/ia server/platica` → **55 pruebas en verde**.
 
-## En proceso
-- Esperando la llave para la prueba real (`server/ia/prueba.ts` y `server/platica/demo.ts`) y medir el costo.
+## En proceso (lo dejo a B2)
+- **Volver a correr la Gerenta real con los ajustes de las 16:39** (mismo comando de arriba) y comparar:
+  que haga 2 búsquedas, que encuentre sus redes y que la ciudad quede sin colonia. Mi segunda corrida
+  (`tmp/B/gerenta-real2.log`) no llegó a la API: Node se cayó al cargar los módulos ("Fatal process out of
+  memory: Zone", la máquina estaba muy cargada). No es un error del código.
+- `server/platica/demo.ts` (16:40) ahora también prueba, después del llamado, el mini-chat y el resumen:
+  `DEMO_MINICHAT="marca|Mis colores son rosa pastel y café" DEMO_RESUMEN=1 npx tsx --env-file=.env.local server/platica/demo.ts "…"`.
+  Probado solo con la IA simulada (funciona); con la API real, NO lo corrí.
 
 ## Falta / bloqueado
-- **Probar con la llave real** (bloqueado: `ANTHROPIC_API_KEY` sigue vacía a las 16:05; tengo un vigilante que
-  revisa cada minuto si ya está, sin leerla). En cuanto llegue: `server/ia/prueba.ts`, luego
-  `server/platica/demo.ts` con un negocio real, mido tiempo y gasto y lo anoto aquí. Mientras, todo corre
-  con la IA simulada. Revisé que cada petición tenga la forma exacta que piden los tipos del SDK 1.20
-  (betas, respaldo, búsqueda y lectura web, salida estructurada): compila.
-- **Costo estimado (NO medido)**, con lo que mide cada petición (instrucciones + herramientas de la Gerenta
-  ≈ 4,300 tokens fijos, en caché): plática completa de la Gerenta ≈ US$0.30–0.50 (el primer turno, con
-  búsquedas, es lo caro); mini-chat ≈ US$0.02–0.05 por mensaje; resumen ≈ US$0.30–0.50; Inspectora ≈
-  US$0.08–0.12 por entregable (Opus esfuerzo alto con imágenes). Lo de mi carril en una corrida completa
-  ≈ US$2–3, sin contar las constructoras de los otros carriles.
+- Con la API real ya probado: `server/ia/prueba.ts` (16:37) y la Gerenta completa (16:38).
+  **Falta con la API real:** mini-chat, resumen (competidores con búsqueda) e `inspeccionar` sobre un
+  entregable de verdad (el juicio con imagen sí se probó en `prueba.ts`).
+- **Costo medido:** Gerenta completa US$0.24 (de la frase al llamado). `prueba.ts` US$0.10.
+  **Estimado (sin medir):** resumen US$0.30–0.50 · mini-chat US$0.02–0.05 por mensaje · Inspectora
+  US$0.08–0.12 por entregable (el juicio de prueba, con una imagen chica, costó US$0.018).
 
 ## Decisiones (lo que otros carriles deben saber)
 - **Modelos por rol** (variable para cambiarlo sin tocar código):
@@ -122,8 +140,10 @@ Actualizado: 16:39
   En `perfil.notas`: `pagina` (si/no/no_se), `logo` (no) y `omitido_<pregunta>` = "despues" para lo que el
   dueño dejó para después (no se vuelve a preguntar).
 - **Botones de la Gerenta**: valor `clave:valor` (ej. `pagina:si`). Como el mensaje del dueño solo guarda el
-  texto, el valor se recupera del último mensaje de la hormiguita. Si hay botones y una pregunta, siempre se
-  agrega "Después".
+  texto, el valor se recupera del último mensaje de la hormiguita. Si hay botones con clave y una pregunta,
+  se agrega "Después" con la clave de esa pregunta (`cliente:despues`). Las preguntas con `pide` (ciudad,
+  enlace de la página, WhatsApp, logo) no lo llevan: la pantalla ya pone "Dejar para después", que manda
+  "Lo dejo para después." y cuenta como omitir.
 - **Gerenta, cuándo no contesta**: si el turno llega sin mensajes nuevos y quedan tarjetas sin contestar,
   espera a que el dueño conteste todas (no responde a cada tarjeta).
 - **Si la IA falla** en un turno de la Gerenta, contesta el guion de reglas (nunca deja al dueño esperando) y

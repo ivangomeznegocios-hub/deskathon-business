@@ -29,6 +29,7 @@ import {
   urlWhatsapp,
   validarUrl,
 } from './seguridad';
+import { faviconDe, limpiarCiudad } from './textos';
 
 export interface OpcionesDibujoLanding {
   borrador?: boolean;
@@ -83,13 +84,14 @@ function tipoSchemaOrg(variante: VarianteLanding, giro: string | null): string {
 function construirSchemaOrg(
   contenido: ContenidoLanding,
   negocio: FilaNegocio,
+  ciudad: string | null,
   kit: KitMarca,
   urlCanonico: string | null,
   imagen: string | null,
 ): Record<string, unknown>[] {
   const esquemas: Record<string, unknown>[] = [];
   const nombre = negocio.nombre ?? kit.nombre ?? 'Negocio';
-  const tieneUbicacion = Boolean(contenido.contacto.direccion || negocio.ciudad);
+  const tieneUbicacion = Boolean(contenido.contacto.direccion || ciudad);
 
   if (tieneUbicacion || contenido.contacto.telefono || contenido.contacto.redes.length > 0) {
     const entidad: Record<string, unknown> = {
@@ -106,11 +108,11 @@ function construirSchemaOrg(
       entidad.address = {
         '@type': 'PostalAddress',
         streetAddress: contenido.contacto.direccion,
-        ...(negocio.ciudad ? { addressLocality: negocio.ciudad } : {}),
+        ...(ciudad ? { addressLocality: ciudad } : {}),
         addressCountry: 'MX',
       };
-    } else if (negocio.ciudad) {
-      entidad.areaServed = negocio.ciudad;
+    } else if (ciudad) {
+      entidad.areaServed = ciudad;
     }
     if (contenido.contacto.redes.length > 0) {
       entidad.sameAs = contenido.contacto.redes.map((r) => r.url);
@@ -173,6 +175,7 @@ export function dibujarLanding(
   const ocultas = new Set(contenido.seccionesOcultas ?? []);
   const nombreNegocio = (negocio.nombre || kitOriginal.nombre || 'Tu negocio').trim();
   const iniciales = inicialesDe(nombreNegocio);
+  const ciudad = limpiarCiudad(negocio.ciudad);
 
   const kit = kitParaPagina(kitOriginal, `${negocio.giro ?? ''} ${negocio.frase ?? ''}`);
   const c = paletaPagina(kit);
@@ -254,7 +257,10 @@ export function dibujarLanding(
     : null;
 
   const etiquetaHeroe = contenido.heroe.etiqueta?.trim() || null;
-  const ciudadEnEtiqueta = Boolean(negocio.ciudad && etiquetaHeroe && etiquetaHeroe.toLowerCase().includes(negocio.ciudad.toLowerCase()));
+  const sinAcentos = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const ciudadYaDicha = Boolean(
+    ciudad && sinAcentos(`${etiquetaHeroe ?? ''} ${contenido.heroe.titular} ${contenido.heroe.subtitulo}`).includes(sinAcentos(ciudad)),
+  );
 
   /* ── Pruebas reales para la primera pantalla (nada inventado) ── */
   const pruebas: string[] = [];
@@ -263,17 +269,14 @@ export function dibujarLanding(
       `<span class="prueba">${icono('estrella_llena', 16)}<strong>${escaparHtml(calificacion.calificacion!.toFixed(1))}</strong> · ${escaparHtml(String(calificacion.total))} reseñas en Google</span>`,
     );
   }
-  if (negocio.ciudad && !ciudadEnEtiqueta) {
-    pruebas.push(`<span class="prueba">${icono('ubicacion', 16)}${escaparHtml(negocio.ciudad)}</span>`);
-  }
-  if (urlWaGeneral && !calificacion) {
-    pruebas.push(`<span class="prueba">${icono('whatsapp', 16)}Cotiza sin compromiso por WhatsApp</span>`);
+  if (ciudad && !ciudadYaDicha) {
+    pruebas.push(`<span class="prueba">${icono('ubicacion', 16)}${escaparHtml(ciudad)}</span>`);
   }
 
   /* ── JSON-LD y etiquetas para compartir ── */
   const imagenCompartir = contenido.imagenCompartir && origenPublico ? `${origenPublico}${validarUrl(contenido.imagenCompartir, { permitirRelativaPropia: true }) ?? ''}` : null;
   const imagenCompartirSegura = imagenCompartir && validarUrl(imagenCompartir) ? imagenCompartir : null;
-  const scriptsSchema = construirSchemaOrg(contenido, negocio, kit, urlCanonicoSeguro, imagenCompartirSegura)
+  const scriptsSchema = construirSchemaOrg(contenido, negocio, ciudad, kit, urlCanonicoSeguro, imagenCompartirSegura)
     .map((s) => `<script type="application/ld+json">${escaparJsonLd(s)}</script>`)
     .join('\n  ');
 
@@ -327,8 +330,8 @@ export function dibujarLanding(
             ${
               calificacion
                 ? `<p class="arco-estrellas" aria-label="${escaparAtributo(`${calificacion.calificacion!.toFixed(1)} de 5 en Google`)}">${icono('estrella_llena', 15).repeat(5)}<span>${escaparHtml(calificacion.calificacion!.toFixed(1))}</span></p>`
-                : negocio.ciudad
-                  ? `<p class="arco-ciudad">${icono('ubicacion', 15)}${escaparHtml(negocio.ciudad)}</p>`
+                : ciudad
+                  ? `<p class="arco-ciudad">${icono('ubicacion', 15)}${escaparHtml(ciudad)}</p>`
                   : ''
             }
           </div>
@@ -519,7 +522,7 @@ export function dibujarLanding(
                 ? `Cópiala y mándala por mensaje o llámanos al <a href="${escaparAtributo(telefonoHref)}">${escaparHtml(formatearTelefonoVisible(contenido.contacto.telefono))}</a>.`
                 : canal === 'redes' && redPrincipal
                   ? `Cópiala y pégala en un mensaje a nuestro <a href="${escaparAtributo(redPrincipal.href)}" target="_blank" rel="noopener noreferrer">${escaparHtml(redPrincipal.nombre)}</a>.`
-                  : 'Cópiala y mándala por el medio que prefieras.'
+                  : 'Se copia completa, lista para pegar.'
             }</p>`;
 
   const notaDuenoCotizador = borrador && canal !== 'whatsapp'
@@ -539,7 +542,7 @@ export function dibujarLanding(
     ? `<section id="cotizador" class="seccion seccion--cotizador">
       <div class="contenedor">
         <div class="encabezado-sec encabezado-sec--centro">
-          <p class="ceja">Cotiza en un minuto</p>
+          <p class="ceja">Cotizador</p>
           <h2>${escaparHtml(contenido.cotizador.titulo)}</h2>
           <p class="intro">${escaparHtml(contenido.cotizador.subtitulo)}</p>
         </div>
@@ -577,18 +580,17 @@ export function dibujarLanding(
           <p class="ceja">Opiniones reales</p>
           <h2>Lo que dicen nuestros clientes</h2>
         </div>
-        ${
-          calificacion
-            ? `<div class="resumen-resenas">
+        <div class="resenas resenas--${Math.min(4, contenido.resenas.items.length + (calificacion ? 1 : 0))}">
+          ${
+            calificacion
+              ? `<div class="resumen-resenas">
             <span class="nota-grande">${escaparHtml(calificacion.calificacion!.toFixed(1))}</span>
-            <span class="resumen-detalle">
-              <span class="estrellas" aria-label="${escaparAtributo(`${calificacion.calificacion!.toFixed(1)} de 5 estrellas`)}">${Array.from({ length: 5 }, (_, i) => icono(i < Math.round(calificacion.calificacion!) ? 'estrella_llena' : 'estrella', 18)).join('')}</span>
-              <span>${escaparHtml(String(calificacion.total))} reseñas en Google Maps${fuenteResenas ? ` · <a href="${escaparAtributo(fuenteResenas)}" target="_blank" rel="noopener noreferrer">Verlas todas</a>` : ''}</span>
-            </span>
+            <span class="estrellas" aria-label="${escaparAtributo(`${calificacion.calificacion!.toFixed(1)} de 5 estrellas`)}">${Array.from({ length: 5 }, (_, i) => icono(i < Math.round(calificacion.calificacion!) ? 'estrella_llena' : 'estrella', 20)).join('')}</span>
+            <span class="resumen-detalle">${escaparHtml(String(calificacion.total))} reseñas en Google Maps</span>
+            ${fuenteResenas ? `<a class="resumen-enlace" href="${escaparAtributo(fuenteResenas)}" target="_blank" rel="noopener noreferrer">Verlas todas ${icono('flecha', 16)}</a>` : ''}
           </div>`
-            : ''
-        }
-        <div class="resenas ${contenido.resenas.items.length === 1 ? 'resenas--una' : ''}">
+              : ''
+          }
           ${contenido.resenas.items
             .map((r) => {
               const n = r.estrellas != null ? Math.max(0, Math.min(5, Math.round(r.estrellas))) : null;
@@ -718,7 +720,7 @@ export function dibujarLanding(
       <div class="pie-fila">
         <div>
           <p class="pie-nombre">${escaparHtml(nombreNegocio)}</p>
-          <p class="pie-sub">${negocio.ciudad ? `${escaparHtml(negocio.ciudad)} · ` : ''}© ${new Date().getFullYear()}</p>
+          <p class="pie-sub">${ciudad ? `${escaparHtml(ciudad)} · ` : ''}© ${new Date().getFullYear()}</p>
         </div>
         <p class="pie-credito">Hecho con DeskANT · Punto Empresarios Club</p>
       </div>
@@ -828,7 +830,7 @@ ${
       : `.ceja::before{content:"";width:18px;height:3px;border-radius:2px;background:var(--acento)}`
 }
 .ceja--heroe{color:${cejaHeroe};${forma.heroe === 'solido' || forma.heroe === 'oscuro' ? 'background:transparent;border-color:' + hexARgba(sobreHeroe, 0.35) + ';' : ''}}
-.heroe h1{font-size:clamp(34px, 9vw, 60px);line-height:1.06;letter-spacing:-0.025em;margin-bottom:16px;max-width:17ch}
+.heroe h1{font-size:clamp(34px, 9vw, 60px);line-height:1.06;letter-spacing:-0.025em;margin-bottom:16px}
 .heroe-sub{font-size:clamp(17px, 4.4vw, 20px);line-height:1.55;color:${subHeroe};max-width:46ch;margin-bottom:26px}
 .heroe-acciones{display:flex;flex-direction:column;gap:12px}
 .btn-heroe{background:${ctaFondo};color:${ctaTexto};min-height:54px;font-size:17px;box-shadow:0 10px 24px ${hexARgba(forma.heroe === 'suave' || forma.heroe === 'puntos' ? c.boton : '#000000', 0.22)}}
@@ -840,10 +842,10 @@ ${
 .heroe-visual{position:relative}
 
 /* Visual: arco (cálido) */
-.visual-arco{position:relative;max-width:340px;margin:0 auto;padding:18px}
-.arco{position:relative;z-index:1;border-radius:999px 999px var(--r) var(--r);background:linear-gradient(170deg, var(--superficie) 0%, ${c.tinte} 100%);border:1px solid var(--borde-marca);box-shadow:0 24px 48px ${hexARgba(c.marca, 0.16)};padding:54px 24px 30px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.visual-arco{position:relative;max-width:290px;margin:0 auto;padding:14px}
+.arco{position:relative;z-index:1;border-radius:999px 999px var(--r) var(--r);background:linear-gradient(170deg, var(--superficie) 0%, ${c.tinte} 100%);border:1px solid var(--borde-marca);box-shadow:0 24px 48px ${hexARgba(c.marca, 0.16)};padding:44px 22px 26px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
 .arco::after{content:"";position:absolute;inset:10px;border-radius:999px 999px calc(var(--r) - 6px) calc(var(--r) - 6px);border:1px solid ${hexARgba(c.acento, 0.55)};pointer-events:none}
-.arco-sello{width:104px;height:104px;border-radius:50%;background:var(--boton);color:var(--sobre-boton);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 22px ${hexARgba(c.boton, 0.3)};overflow:hidden}
+.arco-sello{width:88px;height:88px;border-radius:50%;background:var(--boton);color:var(--sobre-boton);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 22px ${hexARgba(c.boton, 0.3)};overflow:hidden}
 .sello-monograma{font-family:var(--f-t);font-weight:${pesoT};font-size:38px;letter-spacing:0}
 .sello-img,.sello-svg{width:100%;height:100%;object-fit:contain;background:#FFFFFF;padding:14px;display:flex;align-items:center;justify-content:center}
 .sello-svg svg{width:100%;height:auto}
@@ -929,10 +931,10 @@ ${
 
 /* Cotizador */
 .seccion--cotizador{background:linear-gradient(180deg, var(--fondo) 0%, var(--tinte) 100%)}
-.pasos{list-style:none;margin:0 auto 26px;padding:0;display:grid;gap:10px;max-width:880px}
-.pasos li{display:flex;align-items:center;gap:12px;font-size:14.5px;color:var(--suave)}
-.pasos strong{color:var(--texto)}
-.paso-num{width:32px;height:32px;flex-shrink:0;border-radius:50%;border:2px solid var(--boton);color:var(--marca-texto);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:14px}
+.pasos{list-style:none;margin:0 auto 24px;padding:0;display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:10px;max-width:980px}
+.pasos li{display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.4;color:var(--suave)}
+.pasos strong{display:block;color:var(--texto);font-size:14.5px}
+.paso-num{width:30px;height:30px;flex-shrink:0;border-radius:50%;background:var(--boton);color:var(--sobre-boton);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:14px}
 .cotizador{display:grid;gap:18px;max-width:980px;margin:0 auto}
 .cotizador-campos{background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r);padding:22px 18px;box-shadow:var(--sombra);display:grid;gap:22px;margin:0}
 .campo{display:flex;flex-direction:column;gap:10px}
@@ -958,9 +960,11 @@ ${
 .nota-envio{font-size:13.5px;color:var(--suave);text-align:center;line-height:1.5}
 
 /* Reseñas */
-.resumen-resenas{display:flex;align-items:center;gap:16px;margin:-8px 0 24px}
-.nota-grande{font-family:var(--f-t);font-weight:${pesoT};font-size:56px;line-height:1;color:var(--texto)}
-.resumen-detalle{display:flex;flex-direction:column;gap:4px;font-size:14.5px;color:var(--suave)}
+.resumen-resenas{background:var(--profundo);color:var(--sobre-profundo);border-radius:var(--r);padding:24px;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.resumen-resenas .estrellas{color:#FBBF24}
+.nota-grande{font-family:var(--f-t);font-weight:${pesoT};font-size:60px;line-height:1;color:#FFFFFF}
+.resumen-detalle{font-size:15px;color:var(--sobre-profundo-suave)}
+.resumen-enlace{margin-top:auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;color:#FFFFFF;font-weight:700;font-size:15px}
 .estrellas{display:inline-flex;gap:2px;color:#D97706}
 .resenas{display:grid;gap:16px}
 .resena{margin:0;background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r);padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--sombra);position:relative}
@@ -982,7 +986,7 @@ ${
 
 /* Contacto y cierre */
 .cierre{background:${c.profundo};color:${c.sobreProfundo};border-radius:var(--r);padding:30px 22px;display:grid;gap:20px;position:relative;overflow:hidden}
-.cierre::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;background:${hexARgba(c.marca, 0.45)}}
+.cierre::after{content:"";position:absolute;right:-90px;top:-90px;width:170px;height:170px;border-radius:50%;background:${hexARgba(c.marca, 0.3)}}
 .cierre > *{position:relative;z-index:1}
 .cierre h2{font-size:clamp(26px, 6.4vw, 38px);margin-bottom:10px}
 .cierre p{color:${c.sobreProfundoSuave};font-size:16.5px;max-width:52ch}
@@ -1018,13 +1022,16 @@ ${
 .pie-sub{margin-top:2px}
 .pie-credito{font-weight:600;color:#FFFFFF}
 .privacidad{margin-top:16px}
-.privacidad summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;color:#FFFFFF}
+.privacidad summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:700;color:#FFFFFF;list-style:none}
+.privacidad summary::-webkit-details-marker{display:none}
+.privacidad summary::after{content:"+";display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid ${hexARgba('#FFFFFF', 0.4)};font-weight:600;line-height:1}
+.privacidad[open] summary::after{content:"\\2212"}
 .privacidad-cuerpo{padding:4px 0 6px;display:grid;gap:10px;max-width:760px;line-height:1.6}
 .privacidad-nota{background:#FEF3C7;color:#78350F;border-radius:10px;padding:10px 12px;font-weight:600;font-size:13.5px}
 
 /* Barra de acción en celular */
-.barra-movil{position:fixed;left:12px;right:12px;bottom:12px;z-index:50;display:flex;gap:10px;padding:8px;border-radius:calc(var(--rb) > 30px ? 999px : var(--rb));border-radius:${forma.radioBoton > 30 ? 999 : forma.radioBoton + 8}px;background:${hexARgba('#FFFFFF', 0.94)};backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 12px 32px ${hexARgba('#000000', 0.2)};transform:translateY(140%);transition:transform .25s ease}
-.barra-movil.visible{transform:none}
+.barra-movil{position:fixed;left:12px;right:12px;bottom:12px;z-index:50;display:flex;gap:10px;padding:8px;border-radius:calc(var(--rb) > 30px ? 999px : var(--rb));border-radius:${forma.radioBoton > 30 ? 999 : forma.radioBoton + 8}px;background:${hexARgba('#FFFFFF', 0.94)};backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 12px 32px ${hexARgba('#000000', 0.2)};transform:translateY(140%);opacity:0;visibility:hidden;transition:transform .25s ease,opacity .25s ease,visibility 0s linear .25s}
+.barra-movil.visible{transform:none;opacity:1;visibility:visible;transition:transform .25s ease,opacity .25s ease}
 .barra-movil .btn{flex:1 1 auto;min-height:50px}
 .barra-movil .btn-cuadro{flex:0 0 50px}
 
@@ -1033,7 +1040,7 @@ ${
   .heroe-acciones{flex-direction:row;flex-wrap:wrap}
   .pasos{grid-template-columns:repeat(3, minmax(0,1fr))}
   .galeria{grid-template-columns:repeat(3, minmax(0,1fr))}
-  .resenas{grid-template-columns:repeat(2, minmax(0,1fr))}
+  .resenas--2,.resenas--3,.resenas--4{grid-template-columns:repeat(2, minmax(0,1fr))}
   .oferta--tarjetas,.oferta--catalogo{grid-template-columns:repeat(2, minmax(0,1fr))}
   .cierre-acciones{flex-direction:row;flex-wrap:wrap}
 }
@@ -1043,17 +1050,22 @@ ${
   .marca{flex:0 1 auto;margin-right:auto}
   .heroe{padding:80px 0 88px}
   .heroe-malla{grid-template-columns:minmax(0,1.12fr) minmax(0,0.88fr);gap:56px}
+  .visual-arco{max-width:340px;padding:18px}
+  .arco{padding:54px 24px 30px}
+  .arco-sello{width:104px;height:104px}
   .seccion{padding:84px 0}
   .dos-columnas{grid-template-columns:minmax(0,0.9fr) minmax(0,1.1fr);gap:56px;align-items:start}
   .dos-columnas--faq{grid-template-columns:minmax(0,0.75fr) minmax(0,1.25fr)}
   .oferta--tarjetas,.oferta--catalogo{grid-template-columns:repeat(3, minmax(0,1fr))}
   .oferta--uno{grid-template-columns:minmax(0,640px)}
-  .resenas{grid-template-columns:repeat(3, minmax(0,1fr))}
-  .resenas--una{grid-template-columns:minmax(0,640px)}
+  .resenas--3{grid-template-columns:repeat(3, minmax(0,1fr))}
+  .resenas--4{grid-template-columns:repeat(4, minmax(0,1fr))}
   .cotizador{grid-template-columns:minmax(0,1.2fr) minmax(0,0.8fr);gap:24px}
   .cotizador-campos{padding:30px}
   .cotizador-resumen{position:sticky;top:88px;padding:24px}
   .cierre{grid-template-columns:minmax(0,1.3fr) auto;align-items:center;padding:44px}
+  .cierre::after{right:-60px;top:-60px;width:220px;height:220px;background:${hexARgba(c.marca, 0.45)}}
+  .dos-columnas > .encabezado-sec{position:sticky;top:96px}
   .cierre-acciones{flex-direction:column}
   .contacto--dos{grid-template-columns:repeat(2, minmax(0,1fr))}
   .pie{padding:40px 0 44px}
@@ -1212,6 +1224,7 @@ ${
   <meta name="twitter:title" content="${escaparAtributo(contenido.seo.titulo)}">
   <meta name="twitter:description" content="${escaparAtributo(contenido.seo.descripcion)}">
   <meta name="theme-color" content="${c.boton}">
+  <link rel="icon" href="${escaparAtributo(faviconDe(iniciales, c.boton, c.sobreBoton))}">
   ${scriptsSchema}
   <style>${css}</style>
 </head>

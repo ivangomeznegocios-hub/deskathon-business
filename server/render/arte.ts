@@ -10,7 +10,7 @@
  */
 import { hayRecurso, leerRecurso, listarRecursos } from '../nucleo/recursos';
 import { aclarar, contraste, esClaro, luminancia, mezclarHex, oscurecer } from './color';
-import { CLAVES_GIRO, GIRO_GENERAL, GIROS, giroDe, type Giro } from './giros';
+import { CLAVES_GIRO, GIROS, giroDe, type Giro } from './giros';
 import { iconoSvg, type NombreIcono } from './iconos';
 
 export const GIROS_ARTE: readonly string[] = CLAVES_GIRO;
@@ -165,8 +165,8 @@ function bodegon(iconos: NombreIcono[], p: PaletaArte, W: number, H: number): st
   return `
     <rect width="${W}" height="${H}" fill="${p.fondo}"/>
     <path d="M${f(arcoX)} ${f(piso)} L${f(arcoX)} ${f(arcoArriba + ancho / 2)} A${f(ancho / 2)} ${f(ancho / 2)} 0 0 1 ${f(arcoX + ancho)} ${f(arcoArriba + ancho / 2)} L${f(arcoX + ancho)} ${f(piso)} Z" fill="${arco}"/>
-    <rect x="0" y="${f(piso)}" width="${W}" height="${f(H - piso)}" fill="${tono(p.fondo, p.secundario, 0.12)}"/>
-    <rect x="0" y="${f(piso)}" width="${W}" height="${f(m * 0.008)}" fill="${tono(p.fondo, p.secundario, 0.3)}"/>
+    <rect x="0" y="${f(piso)}" width="${W}" height="${f(H - piso)}" fill="${tono(p.fondo, p.acento, 0.2)}"/>
+    <rect x="0" y="${f(piso)}" width="${W}" height="${f(m * 0.008)}" fill="${tono(p.fondo, p.acento, 0.5)}"/>
     <circle cx="${f(W * 0.5 + ancho * 0.42)}" cy="${f(arcoArriba + ancho * 0.18)}" r="${f(m * 0.07)}" fill="${tono(p.fondo, p.acento, 0.55)}"/>
     ${pieza(0, W * 0.5 - lado1 * 0.78, piso - lado1 * 0.97, lado1, tinta, acento)}
     ${pieza(1, W * 0.5 + lado1 * 0.18, piso - lado2 * 0.97, lado2, tintaVisible(p.secundario, p.fondo, 3), acento)}
@@ -201,9 +201,11 @@ const COMPOSICIONES = [protagonista, patron, bodegon, acercamiento];
  * Ilustración completa como SVG. `giroClave` vacío o desconocido = arte abstracto de marca (sin íconos).
  */
 export function arteSvg(giroClave: string | null, indice: number, paleta: PaletaArte, W: number, H: number): string {
-  const g = giroClave ? [...GIROS, GIRO_GENERAL].find((x) => x.clave === giroClave) : null;
+  const g = giroClave && giroClave !== 'general' ? GIROS.find((x) => x.clave === giroClave) : null;
   const iconos: NombreIcono[] = g ? [...g.iconos] : [];
-  const n = ((Math.trunc(indice) % COMPOSICIONES.length) + COMPOSICIONES.length) % COMPOSICIONES.length;
+  let n = ((Math.trunc(indice) % COMPOSICIONES.length) + COMPOSICIONES.length) % COMPOSICIONES.length;
+  // El bodegón necesita una caja más o menos cuadrada; en cajas muy altas va la protagonista.
+  if (n === 2 && H > W * 1.35) n = 0;
   const rot = n % iconos.length || 0;
   const ordenados = iconos.length ? [...iconos.slice(rot), ...iconos.slice(0, rot)] : iconos;
   const cuerpo = COMPOSICIONES[n](ordenados, paleta, W, H);

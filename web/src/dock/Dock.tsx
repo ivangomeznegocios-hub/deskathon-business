@@ -5,11 +5,12 @@
  *   Listo para ver (✓ verde) · Terminó todo (★ dorada).
  * Un toque → vista.abrirHormiga(clave). Nunca cambia la selección por su cuenta.
  */
-import { useEffect, useRef, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { ELENCO, TEXTO_ESTADO_HORMIGA, type ClaveHormiga, type EstadoHormiga, type EstadoNegocio, type Hormiga } from '../../../shared/contrato';
 import { useEstado, useVista, vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 import { IconoEstrella, IconoPalomita } from '../ui/iconos';
+import { useLlegadas } from '../ui/llegadas';
 
 /** Estado del dock de la Gerenta: el servidor casi no lo mueve, así que se deduce de su plática. */
 export function estadoDeGerenta(estado: EstadoNegocio): EstadoHormiga | null {
@@ -42,14 +43,11 @@ export function hormigasDelDock(estado: EstadoNegocio): Hormiga[] {
 export function Dock({ amplio }: { amplio: boolean }) {
   const estado = useEstado();
   const v = useVista();
-  const conocidas = useRef<Set<ClaveHormiga> | null>(null);
+  // Cada hormiguita aparece en su turno del llamado (una por una, aunque el servidor las mande juntas);
+  // las que ya estaban al entrar no se animan.
+  const { llego, recien } = useLlegadas(estado);
 
-  const lista = estado ? hormigasDelDock(estado) : [];
-  // Las que ya estaban al montar no se animan; las que llegan después hacen ¡fum!
-  if (conocidas.current === null && estado) conocidas.current = new Set(lista.map((h) => h.clave));
-  useEffect(() => {
-    lista.forEach((h) => conocidas.current?.add(h.clave));
-  });
+  const lista = estado ? hormigasDelDock(estado).filter((h) => llego(h.clave)) : [];
 
   if (!estado) return null;
 
@@ -60,7 +58,7 @@ export function Dock({ amplio }: { amplio: boolean }) {
       <ul className="dock__lista">
         {lista.map((h) => {
           const est = estadoEnDock(estado, h);
-          const nueva = !conocidas.current?.has(h.clave);
+          const nueva = recien(h.clave);
           const elegida = seleccion === h.clave;
           const nombre = ELENCO[h.clave].nombre;
           const textoEstado = est ? TEXTO_ESTADO_HORMIGA[est] : 'Lista para platicar';

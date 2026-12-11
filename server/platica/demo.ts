@@ -8,12 +8,17 @@
  *   … demo.ts "frase" https://instagram.com/mi-negocio                      con enlaces del dueño
  *
  * Variables: DEMO_TARJETAS=no (el dueño dice "No, es otro" a todo) · DEMO_WHATSAPP="222 123 4567"
+ *   DEMO_MINICHAT="marca|Mis colores son rosa pastel y café"  después del llamado, un mensaje al mini-chat de esa hormiguita
+ *   DEMO_RESUMEN=1                                             después, el cierre del resumen (3 competidores con fuente)
  */
 import { obtenerIA } from '../ia';
 import { gastoDelProceso } from '../ia/real';
+import type { ClaveRama } from '../../shared/contrato';
 import type { EntornoTrabajo, Trabajo } from '../tipos';
 import { turnoGerenta } from './gerenta';
+import { turnoHormiga } from './hormiga';
 import { crearMemoria } from './memoria';
+import { cerrarResumen } from './resumen';
 
 async function main() {
   const frase = process.argv[2] ?? 'Vendo pasteles para bodas, se llama Dulce Lupita';
@@ -24,12 +29,14 @@ async function main() {
   const t0 = Date.now();
   console.log(`IA: ${ia.modo} · negocio: "${frase}"${enlaces.length ? ` · enlaces: ${enlaces.join(' ')}` : ''}\n`);
 
-  const turno = async () => {
+  const entorno = (): EntornoTrabajo => {
     const limite = Date.now() + 250_000;
-    const entorno: EntornoTrabajo = { ia, limite, quedaMs: () => limite - Date.now(), bitacora: (x, d) => console.log(`   · ${x}${d ? ` ${JSON.stringify(d)}` : ''}`) };
-    const trabajo: Trabajo = { id: `t${Date.now()}`, negocioId: id, tipo: 'gerenta', hormiga: null, objetivoId: null, datos: {}, intentos: 1 };
+    return { ia, limite, quedaMs: () => limite - Date.now(), bitacora: (x, d) => console.log(`   · ${x}${d ? ` ${JSON.stringify(d)}` : ''}`) };
+  };
+  const trabajo = (tipo: Trabajo['tipo'], hormiga: Trabajo['hormiga'] = null): Trabajo => ({ id: `t${Date.now()}`, negocioId: id, tipo, hormiga, objetivoId: null, datos: {}, intentos: 1 });
+  const turno = async () => {
     const inicio = Date.now();
-    await turnoGerenta(m, trabajo, entorno);
+    await turnoGerenta(m, trabajo('gerenta'), entorno());
     return (Date.now() - inicio) / 1000;
   };
   let vistos = 0;
@@ -77,6 +84,37 @@ async function main() {
   const gerenta = m.hilo(id, 'gerenta').filter((x) => x.autor === 'hormiga').length;
   const g = gastoDelProceso();
   console.log(`\nMensajes de la Gerenta: ${gerenta} · tiempo: ${((Date.now() - t0) / 1000).toFixed(1)} s · gasto: US$${g.dolares} (${g.llamadas} corridas, ${g.busquedas} búsquedas)`);
+
+  if (process.env.DEMO_MINICHAT) {
+    const [rama, ...resto] = process.env.DEMO_MINICHAT.split('|');
+    const texto = resto.join('|') || '¿Qué me vas a entregar?';
+    m.abrirTunel(id, rama as ClaveRama);
+    m.dueno(id, rama as ClaveRama, texto);
+    console.log(`\n— Mini-chat de ${rama} —\n   DUEÑO: ${texto}`);
+    const inicio = Date.now();
+    await turnoHormiga(m, trabajo('platica', rama as ClaveRama), entorno());
+    for (const x of m.hilo(id, rama as ClaveRama).filter((y) => y.autor === 'hormiga')) console.log(`${rama.toUpperCase()}: ${x.texto}`);
+    for (const l of m.llamadas.filter((y) => y.metodo !== 'activarHormigas')) console.log(`   → columna.${l.metodo}(${JSON.stringify(l.args.slice(1))})`);
+    console.log(`   perfil: ${JSON.stringify(m.perfil(id))}`);
+    console.log(`   (${((Date.now() - inicio) / 1000).toFixed(1)} s)`);
+  }
+
+  if (process.env.DEMO_RESUMEN) {
+    console.log('\n— Cierre del resumen —');
+    const inicio = Date.now();
+    await cerrarResumen(m, trabajo('resumen'), entorno());
+    const estado = await m.nucleo.leerEstado(id);
+    for (const c of estado.competidores) {
+      console.log(`   ${c.nombre} — ${c.descripcion} (fuente: ${c.fuenteUrl})`);
+      for (const a of c.comparativa) console.log(`      ${a.aspecto}: ellos ${a.ellos} · tú ${a.tu}`);
+    }
+    console.log(`   CIERRE: ${estado.cierre?.texto}`);
+    console.log(`   (${((Date.now() - inicio) / 1000).toFixed(1)} s)`);
+  }
+  if (process.env.DEMO_MINICHAT || process.env.DEMO_RESUMEN) {
+    const total = gastoDelProceso();
+    console.log(`\nGasto total del proceso: US$${total.dolares} (${total.llamadas} corridas, ${total.busquedas} búsquedas)`);
+  }
 }
 
 void main();

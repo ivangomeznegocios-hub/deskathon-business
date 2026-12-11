@@ -14,6 +14,7 @@ import { esquinas, globitoIcono, halo, pintarCamara, pintarCielo, pintarPozo, pi
 import type { CamaraUbicada, Mapa, RamaUbicada } from './escenario';
 import { ACENTO, MUNDO } from './paleta';
 import { CUADROS, type NombrePose } from './sprites';
+import { registrarLlegadas, relojLlegadas } from '../ui/llegadas';
 
 export type Accion =
   | 'aparecer'
@@ -118,6 +119,8 @@ export class Director {
   private bajoDesde = 0;
   private ultimaBajada = 0;
   private camarasPrevias = new Map<string, Camara>();
+  /** Llamadas que llegaron juntas en el sondeo y esperan su turno para el ¡fum! (clave → hora). */
+  private porLlegar = new Map<ClaveHormiga, number>();
   private ultimoMensajeDueno = '';
   private ultimoT = 0;
   /** Avisa cuando cambian los globitos de texto (la capa HTML los dibuja). */
@@ -165,23 +168,26 @@ export class Director {
     if (vista.bajo && !bajoAntes && !primera) this.bajoDesde = ahora;
     if (primera && vista.bajo) this.pozoFondo = mapa.pozo.fondo;
 
-    // Hormiguitas activas.
+    // Hormiguitas activas. Si el sondeo trae a varias juntas, cada una llega en su turno (cada 0.55 s,
+    // ver ui/llegadas.ts): la tarjeta del llamado y el dock usan los mismos turnos.
+    // Los turnos vienen en el reloj del navegador; aquí se pasan al reloj del director (cuánto falta).
+    const llegadas = registrarLlegadas(estado);
+    const relojReal = relojLlegadas();
     for (const h of estado.hormigas) {
       const activa = h.clave === 'gerenta' || h.activada === true;
       if (activa && !this.actores.has(h.clave)) {
-        const nueva = this.asegurarActor(h.clave, ahora, primera || tranquilo);
-        if (!primera && !tranquilo && h.clave !== 'gerenta') {
-          // ¡fum! junto a la entrada.
-          nueva.x = mapa.superficie.entradaX + 2;
-          nueva.y = mapa.superficie.ras;
-          nueva.especial = { accion: 'aparecer', desde: ahora, hasta: ahora + 750 };
-          this.pop('fum', nueva.x, nueva.y - 26, ahora);
-          this.humo(nueva.x, nueva.y - 6);
-          const g = this.actores.get('gerenta');
-          if (g && !this.tranquilo) g.especial = { accion: 'silbato', desde: ahora, hasta: ahora + 900 };
+        const falta = (llegadas.get(h.clave) ?? 0) - relojReal;
+        if (this.porLlegar.has(h.clave) && !tranquilo) continue;
+        if (!primera && !tranquilo && h.clave !== 'gerenta' && falta > 0) {
+          this.porLlegar.set(h.clave, ahora + falta);
+          continue;
         }
-      } else if (!activa && this.actores.has(h.clave)) {
-        this.actores.delete(h.clave);
+        this.porLlegar.delete(h.clave);
+        const nueva = this.asegurarActor(h.clave, ahora, primera || tranquilo);
+        if (!primera && !tranquilo && h.clave !== 'gerenta') this.aparecer(nueva, ahora);
+      } else if (!activa) {
+        this.porLlegar.delete(h.clave);
+        if (this.actores.has(h.clave)) this.actores.delete(h.clave);
       }
     }
 
@@ -240,6 +246,7 @@ export class Director {
     this.pozoFondo = 0;
     this.primera = true;
     this.camarasPrevias.clear();
+    this.porLlegar.clear();
     this.ultimoMensajeDueno = '';
   }
 
@@ -251,6 +258,18 @@ export class Director {
       this.colocarEnMeta(a);
     }
     return a;
+  }
+
+  /** ¡fum! junto a la entrada: nubecita, brinquito y la Gerenta silba. */
+  private aparecer(nueva: Actor, ahora: number): void {
+    const mapa = this.mapa as Mapa;
+    nueva.x = mapa.superficie.entradaX + 2;
+    nueva.y = mapa.superficie.ras;
+    nueva.especial = { accion: 'aparecer', desde: ahora, hasta: ahora + 750 };
+    this.pop('fum', nueva.x, nueva.y - 26, ahora);
+    this.humo(nueva.x, nueva.y - 6);
+    const g = this.actores.get('gerenta');
+    if (g && !this.tranquilo) g.especial = { accion: 'silbato', desde: ahora, hasta: ahora + 900 };
   }
 
   private colocarEnMeta(a: Actor): void {
@@ -380,7 +399,16 @@ export class Director {
       }
     }
 
-    let animando = this.particulas.length > 0 || this.pops.length > 0 || !this.tranquilo;
+    // Llegadas en su turno (varias hormiguitas que el sondeo trajo juntas).
+    for (const [clave, turno] of [...this.porLlegar]) {
+      if (turno > ahora) continue;
+      this.porLlegar.delete(clave);
+      if (this.actores.has(clave)) continue;
+      const nueva = this.asegurarActor(clave, ahora, this.tranquilo);
+      if (!this.tranquilo) this.aparecer(nueva, ahora);
+    }
+
+    let animando = this.particulas.length > 0 || this.pops.length > 0 || !this.tranquilo || this.porLlegar.size > 0;
     for (const a of this.actores.values()) {
       if (this.moverActor(a, ahora, dt)) animando = true;
     }

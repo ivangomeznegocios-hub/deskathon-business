@@ -1,5 +1,5 @@
 # Carril C · avance
-Actualizado: 16:35
+Actualizado: 16:50
 
 ## Ya funciona
 - **Las 5 revisoras están registradas** en `server/hormigas/index.ts` (`REVISORAS`): `marca`, `redes`,
@@ -15,7 +15,7 @@ Actualizado: 16:35
 - **Lectores** (`server/herramientas/`): página, velocidad (PageSpeed), dominio (.mx por WHOIS de NIC México;
   .com y demás por RDAP), usuario, Apify (Instagram, Facebook, TikTok, Google Maps con reseñas, búsqueda en
   Google y biblioteca de anuncios de Meta). Nunca lanzan; sin llave devuelven `null` con motivo.
-- **Pruebas**: `npx vitest run server/hormigas server/herramientas` → 44 en verde (sin red ni llaves).
+- **Pruebas**: `npx vitest run server/hormigas server/herramientas` → 50 en verde (sin red ni llaves).
   Tipos: `npm run tipos:carril -- server/hormigas server/herramientas` limpio.
 - **Flujo de captura** probado en prueba automática: perfil confirmado que no se puede leer → gris pidiendo
   captura → llega la captura (`ctx.capturas`) → se lee con visión → la cámara cierra con evidencia `captura`
@@ -75,6 +75,19 @@ Actualizado: 16:35
   liga, "en qué redes estás", textos) queda en gris, no en rojo.
 - Infraestructura vuelve a abrir la página para medir la velocidad solo si la lectura fresca no la midió.
 
+### Lo que se mide con código en la página y el logo (sin IA)
+- **Colores de su página**: primero sus hojas de estilo propias (style.css, la del tema…), no las librerías
+  (animaciones, carruseles, iconos). En Wix, la paleta del tema. Se nombran en palabras ("rojo, dorado y azul
+  cielo"); el HEX va en la evidencia.
+- **Su logo** (el de su página): tamaño en pixeles y colores, leídos del archivo (PNG, JPEG, SVG; GIF y WebP
+  solo tamaño). `marca.colores` verde si su página repite los colores de su logo y no hay redes por ver;
+  amarillo si hay redes sin comparar o si el logo y la página no coinciden. `marca.logo` amarillo si el
+  logo de su página mide menos de 300 px (se ve borroso al agrandarlo); lo demás del logo lo ve el agente.
+- **Etiquetas de anuncios** en su página: píxel de Meta y etiqueta de Google Ads (`senales.pixelMeta`,
+  `senales.etiquetaGoogleAds`; el código comentado no cuenta). Publicidad las cita como evidencia y, si se
+  anuncia pero su página no las tiene, le dice que así no sabe cuántos clientes le traen los anuncios.
+- Cuentas de plantilla (`facebook.com/wix`, `instagram.com/wordpress`…) no cuentan como sus redes.
+
 ### Lecturas que guardo (`ctx.guardarLectura`) — formas exactas
 Todas cumplen el tipo del contrato (`server/tipos.ts`) **y traen campos extra** (opcionales para ustedes).
 Lo que no se pudo leer va en `null`. Si una lectura no existe, es que no se pudo leer o no hay activo.
@@ -84,7 +97,7 @@ Lo que no se pudo leer va en `null`. Si una lectura no existe, es que no se pudo
   `imagenPrincipal` (og:image), `icono`, `temaColor`, `tipografias[]` (nombres limpios: "Futura", "Open Sans"),
   `plataforma` ("WordPress", "Wix.com Website Builder", "Shopify"…), `subdominioGratis`, `mapas[]` (ligas a
   Google Maps), `enlaceResenas`, `enlacesWhatsapp[]`, `formularios`,
-  `senales: { cotiza, precios, tienda, agenda, enConstruccion, avisoPrivacidad }`,
+  `senales: { cotiza, precios, tienda, agenda, enConstruccion, avisoPrivacidad, pixelMeta, etiquetaGoogleAds }`,
   `datosNegocio: { tipo, nombre, telefono, direccion, horario[] } | null` (schema.org de la página),
   `capturaId` (captura de la página en celular, de PageSpeed), `medicion` y `motivoVelocidad`.
   `telefonos` como "222 123 4567"; `whatsapp` como `https://wa.me/52XXXXXXXXXX`; `colores` en HEX mayúsculas,
@@ -115,6 +128,9 @@ de perfil de Instagram → de Facebook) y `marca` (KitMarca `origen: 'detectada'
 tipografías de su página; solo si no hay marca o es la neutra).
 
 ### Herramientas que otros usan
+- `server/herramientas/colores.ts`: `nombreColor(hex)` ("dorado", "azul cielo"…), `nombresDeColores(hexes)`,
+  `coloresDeImagen(bytes, mime)` (JPEG, PNG, SVG), `medidasDeImagen(bytes)` (PNG, JPEG, GIF, WebP). Puras, sin red:
+  le pueden servir al carril E para la paleta y el manual.
 - `revisarDominio(d)` (firma intacta) agrega opcionales: `como` ('rdap'|'whois'|'dns'), `registrador`,
   `titular`, `creado`, `vence`. En .mx `fuenteUrl` es `null` (WHOIS no tiene dirección web). ~1 s.
 - `revisarUsuario(red, usuario)` (firma intacta): YouTube, X, LinkedIn y Pinterest sin llave; Instagram,

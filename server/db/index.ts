@@ -11,6 +11,7 @@
  *
  * Dueño: coordinador.
  */
+import { attachDatabasePool } from '@vercel/functions';
 import { ESQUEMA } from './esquema';
 
 export interface Conexion {
@@ -63,6 +64,13 @@ async function abrirPostgres(url: string): Promise<BaseDatos> {
   });
   // Un cliente inactivo que se cae no debe tumbar el proceso.
   pool.on('error', () => {});
+  // En Vercel la instancia se congela entre invocaciones: así suelta sus conexiones inactivas antes de
+  // congelarse (y no quedan colgadas ni rotas al despertar). Fuera de Vercel no hace nada. Carril P.
+  try {
+    attachDatabasePool(pool);
+  } catch (e) {
+    console.error('[db] no se pudo atar el grupo de conexiones a la invocación', e);
+  }
 
   const base: BaseDatos = {
     tipo: 'postgres',
@@ -118,10 +126,33 @@ async function abrirLocal(): Promise<BaseDatos> {
   };
 }
 
-/** Las sentencias van una por una: el modo "pooler" de Neon no acepta varias en un solo envío con parámetros. */
+/**
+ * Cada arranque en frío de Vercel pasa por aquí. Primero se revisa con UNA consulta si ya está todo (tablas,
+ * índices y columnas agregadas) y solo si falta algo se aplica. Repetirlo siempre costaba 16 viajes a la base y
+ * candados: un CREATE INDEX, aunque ya exista, toma un candado SHARE sobre su tabla que choca con las escrituras.
+ * Y en una base vacía (el primer despliegue), varias invocaciones creando las mismas tablas a la vez tronaban con
+ * "duplicate key value violates unique constraint pg_type_typname_nsp_index": por eso se aplica dentro de una
+ * transacción con candado consultivo (sirve también con el pooler de Neon). Carril P.
+ * Las sentencias van una por una: el modo "pooler" de Neon no acepta varias en un solo envío con parámetros.
+ */
 async function aplicarEsquema(base: BaseDatos): Promise<void> {
   const sentencias = ESQUEMA.split(';')
     .map((s) => s.trim())
     .filter(Boolean);
-  for (const s of sentencias) await base.consultar(s);
+  const relaciones = [...ESQUEMA.matchAll(/CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+(\w+)/gi)].map((m) => m[1].toLowerCase());
+  const columnas = [...ESQUEMA.matchAll(/ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)/gi)].map((m) => `${m[1]}.${m[2]}`.toLowerCase());
+  // Si aparece otra clase de sentencia, no hay forma barata de saber si ya está: se aplica siempre (con candado).
+  const todasReconocidas = sentencias.every((s) => /^(CREATE\s+(UNIQUE\s+)?(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS|ALTER\s+TABLE\s+\w+\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS)\s/i.test(s));
+  if (todasReconocidas) {
+    const [hay] = await base.consultar<{ r: number; c: number }>(
+      `SELECT (SELECT count(*)::int FROM pg_class k JOIN pg_namespace e ON e.oid = k.relnamespace WHERE e.nspname = current_schema() AND k.relname = ANY($1::text[])) AS r,
+              (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = current_schema() AND (table_name || '.' || column_name) = ANY($2::text[])) AS c`,
+      [relaciones, columnas],
+    );
+    if (Number(hay?.r) >= relaciones.length && Number(hay?.c) >= columnas.length) return;
+  }
+  await base.tx(async (c) => {
+    await c.consultar('SELECT pg_advisory_xact_lock(4415161)');
+    for (const s of sentencias) await c.consultar(s);
+  });
 }

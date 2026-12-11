@@ -1,29 +1,35 @@
 /**
  * Constructora P0 (imprescindible): `respuestas_resenas`
- * Redacta una respuesta cálida y concreta para CADA reseña real leída en
- * `ctx.lecturas.google.resenas` (primero las que siguen sin respuesta).
- * Si no hay reseñas leídas, NUNCA inventa: explica cómo conseguirlas y remite al QR.
+ * Una respuesta cálida y concreta para CADA reseña real leída en Google (primero las que siguen sin
+ * respuesta y, entre ellas, las de menos estrellas). Nunca inventa reseñas.
+ *
+ * Segunda vuelta (F2):
+ * - Sin reseñas: lo dice con honestidad (y distingue "tu ficha no tiene" de "no pude leerla") y deja
+ *   respuestas modelo para 5, 3 y 1 estrella, listas para cuando lleguen, más cómo conseguir las primeras.
+ * - Las respuestas armadas por código ya no prometen cosas que el dueño no dijo (ni "ya revisamos
+ *   nuestras rutas"): agradecen, se disculpan sin excusas y ofrecen seguir la plática en privado.
+ * - Cada respuesta es distinta: menciona lo que el cliente contó.
  */
 import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
-import {
-  REGLAS_COMUNES_F,
-  construirResumenDatos,
-  guardarArchivoTexto,
-  nombreNegocio,
-  telefonoMostrable,
-} from '../redes/comun';
+import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, unirListaEs } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
+import { type DatosBase, datosBase, fechaHumana, loQueRecibio, normalizar, telefonoDelDueno } from '../redes/negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaRespuestas = z.object({
-  respuestas: z.array(
-    z.object({
-      indice: z.number().int().min(0),
-      respuesta: z.string().min(15).max(700),
-    }),
-  ),
+  respuestas: z
+    .array(
+      z.object({
+        indice: z.number().describe('El número de la reseña que respondes.'),
+        respuesta: z.string().describe('2 a 4 frases, máximo 600 caracteres.'),
+      }),
+    )
+    .describe('Una por reseña, con el mismo índice.'),
 });
+
+type DatoRespuestas = z.infer<typeof EsquemaRespuestas>;
 
 interface ResenaReal {
   autor: string;
@@ -34,279 +40,311 @@ interface ResenaReal {
   respuesta: string | null;
 }
 
-function respuestaSimuladaPara(r: ResenaReal, nombre: string, telefono: string | null, indice: number): string {
-  const primerNombre = r.autor.trim().split(/\s+/)[0] || 'hola';
-  const txt = r.texto.trim().toLowerCase();
-  const soloEstrellas = txt.length === 0;
-  const esMala = (r.estrellas ?? 5) <= 3 || /tarde|mal|problema|demora|lento|caro|error|queja|fr[ií]o|retras/i.test(txt);
+function primerNombre(autor: string): string {
+  const p = autor.trim().split(/\s+/)[0] ?? '';
+  return /^[A-Za-zÁÉÍÓÚÑáéíóúñü]{2,}$/.test(p) ? p : '';
+}
 
-  if (soloEstrellas && esMala) {
-    const contacto = telefono
-      ? `Si gustas contarnos qué pasó al ${telefono}, nos encantaría escucharte y mejorar.`
-      : 'Si gustas contarnos por mensaje qué podemos mejorar, te escuchamos con toda atención.';
-    return `${primerNombre}, gracias por darnos tu calificación. Sentimos mucho no haber estado a la altura esta vez en ${nombre}. ${contacto}`;
+function esNegativa(r: ResenaReal): boolean {
+  const t = normalizar(r.texto);
+  return (r.estrellas ?? 5) <= 2 || ((r.estrellas ?? 5) <= 3 && t.length > 0) || /\b(tarde|retras|demor|mal(a|o)?\b|pesim|nunca|grosero|caro|queja|no me|fr[ií]o|sucio)/.test(t);
+}
+
+/** Artículo para un producto: "el pastel de boda", "la mesa de postres", "los cupcakes". */
+function conArticulo(producto: string): string {
+  const p = producto.trim().toLowerCase();
+  const primera = normalizar(p.split(/\s+/)[0] ?? '');
+  if (/^(el|la|los|las)\s/.test(p)) return p;
+  if (primera.endsWith('as')) return `las ${p}`;
+  if (primera.endsWith('s')) return `los ${p}`;
+  if (/(a|ion|dad|tud|umbre)$/.test(primera)) return `la ${p}`;
+  return `el ${p}`;
+}
+
+interface Detalle {
+  tipo: 'producto' | 'ocasion' | 'cualidad';
+  frase: string;
+}
+
+/** Algo concreto que mencionó el cliente, para que se note que se leyó. */
+function detalleDe(r: ResenaReal, base: DatosBase): Detalle | null {
+  const t = normalizar(r.texto);
+  for (const p of base.productos) {
+    const clave = normalizar(p).split(/\s+/).find((w) => w.length >= 5);
+    if (clave && t.includes(clave)) return { tipo: 'producto', frase: conArticulo(p) };
+  }
+  const ocasiones: [RegExp, string][] = [
+    [/boda|novi|matrimoni/, 'tu boda'],
+    [/xv\b|quince/, 'tus XV años'],
+    [/cumplea|fiesta|hijos|familia|bautiz|comunion|celebra/, 'tus celebraciones'],
+  ];
+  for (const [re, d] of ocasiones) if (re.test(t)) return { tipo: 'ocasion', frase: d };
+  const cualidades: [RegExp, string][] = [
+    [/atencion|amable|trato|atent/, 'la atención'],
+    [/sabor|rico|delicios|riquisim/, 'el sabor'],
+    [/rapid|puntual/, 'lo rápido'],
+    [/precio/, 'el precio'],
+  ];
+  for (const [re, d] of cualidades) if (re.test(t)) return { tipo: 'cualidad', frase: d };
+  return null;
+}
+
+function contactoPrivado(ctx: ContextoConstruccion): string {
+  const tel = telefonoDelDueno(ctx);
+  if (ctx.negocio.whatsapp && tel) return `escríbenos por WhatsApp al ${tel.mostrar}`;
+  if (tel) return `llámanos o escríbenos al ${tel.mostrar}`;
+  return 'mándanos mensaje directo';
+}
+
+function respuestaPorCodigo(ctx: ContextoConstruccion, base: DatosBase, r: ResenaReal, indice: number): string {
+  const n = primerNombre(r.autor);
+  const hola = n ? `${n}, ` : '';
+  const conNombre = n ? `, ${n}` : '';
+  const t = normalizar(r.texto);
+  const detalle = detalleDe(r, base);
+  const contacto = contactoPrivado(ctx);
+  const soloEstrellas = r.texto.trim().length === 0;
+  const loBueno = detalle && detalle.tipo !== 'ocasion' ? `Qué bueno que te gustó ${detalle.frase}` : null;
+
+  if (esNegativa(r)) {
+    if (soloEstrellas) {
+      return `${hola}gracias por tu calificación. Lamentamos que tu experiencia con ${base.nombre} no haya sido buena. Nos ayudaría mucho saber qué pasó: ${contacto} y lo platicamos.`;
+    }
+    const falla = /tarde|retras/.test(t) ? 'el retraso' : /esper|demor/.test(t) ? 'la espera' : 'lo que pasó';
+    const arranque = loBueno && /pero|aunque|sin embargo/.test(t) ? `${hola}gracias por tu reseña. ${loBueno}, y una disculpa por ${falla}` : `${hola}gracias por decírnoslo, y una disculpa por ${falla}`;
+    return `${arranque}: no es lo que queremos para nadie. Queremos entender bien qué pasó para hacerlo mejor; ${contacto} y lo vemos contigo.`;
+  }
+  if ((r.estrellas ?? 5) === 3) {
+    return `Gracias por tu reseña${conNombre}. ${loBueno ? `${loBueno}; ` : ''}nos quedamos con ganas de que tu experiencia fuera de cinco estrellas. Si nos cuentas qué podemos mejorar, ${contacto}.`;
   }
   if (soloEstrellas) {
-    return `¡Muchas gracias por tus ${r.estrellas ?? 5} estrellas, ${primerNombre}! Nos da muchísimo gusto saber que te llevaste una buena experiencia en ${nombre}. ¡Aquí te esperamos pronto!`;
+    const variantes = [
+      `¡Gracias por tus ${r.estrellas ?? 5} estrellas${conNombre}! Nos alegra mucho que te haya gustado. Aquí estamos para cuando nos necesites.`,
+      `¡Muchas gracias${conNombre}! Que nos califiques así nos anima a seguir. Te esperamos pronto en ${base.nombre}.`,
+    ];
+    return variantes[indice % variantes.length];
   }
+  const aperturas = [`¡Muchas gracias${conNombre}!`, `¡Qué gusto leerte${conNombre}!`, `¡Gracias por escribirnos${conNombre}!`, `¡Mil gracias${conNombre}!`];
+  const medio = !detalle
+    ? `Nos alegra mucho que te haya gustado ${loQueRecibio(base)}.`
+    : detalle.tipo === 'ocasion'
+      ? `Qué gusto ser parte de ${detalle.frase}.`
+      : detalle.tipo === 'producto'
+        ? `Nos alegra mucho que te haya gustado ${detalle.frase}.`
+        : `Nos alegra mucho que te haya gustado ${detalle.frase}.`;
+  const fiel = /siempre|cada vez|otra vez|de nuevo|nunca falla|desde hace/.test(t) ? ' Gracias por seguir confiando en nosotros.' : '';
+  const cierres = ['Aquí te esperamos cuando se te ofrezca.', 'Ojalá pronto nos toque atenderte otra vez.', 'Comentarios así nos animan a seguir.', `Un abrazo de parte de todo ${base.nombre}.`];
+  return `${aperturas[indice % aperturas.length]} ${medio}${fiel} ${cierres[(indice + 1) % cierres.length]}`;
+}
 
-  if (esMala) {
-    const detalleProblema = /tarde|retras|demora|esper/i.test(txt)
-      ? 'una sincera disculpa por el retraso en la entrega. Ya revisamos nuestros tiempos y rutas para llegar siempre con margen'
-      : 'una sincera disculpa por el inconveniente. Tomamos muy en serio lo que nos compartes para corregirlo de inmediato';
-    const contacto = telefono
-      ? `Si gustas, escríbenos directo al ${telefono} para platicarlo contigo personalmente.`
-      : 'Si gustas, escríbenos directo por mensaje para atenderlo contigo personalmente.';
-    return `${primerNombre}, gracias por decírnoslo con honestidad y ${detalleProblema}. ${contacto} Ojalá nos des otra oportunidad de atenderte en ${nombre} como mereces.`;
-  }
-
-  if (/boda|novi|matrimoni/i.test(txt)) {
-    return `¡Muchas gracias, ${primerNombre}! Qué honor haber sido parte de un día tan especial como su boda. Les deseamos muchísima felicidad y aquí tienen su casa en ${nombre} para muchos aniversarios más.`;
-  }
-  if (/cumplea|hijos|familia|fiesta/i.test(txt)) {
-    return `¡Gracias de corazón, ${primerNombre}! Nos llena de alegría acompañarlos en las celebraciones de tu familia. Aquí en ${nombre} siempre los recibimos con muchísimo gusto.`;
-  }
-
-  const variantes = [
-    `¡Muchísimas gracias, ${primerNombre}! Qué gusto leer tu comentario y saber que te llevaste una gran experiencia en ${nombre}. Aquí te esperamos cuando se te vuelva a ofrecer.`,
-    `¡Gracias por tomarte el tiempo de escribirnos, ${primerNombre}! Comentarios así nos motivan todos los días en ${nombre}. ¡Será un gusto volver a atenderte pronto!`,
+function plantillasSinResenas(ctx: ContextoConstruccion, base: DatosBase): { etiqueta: string; valor: string }[] {
+  const contacto = contactoPrivado(ctx);
+  return [
+    {
+      etiqueta: 'Si te dejan 5 estrellas',
+      valor: `¡Muchas gracias, [nombre]! Nos alegra mucho que te haya gustado ${loQueRecibio(base)}. Aquí estamos para cuando nos necesites otra vez.`,
+    },
+    {
+      etiqueta: 'Si te dejan 3 estrellas',
+      valor: `Gracias por tu reseña, [nombre]. Nos quedamos con ganas de que tu experiencia fuera de cinco estrellas. Si nos cuentas qué podemos mejorar, ${contacto}.`,
+    },
+    {
+      etiqueta: 'Si te dejan 1 o 2 estrellas',
+      valor: `[nombre], gracias por decírnoslo y una disculpa: no es lo que queremos para nadie. Queremos entender bien qué pasó; ${contacto} y lo vemos contigo.`,
+    },
+    {
+      etiqueta: 'Si solo dejan estrellas, sin comentario',
+      valor: `¡Gracias por tus estrellas, [nombre]! Nos anima mucho. Te esperamos pronto en ${base.nombre}.`,
+    },
   ];
-  return variantes[indice % variantes.length];
 }
 
 export const construirRespuestasResenas: Constructora = async (ctx) => {
   await ctx.avance('Leyendo tus reseñas reales…', 0.2);
 
+  const base = datosBase(ctx);
   const g = ctx.lecturas.google;
-  const realesRaw = g?.resenas ?? [];
-  const nombre = nombreNegocio(ctx);
+  const realesRaw = (g?.resenas ?? []).filter((r) => r && typeof r.autor === 'string');
+  const resenasEnGris = ctx.camaras.some((c) => (c.clave === 'visibilidad.resenas' || c.clave === 'visibilidad.ficha') && c.semaforo === 'gris');
 
-  // Caso sin reseñas leídas: JAMÁS inventar reseñas
+  // ── Sin reseñas leídas: nunca inventar. Se dice con honestidad y se deja algo útil.
   if (realesRaw.length === 0) {
-    await ctx.avance('Preparando tu guía para reseñas…', 0.7);
+    await ctx.avance('Preparando tus respuestas modelo…', 0.6);
+    const fichaLeidaSinResenas = Boolean(g) && (g?.totalResenas ?? 0) === 0;
+    const plantillas = plantillasSinResenas(ctx, base);
+    const textoAviso = fichaLeidaSinResenas
+      ? 'Tu ficha de Google todavía no tiene reseñas. Es normal al principio, y es justo lo que más ayuda a que te elijan. Te dejo respuestas modelo para cuando lleguen y cómo conseguir las primeras.'
+      : g
+        ? 'Tu ficha dice que tiene reseñas, pero no pude leerlas. Si me mandas una captura, te escribo una respuesta para cada una. Mientras, te dejo respuestas modelo.'
+        : resenasEnGris || !ctx.activos.some((a) => a.tipo === 'google_maps')
+          ? 'No pude leer reseñas tuyas en Google (no encontré tu ficha). No invento ninguna. Te dejo respuestas modelo para cuando lleguen y cómo conseguir las primeras.'
+          : 'No pude leer tus reseñas de Google. No invento ninguna. Te dejo respuestas modelo para cuando lleguen.';
 
     const textoArchivo = [
-      `RESEÑAS EN GOOGLE — ${nombre.toUpperCase()}`,
+      `RESEÑAS EN GOOGLE — ${base.nombre.toUpperCase()}`,
       '='.repeat(52),
       '',
-      'Todavía no encontramos reseñas públicas leídas en tu ficha de Google.',
-      'No inventamos ninguna reseña: las reseñas valen justo porque son de tus clientes reales.',
+      textoAviso,
       '',
-      'CÓMO CONSEGUIR TUS PRIMERAS 5 RESEÑAS ESTA SEMANA:',
-      '1. Abre tu entregable "Tu QR para pedir reseñas" aquí mismo en Visibilidad.',
-      '2. Escoge a 5 clientes que hayan quedado felices recientemente.',
-      '3. Mándales el mensaje listo de WhatsApp con tu enlace directo.',
-      '4. Coloca la tarjeta imprimible del QR en tu mostrador, caja o entregas.',
-      '5. En cuanto te escriban sus primeras reseñas, respóndelas dentro de las primeras 48 horas.',
+      'RESPUESTAS MODELO (cambia [nombre] por el nombre de tu cliente):',
+      '',
+      ...plantillas.flatMap((p) => [`${p.etiqueta}:`, p.valor, '']),
+      'CÓMO CONSEGUIR TUS PRIMERAS 5 RESEÑAS:',
+      '1. Usa tu QR y tu mensaje para pedir reseñas (están en "Pide reseñas", aquí mismo).',
+      `2. Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} que hayan quedado contentos.`,
+      '3. Pon la tarjeta con el QR donde entregas o cobras.',
+      '4. Contesta cada reseña en uno o dos días: los nuevos clientes se fijan en eso.',
       '',
     ].join('\n');
 
     const [archivo, miniatura] = await Promise.all([
-      guardarArchivoTexto(ctx, 'guia-primeras-resenas.txt', textoArchivo),
-      crearMiniaturaMarca(ctx, 'miniatura-resenas.png', 'Reseñas', 'Cómo conseguirlas'),
+      guardarArchivoTexto(ctx, 'respuestas-modelo-resenas.txt', textoArchivo),
+      crearMiniaturaMarca(ctx, 'miniatura-resenas.png', 'Reseñas', 'Respuestas listas'),
     ]);
 
     const vista: BloqueVista[] = [
-      {
-        tipo: 'aviso',
-        tono: 'info',
-        texto:
-          'Todavía no encontramos reseñas públicas leídas en Google para tu negocio. Nunca inventamos reseñas ni respuestas de clientes ficticios.',
-      },
-      {
-        tipo: 'texto',
-        titulo: 'Cómo conseguir tus primeras reseñas',
-        texto:
-          'Las reseñas reales son de lo primero que ve un cliente nuevo antes de escribirte. La forma más fácil de juntar las primeras 5 es pedirlas justo cuando entregas un trabajo y el cliente te dice que le encantó.',
-      },
+      { tipo: 'aviso', tono: 'info', texto: textoAviso },
+      { tipo: 'campos', titulo: 'Respuestas modelo para cuando lleguen', campos: plantillas.map((p) => ({ ...p, copiable: true })) },
       {
         tipo: 'pasos',
-        titulo: 'Qué hacer hoy mismo',
+        titulo: 'Cómo conseguir tus primeras reseñas',
         pasos: [
-          {
-            titulo: 'Usa tu QR y mensaje listo para pedir reseñas',
-            detalle: 'Lo tienes aquí mismo en tu túnel de Visibilidad ("Pedir reseñas").',
-          },
-          {
-            titulo: 'Escríbele a 5 clientes felices de este mes',
-            detalle: 'Pega el mensaje por WhatsApp; en menos de un minuto te pueden dejar su comentario.',
-          },
-          {
-            titulo: 'Si ya tienes reseñas pero no pudimos leerlas',
-            detalle: 'Súbenos una captura de tus reseñas aquí en el chat y te redactamos las respuestas.',
-          },
+          { titulo: 'Usa tu QR y tu mensaje listo', detalle: 'Están en "Pide reseñas", aquí mismo en Visibilidad.' },
+          { titulo: `Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} contentos`, detalle: 'Por WhatsApp, justo después de entregar: en un minuto te dejan su comentario.' },
+          { titulo: 'Contesta cada reseña en uno o dos días', detalle: 'Copia la respuesta modelo que toque y cambia [nombre] por el nombre de tu cliente.' },
         ],
       },
     ];
 
-    await ctx.avance('Guía de reseñas lista', 1);
-
+    await ctx.avance('Tus respuestas modelo están listas', 1);
     return {
       titulo: 'Respuestas a tus reseñas',
-      contenido: { totalLeidas: 0, sinRespuesta: 0, respuestas: [] },
+      contenido: { totalLeidas: 0, sinRespuesta: 0, respuestas: [], plantillas },
       vista,
       archivos: [archivo],
       miniatura,
       salidas: { descargar: true, conectar: 'no' },
       preguntas: [
         {
-          texto: 'No pudimos leer reseñas en Google todavía. Si ya tienes reseñas ahí y quieres que te redacte las respuestas, mándame una captura.',
+          texto: 'Si ya tienes reseñas en Google y no las pude ver, mándame una captura y te escribo una respuesta para cada una.',
           botones: [{ valor: 'despues', texto: 'Aún no tengo / después' }],
           pide: { tipo: 'captura', texto: 'Captura de tus reseñas en Google Maps (si ya tienes)' },
         },
       ],
       inspeccion: {
-        rubrica:
-          'Sin reseñas reales leídas, NO debe inventar reseñas ni autores. Debe explicar con calidez cómo conseguirlas y remitir al QR para pedir reseñas.',
+        rubrica: 'Sin reseñas reales leídas NO debe inventar reseñas ni autores: lo dice con honestidad, deja respuestas modelo marcadas como tales y explica cómo conseguir las primeras.',
       },
     };
   }
 
-  // Ordenar: primero las que NO tienen respuesta (y entre ellas, las de menos estrellas primero para atender urgente)
+  // ── Con reseñas reales: primero las sin respuesta y, entre ellas, las de menos estrellas.
   const ordenadas = realesRaw
     .slice()
-    .sort((a, b) => {
-      if (a.respondida !== b.respondida) return a.respondida ? 1 : -1;
-      return (a.estrellas ?? 5) - (b.estrellas ?? 5);
-    })
+    .sort((a, b) => (a.respondida !== b.respondida ? (a.respondida ? 1 : -1) : (a.estrellas ?? 5) - (b.estrellas ?? 5)))
     .slice(0, 20);
-
   const sinRespuestaCount = ordenadas.filter((r) => !r.respondida).length;
-  const telefono = telefonoMostrable(ctx);
+  const contacto = contactoPrivado(ctx);
 
   const listadoResenas = ordenadas
     .map(
       (r, idx) =>
-        `[${idx}] Autor: ${r.autor} | Estrellas: ${r.estrellas ?? 'sin dato'} | Fecha: ${r.fecha ?? 'sin fecha'} | Estado: ${r.respondida ? 'YA RESPONDIDA' : 'SIN RESPUESTA'} | Comentario exacto: ${r.texto.trim() ? `"${r.texto}"` : '(Solo dejó estrellas, sin texto escrito)'}`,
+        `[${idx}] ${r.autor} · ${r.estrellas ?? 'sin dato'} estrellas · ${r.respondida ? 'ya respondida' : 'SIN RESPUESTA'} · Comentario exacto: ${r.texto.trim() ? `"${r.texto.trim()}"` : '(solo dejó estrellas)'}`,
     )
     .join('\n');
 
-  const sistema = `Eres la hormiguita de Visibilidad de DeskANT.
-Tu tarea: redactar UNA respuesta lista para copiar para CADA reseña real listada abajo (devuelve el mismo índice 0..${ordenadas.length - 1}).
+  const sistema = `Eres la hormiguita de Visibilidad de DeskANT. Escribe UNA respuesta lista para copiar para CADA reseña real de "${base.nombre}" (mismo índice, 0 a ${ordenadas.length - 1}). El dueño la pega tal cual en Google.
 
-Reglas de oro para responder reseñas:
-- Español de México, de tú, cálido, natural y humano. CERO respuestas acartonadas tipo "Estimado cliente, agradecemos su valiosa opinión".
-- Menciona algo concreto de lo que dijo el cliente (su producto, su experiencia, su nombre) para que se note que lo leyeron de verdad.
-- Si es una reseña buena (4 o 5 estrellas): agradece por su nombre, celebra el detalle que mencionó e invítalo a regresar.
-- Si es una reseña regular o mala (1 a 3 estrellas o trae una queja):
-  1) Agradece que lo haya dicho.
-  2) Asume la falla con humildad, SIN pelear ni poner excusas.
-  3) Ofrece una solución concreta o canal de atención (${telefono ? `puedes mencionar el teléfono/WhatsApp confirmado ${telefono}` : 'invítalo a escribirles directo por mensaje sin inventar teléfonos'}).
-- NUNCA inventes descuentos, reembolsos ni regalos gratis que el dueño no ofreció.
-- Breves y sinceras: entre 2 y 4 frases por respuesta.
+Cómo:
+- Español de México, de tú, cálido y humano, como lo diría el dueño. Nada de "Estimado cliente, agradecemos su valiosa opinión".
+- Usa el nombre de pila si se ve real y menciona algo concreto de lo que contó (el producto, la ocasión, la atención) para que se note que se leyó.
+- 4 o 5 estrellas: agradece, celebra lo que mencionó, invita a volver. 2 a 4 frases.
+- 1 a 3 estrellas o con queja: agradece que lo dijera, discúlpate sin excusas ni pelear, y ofrece seguir en privado: "${contacto}". Nunca expongas datos del cliente.
+- Nunca prometas reembolsos, descuentos, regalos ni cambios que el dueño no haya dicho (nada de "ya corregimos", "ya hablamos con el equipo").
+- Que no se parezcan entre sí: cambia el arranque y el cierre en cada una.
 
 ${REGLAS_COMUNES_F}`;
+  const entrada = construirResumenDatos(ctx, `=== RESEÑAS REALES A RESPONDER (en este orden) ===\n${listadoResenas}`);
 
-  const entrada = construirResumenDatos(
-    ctx,
-    `RESEÑAS REALES A RESPONDER (en este orden):\n${listadoResenas}`,
-  );
-
-  await ctx.avance('Redactando tus respuestas…', 0.5);
-
-  const { dato } = await ctx.ia.generarEstructurado({
+  await ctx.avance('Escribiendo tus respuestas…', 0.45);
+  const respaldo = (): DatoRespuestas => ({ respuestas: ordenadas.map((r, indice) => ({ indice, respuesta: respuestaPorCodigo(ctx, base, r, indice) })) });
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaRespuestas,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 15_000),
+    esfuerzo: 'low',
+    maxTokens: 6000,
     etiqueta: 'construir:respuestas_resenas',
-    simulado: () => ({
-      respuestas: ordenadas.map((r, indice) => ({
-        indice,
-        respuesta: respuestaSimuladaPara(r, nombre, telefono, indice),
-      })),
-    }),
+    reservaMs: 20_000,
+    maxMs: 100_000,
+    respaldo,
   });
 
-  const porIndice = new Map(dato.respuestas.map((x) => [x.indice, x.respuesta]));
-
-  // Anclamos siempre autor, estrellas, texto y fecha a los datos REALES leídos
+  const porIndice = new Map((Array.isArray(ia.dato.respuestas) ? ia.dato.respuestas : []).map((x) => [Number(x.indice), limpiarTexto(x.respuesta)]));
+  const usadas = new Set<string>();
   const itemsFinales = ordenadas.map((r, idx) => {
-    const respuesta = porIndice.get(idx)?.trim() || respuestaSimuladaPara(r, nombre, telefono, idx);
-    const fechaEtiqueta = r.respondida
-      ? `${r.fecha ? `${r.fecha} · ` : ''}Ya tenía respuesta`
-      : `${r.fecha ? `${r.fecha} · ` : ''}Sin respuesta`;
+    let respuesta = porIndice.get(idx) ?? '';
+    if (respuesta.length < 15 || respuesta.length > 900 || usadas.has(respuesta)) respuesta = respuestaPorCodigo(ctx, base, r, idx);
+    usadas.add(respuesta);
+    const cuando = fechaHumana(r.fecha);
     return {
       autor: r.autor,
       estrellas: r.estrellas,
-      texto: r.texto.trim() || `(Solo dejó ${r.estrellas ?? ''} estrellas, sin comentario escrito)`,
-      fecha: fechaEtiqueta,
+      texto: r.texto.trim() || `(Solo dejó ${r.estrellas ?? ''} estrellas, sin comentario)`,
+      fecha: `${cuando ? `${cuando} · ` : ''}${r.respondida ? 'ya tenía respuesta' : 'sin respuesta'}`,
       respuesta,
       fuenteUrl: g?.url,
       respondidaAntes: r.respondida,
     };
   });
 
-  await ctx.avance('Guardando tus respuestas listas…', 0.85);
-
+  await ctx.avance('Guardando tus respuestas…', 0.85);
+  const negativas = ordenadas.filter((r) => !r.respondida && esNegativa(r)).length;
   const lineasTxt = [
-    `RESPUESTAS A TUS RESEÑAS DE GOOGLE — ${nombre.toUpperCase()}`,
-    `Total leídas: ${itemsFinales.length} · Sin respuesta: ${sinRespuestaCount}`,
+    `RESPUESTAS A TUS RESEÑAS DE GOOGLE — ${base.nombre.toUpperCase()}`,
+    `Leídas: ${itemsFinales.length} · Sin respuesta: ${sinRespuestaCount}`,
     '='.repeat(58),
     '',
-    ...itemsFinales.flatMap((item, i) => [
-      `${i + 1}. ${item.autor} (${item.estrellas ?? '?'} estrellas · ${item.fecha})`,
-      `   Comentario: "${item.texto}"`,
-      `   Respuesta lista para copiar:`,
-      `   ${item.respuesta}`,
-      '',
-    ]),
+    ...itemsFinales.flatMap((item, i) => [`${i + 1}. ${item.autor} (${item.estrellas ?? '?'} estrellas · ${item.fecha})`, `   Comentario: "${item.texto}"`, '   Respuesta lista para copiar:', `   ${item.respuesta}`, '']),
   ].join('\n');
 
   const [archivo, miniatura] = await Promise.all([
     guardarArchivoTexto(ctx, 'respuestas-resenas.txt', lineasTxt),
-    crearMiniaturaMarca(
-      ctx,
-      'miniatura-resenas.png',
-      'Reseñas',
-      sinRespuestaCount > 0 ? `${sinRespuestaCount} por responder` : `${itemsFinales.length} respuestas`,
-    ),
+    crearMiniaturaMarca(ctx, 'miniatura-resenas.png', 'Reseñas', sinRespuestaCount > 0 ? `${sinRespuestaCount} por responder` : `${itemsFinales.length} respuestas`),
   ]);
 
-  const vista: BloqueVista[] = [
-    {
-      tipo: 'aviso',
-      tono: sinRespuestaCount > 0 ? 'riesgo' : 'bien',
-      texto:
-        sinRespuestaCount > 0
-          ? `Leímos ${itemsFinales.length} reseña(s) real(es) en Google Maps: ${sinRespuestaCount} siguen sin respuesta y van primero para que las contestes hoy.`
-          : `Leímos ${itemsFinales.length} reseña(s) real(es) en Google Maps. Todas ya tenían respuesta; aquí te dejamos sugerencias más cálidas por si quieres mejorar alguna.`,
-    },
-    {
-      tipo: 'resenas',
-      titulo: 'Respuestas listas para copiar',
-      resenas: itemsFinales.map(({ respondidaAntes: _omit, ...vistaItem }) => vistaItem),
-    },
+  const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push({
+    tipo: 'aviso',
+    tono: sinRespuestaCount > 0 ? 'riesgo' : 'bien',
+    texto:
+      sinRespuestaCount > 0
+        ? `Leí ${itemsFinales.length} ${itemsFinales.length === 1 ? 'reseña' : 'reseñas'} en tu ficha de Google. ${sinRespuestaCount === 1 ? 'Una sigue' : `${sinRespuestaCount} siguen`} sin respuesta: van primero${negativas > 0 ? `, empezando por ${negativas === 1 ? 'la que tiene una queja' : 'las que tienen una queja'}` : ''}.`
+        : `Leí ${itemsFinales.length} ${itemsFinales.length === 1 ? 'reseña' : 'reseñas'} en tu ficha de Google y todas ya tenían respuesta. Te dejo otra versión por si quieres mejorar alguna.`,
+  });
+  vista.push(
+    { tipo: 'resenas', titulo: 'Respuestas listas para copiar', resenas: itemsFinales.map(({ respondidaAntes: _omit, ...v }) => v) },
     {
       tipo: 'pasos',
-      titulo: 'Cómo publicar tus respuestas en Google',
+      titulo: 'Cómo publicarlas en Google',
       pasos: [
-        {
-          titulo: 'Abre tus reseñas en Google Business',
-          detalle: 'Entra con tu correo de Gmail y abre la sección "Leer reseñas".',
-          enlace: { texto: 'Abrir Google Business', url: 'https://business.google.com/' },
-        },
-        {
-          titulo: 'Toca "Responder" en cada comentario y pega el texto',
-          detalle: 'Si quieres ajustar un nombre o un detalle antes de enviar, puedes editarlo libremente.',
-        },
+        { titulo: 'Abre tus reseñas en Google Business', detalle: 'Entra con tu correo de Gmail y abre "Reseñas".', enlace: { texto: 'Abrir Google Business', url: 'https://business.google.com/' } },
+        { titulo: 'Toca "Responder" y pega el texto', detalle: 'Si quieres cambiar un detalle antes de publicar, adelante: tú conoces a tus clientes.' },
       ],
     },
-  ];
+  );
 
-  await ctx.avance('Respuestas listas para copiar', 1);
-
+  await ctx.avance('Tus respuestas están listas', 1);
   return {
     titulo: 'Respuestas a tus reseñas',
-    contenido: { totalLeidas: itemsFinales.length, sinRespuesta: sinRespuestaCount, resenas: itemsFinales },
+    contenido: { totalLeidas: itemsFinales.length, sinRespuesta: sinRespuestaCount, resenas: itemsFinales, deIA: ia.deIA },
     vista,
     archivos: [archivo],
     miniatura,
     salidas: { descargar: true, conectar: 'no' },
     inspeccion: {
-      rubrica:
-        'Cada respuesta debe corresponder únicamente a una reseña real leída (sin inventar reseñas), primero las no respondidas, tono cálido y concreto en español de México de tú, y en reseñas negativas agradecer, asumir sin pelear y ofrecer seguimiento sin inventar descuentos.',
+      rubrica: `Una respuesta por cada reseña real (sin inventar reseñas), primero las sin respuesta; cálidas, concretas y distintas entre sí, en español de México de tú; en las negativas: agradecer, disculparse sin excusas y ofrecer seguir en privado, sin prometer reembolsos ni cambios. Reseñas leídas: ${unirListaEs(ordenadas.map((r) => r.autor))}.`,
     },
   };
 };

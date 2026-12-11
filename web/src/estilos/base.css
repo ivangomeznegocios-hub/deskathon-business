@@ -255,6 +255,10 @@ button:disabled {
   border-color: color-mix(in srgb, var(--color-hormiga, #10b981) 35%, white);
   color: #231f20;
 }
+.insignia--antes {
+  opacity: 0.78;
+  border-style: dashed;
+}
 .insignia--neutro {
   background: #f1ece4;
   border-color: #e4dacd;
@@ -499,4 +503,38 @@ html:root.modo-tranquilo :where(.barra, .guia, .app__trabajo, .cajon, .app__pie,
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ───────────── Red de seguridad: algo no se pudo mostrar (ui/Resguardo.tsx) ───────────── */
+
+.resguardo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--borde);
+  border-radius: 14px;
+  background: var(--fondo-suave, #fbf7f0);
+}
+.resguardo__texto {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.resguardo__nota {
+  font-weight: 400;
+  color: var(--texto-2);
+}
+.resguardo--grande {
+  flex-direction: column;
+  justify-content: center;
+  min-height: 60vh;
+  margin: 16px;
+  text-align: center;
+}
+.resguardo--grande .resguardo__texto {
+  flex: none;
+  font-size: 18px;
 }

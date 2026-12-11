@@ -20,12 +20,14 @@ import {
   truncar,
 } from '../redes/comun';
 import { crearMiniaturaMarca, svgAPngSeguro } from '../redes/imagenes';
+import { datosBase, loQueRecibio, preguntaResena } from '../redes/negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaQr = z.object({
-  tituloTarjeta: z.string().min(6).max(60),
-  subtituloTarjeta: z.string().min(10).max(110),
-  mensajeWhatsapp: z.string().min(20).max(380),
-  consejoCuandoPedir: z.string().min(15).max(260),
+  tituloTarjeta: z.string().describe('Pregunta corta para la tarjeta, máximo 40 caracteres.'),
+  subtituloTarjeta: z.string().describe('Una frase clara, máximo 100 caracteres.'),
+  mensajeWhatsapp: z.string().describe('Mensaje para mandar por WhatsApp, 2 o 3 frases, máximo 350 caracteres, con el enlace indicado.'),
+  consejoCuandoPedir: z.string().describe('Una frase: cuándo conviene pedir la reseña.'),
 });
 
 type DatoQr = z.infer<typeof EsquemaQr>;
@@ -73,7 +75,7 @@ function resolverDestinoResena(ctx: ContextoConstruccion): {
     return { destino: sitioExtra.mapas[0], tipoDestino: 'ficha' };
   }
   // Sin ficha de Google confirmada: jamás inventar un placeId falso
-  const consulta = [nombreNegocio(ctx), ctx.negocio.ciudad].filter(Boolean).join(' ');
+  const consulta = [nombreNegocio(ctx), datosBase(ctx).ciudad].filter(Boolean).join(' ');
   return {
     destino: `https://www.google.com/search?q=${encodeURIComponent(consulta)}`,
     tipoDestino: 'temporal',
@@ -374,15 +376,13 @@ async function construirTarjetaPdf(
 }
 
 function construirSimulado(ctx: ContextoConstruccion, destino: string, tipoDestino: 'writereview' | 'ficha' | 'temporal'): DatoQr {
-  const nombre = nombreNegocio(ctx);
+  const base = datosBase(ctx);
   const ligaTexto = tipoDestino === 'temporal' ? '[pega aquí el enlace de tu ficha de Google]' : destino;
-
   return {
-    tituloTarjeta: '¿Te gustó cómo te atendimos?',
-    subtituloTarjeta: `Escanea el código y cuéntalo en Google. Tu opinión ayuda muchísimo a ${nombre}.`,
-    mensajeWhatsapp: `¡Hola! Qué gusto haberte atendido en ${nombre} 🙌 Si te gustó tu pedido y nuestra atención, ¿nos regalas un minutito para dejarnos tu reseña en Google? Nos ayuda muchísimo a que más personas nos conozcan: ${ligaTexto}`,
-    consejoCuandoPedir:
-      'Pídela justo cuando el cliente te dice que le encantó su pedido o al terminar el servicio, mientras lo tiene fresco.',
+    tituloTarjeta: preguntaResena(base),
+    subtituloTarjeta: `Escanea el código y cuéntalo en Google. Tu opinión ayuda muchísimo a ${base.nombre}.`,
+    mensajeWhatsapp: `¡Hola! Gracias por confiar en ${base.nombre}. Si te gustó ${loQueRecibio(base)}, ¿nos ayudas con una reseña en Google? Toma un minuto y nos ayuda mucho a que más gente nos conozca: ${ligaTexto}`,
+    consejoCuandoPedir: 'Pídela justo cuando tu cliente te dice que le encantó, mientras lo tiene fresco.',
   };
 }
 
@@ -410,15 +410,31 @@ ${REGLAS_COMUNES_F}`;
     `Enlace de destino del QR (${tipoDestino}): ${destino}`,
   );
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx, destino, tipoDestino);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaQr,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 20_000),
+    esfuerzo: 'low',
+    maxTokens: 3000,
     etiqueta: 'construir:qr_resenas',
-    simulado: () => construirSimulado(ctx, destino, tipoDestino),
+    reservaMs: 25_000,
+    maxMs: 60_000,
+    respaldo: () => respaldo,
   });
+  const elegir = (v: string | undefined, min: number, max: number, alterno: string) => {
+    const t = limpiarTexto(v ?? '');
+    return t.length >= min && t.length <= max ? t : alterno;
+  };
+  const dato: DatoQr = {
+    tituloTarjeta: elegir(ia.dato.tituloTarjeta, 6, 48, respaldo.tituloTarjeta),
+    subtituloTarjeta: elegir(ia.dato.subtituloTarjeta, 10, 110, respaldo.subtituloTarjeta),
+    mensajeWhatsapp: elegir(ia.dato.mensajeWhatsapp, 20, 420, respaldo.mensajeWhatsapp),
+    consejoCuandoPedir: elegir(ia.dato.consejoCuandoPedir, 15, 260, respaldo.consejoCuandoPedir),
+  };
+  // Nada de premios ni descuentos a cambio de reseñas (Google lo prohíbe).
+  if (/descuento|regalo|gratis|premio|promoci|cup[oó]n/i.test(dato.mensajeWhatsapp)) dato.mensajeWhatsapp = respaldo.mensajeWhatsapp;
 
   await ctx.avance('Dibujando tu QR y tarjeta…', 0.55);
 
@@ -481,20 +497,21 @@ ${REGLAS_COMUNES_F}`;
   ]);
 
   const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
 
   if (tipoDestino === 'temporal') {
     vista.push({
       tipo: 'aviso',
-      tono: 'info',
+      tono: 'riesgo',
       texto:
-        'Todavía no tenemos el enlace de tu ficha de Google Maps. Este QR temporal busca tu negocio en Google; en cuanto tengas tu ficha, péganos su enlace aquí en el chat y te rehacemos el QR apuntando directo a reseñas.',
+        'Todavía no encontré tu ficha de Google, así que este QR por ahora solo busca tu nombre en Google y no lleva a dejar reseña. No lo imprimas todavía: primero crea tu ficha (te la dejé lista en "Tu ficha de Google") y pégame su enlace aquí; en ese momento te rehago el QR y la tarjeta.',
     });
   } else if (tipoDestino === 'ficha') {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
       texto:
-        'Tu QR apunta directo a tu ficha de Google Maps. Si desde Google Business copias tu liga corta "Pedir opiniones" y nos la pasas en el chat, podemos actualizarlo para abrir el cuadro de estrellas en un toque.',
+        'Tu QR abre tu ficha de Google Maps; ahí tus clientes tocan "Escribir una opinión". Si en Google Business copias tu enlace de "Pedir opiniones" y me lo pasas, lo cambio para que abra directo las estrellas.',
     });
   }
 
@@ -558,7 +575,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tu QR para pedir reseñas',
-    contenido: { ...dato, destino, tipoDestino, mensajeFinal },
+    contenido: { ...dato, destino, tipoDestino, mensajeFinal, deIA: ia.deIA },
     vista,
     archivos: [archQr, archTarjetaPng, archTarjetaPdf, archTxt],
     miniatura,

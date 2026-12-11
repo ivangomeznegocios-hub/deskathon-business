@@ -25,6 +25,7 @@ import { anotarVista, restaurarVista, vistaLista } from './trabajo/memoria';
 import { Trabajo, objetivoDe } from './trabajo/Trabajo';
 import { Avisos, FranjaSinConexion } from './ui/Avisos';
 import { ANCHO_DIVIDIDA, useMedida } from './ui/medida';
+import { Resguardo } from './ui/Resguardo';
 import './estilos/base.css';
 import './estilos/disposicion.css';
 import './estilos/tarjetas.css';
@@ -43,7 +44,16 @@ const VER_BLOQUES = new URLSearchParams(globalThis.location?.search ?? '').has('
 /** Alto de la barra superior (igual que en disposicion.css). */
 const ALTO_BARRA = 56;
 
+/** Toda la app dentro de su red de seguridad: nunca una pantalla en blanco (hallazgo H-20). */
 export function App() {
+  return (
+    <Resguardo tamano="grande" que="esta pantalla">
+      <AppInterna />
+    </Resguardo>
+  );
+}
+
+function AppInterna() {
   return VER_BLOQUES ? <GaleriaBloques /> : <Aplicacion />;
 }
 
@@ -89,7 +99,9 @@ function Aplicacion() {
       <FranjaSinConexion />
       <main className="app__cuerpo">
         <section className="app__hormiguero" aria-label="Tu hormiguero">
-          <Hormiguero className="app__lienzo" />
+          <Resguardo que="el hormiguero">
+            <Hormiguero className="app__lienzo" />
+          </Resguardo>
           {estado && amplio && <Guia amplio />}
         </section>
         {!estado ? (

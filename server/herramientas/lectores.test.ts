@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { fichaCoincide, mapearFacebook, mapearFicha, mapearInstagram, mapearTiktok, usuarioDeUrl, leerPerfil, leerFichaGoogle } from './apify';
-import { coloresDeCss, contraste, esColorDeMarca } from './colores';
+import { zlibSync } from 'fflate';
+import { coloresDeCss, coloresDeImagen, contraste, decodificarPng, esColorDeMarca, medidasDeImagen, nombreColor } from './colores';
 import { dominioRegistrable, interpretarRdap, interpretarWhoisMx, limpiarDominio } from './dominio';
 import { analizarHtml, clasificarRed, coloresDePagina, esSubdominioGratis, leerPagina, nombreTipografia, normalizarWhatsapp } from './pagina';
 import { normalizarDireccion, traer } from './red';
@@ -74,6 +75,51 @@ describe('colores', () => {
     expect(c).not.toContain('#116DFF');
     expect(c).not.toContain('#25D366');
     expect(coloresDePagina(null, css)).toEqual(['#B99867', '#E6DED6']);
+  });
+});
+
+/** PNG de 2×2 (RGBA) con una fila sin filtro y otra con filtro "arriba". */
+function pngDePrueba(): Uint8Array {
+  const fila1 = [0, 213, 0, 24, 255, 213, 0, 24, 255];
+  // Fila 2 = rojo y dorado, guardada como diferencia contra la fila 1 (filtro 2).
+  const f2 = [213, 0, 24, 255, 215, 183, 113, 255];
+  const fila2 = [2, ...f2.map((v, i) => (v - fila1[1 + i] + 256) & 0xff)];
+  const trozo = (tipo: string, datos: Uint8Array) => {
+    const t = new Uint8Array(12 + datos.length);
+    const v = new DataView(t.buffer);
+    v.setUint32(0, datos.length);
+    for (let i = 0; i < 4; i++) t[4 + i] = tipo.charCodeAt(i);
+    t.set(datos, 8);
+    return t;
+  };
+  const ihdr = new Uint8Array(13);
+  new DataView(ihdr.buffer).setUint32(0, 2);
+  new DataView(ihdr.buffer).setUint32(4, 2);
+  ihdr.set([8, 6, 0, 0, 0], 8);
+  const partes = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), trozo('IHDR', ihdr), trozo('IDAT', zlibSync(new Uint8Array([...fila1, ...fila2]))), trozo('IEND', new Uint8Array(0))];
+  const todo = new Uint8Array(partes.reduce((a, p) => a + p.length, 0));
+  let i = 0;
+  for (const p of partes) {
+    todo.set(p, i);
+    i += p.length;
+  }
+  return todo;
+}
+
+describe('colores de logos', () => {
+  it('lee un PNG (con filtros) y sus medidas', () => {
+    const png = pngDePrueba();
+    const img = decodificarPng(png)!;
+    expect([img.width, img.height]).toEqual([2, 2]);
+    expect([...img.data.subarray(8, 12)]).toEqual([213, 0, 24, 255]);
+    expect([...img.data.subarray(12, 16)]).toEqual([215, 183, 113, 255]);
+    expect(medidasDeImagen(png)).toEqual({ ancho: 2, alto: 2, formato: 'png' });
+    expect(coloresDeImagen(png, 'image/png')!.map((c) => nombreColor(c.hex))).toEqual(expect.arrayContaining(['rojo', 'dorado']));
+  });
+  it('lee los colores de un SVG y nombra colores en palabras sencillas', () => {
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><path fill="#D50018" d="M0 0h1v1z"/><path fill="#D50018" d="M1 0h1v1z"/><circle style="fill:#D7B771"/></svg>');
+    expect(coloresDeImagen(svg, 'image/svg+xml')!.map((c) => c.hex)).toEqual(['#D50018', '#D7B771']);
+    expect(['#D50018', '#D7B771', '#4FC1F0', '#E6DED6', '#0B2545', '#C2185B', '#FFFFFF', '#222222'].map(nombreColor)).toEqual(['rojo', 'dorado', 'azul cielo', 'crema', 'azul marino', 'fucsia', 'blanco', 'gris oscuro']);
   });
 });
 

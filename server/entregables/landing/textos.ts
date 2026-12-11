@@ -9,6 +9,30 @@ import type { LandingIA, TipoCotizador, VarianteLanding } from './esquema';
 
 export type Canal = 'whatsapp' | 'correo' | 'telefono' | 'redes' | 'ninguno';
 
+/**
+ * Ciudad lista para mostrarse. Si el dueño contestó con una frase ("Estamos en Puebla, en la colonia La Paz"),
+ * se queda solo con la ciudad ("Puebla"); si no se reconoce una ciudad corta, devuelve null (no se muestra).
+ */
+export function limpiarCiudad(ciudad: string | null | undefined): string | null {
+  if (!ciudad) return null;
+  let t = ciudad.replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(?:(?:estamos|vivimos|atendemos|trabajamos|somos|soy|estoy|vendo|vendemos)\s+(?:en|de|desde)\s+|en\s+|de\s+|desde\s+)/i, '');
+  t = t.split(/[,;(/]|\s+-\s+|\s+(?:en\s+la\s+|en\s+el\s+|colonia\b|col\.|cerca\s+de\b|por\s+el\b|zona\b)/i)[0].trim();
+  t = t.replace(/[.!¡¿?]+$/g, '').trim();
+  // "Monterrey N.L." → "Monterrey" (abreviatura del estado al final)
+  t = t.replace(/\s+(?:n\.?\s?l|jal|pue|qro|gto|edomex|edo\.?\s?mex|mich|ver|oax|chih|son|b\.?\s?c\.?\s?s?|yuc|q\.?\s?roo|s\.?\s?l\.?\s?p|ags|zac|dgo|sin|tamps|coah|hgo|mor|tlax|gro|chis|tab|camp|nay)\.?$/i, '').trim();
+  if (!t || t.length > 40 || t.split(' ').length > 4) return null;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Ícono de pestaña con las iniciales del negocio (SVG en línea, sin pedir nada a otro sitio). */
+export function faviconDe(iniciales: string, fondo: string, texto: string): string {
+  const letras = iniciales.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || 'N';
+  const hex = (v: string, r: string) => (/^#[0-9a-fA-F]{6}$/.test(v) ? v : r);
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='${hex(fondo, '#1F3A5F')}'/><text x='32' y='42' font-family='Arial,Helvetica,sans-serif' font-size='${letras.length > 1 ? 27 : 34}' font-weight='700' fill='${hex(texto, '#FFFFFF')}' text-anchor='middle'>${letras}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export function capitalizar(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
@@ -33,9 +57,13 @@ function normalizar(texto: string): string {
  */
 export function limpiarFrase(frase: string, nombre?: string | null): string {
   let t = (frase ?? '').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(?:hola[,.!\s]+)?/i, '');
+  // "Mi negocio se llama La Esquina, vendo tacos" → "vendo tacos"
+  const alInicio = /^(?:mi\s+negocio\s+|el\s+negocio\s+|mi\s+marca\s+|la\s+marca\s+)?(?:se\s+llama|es)\s+.+?(?:[,.;]\s*|\s+y\s+)(.+)$/i.exec(t);
+  if (alInicio && /^(?:mi\s+negocio|el\s+negocio|mi\s+marca|la\s+marca|se\s+llama)/i.test(t)) t = alInicio[1];
+  // "Arreglo bicicletas en Puebla, se llama Bici Clínica" → "Arreglo bicicletas en Puebla"
   t = t.replace(/[,;.]?\s*(?:y\s+)?(?:mi\s+negocio\s+|el\s+negocio\s+|la\s+marca\s+|mi\s+marca\s+)?se\s+llama\s+.*$/i, '');
-  t = t.replace(/^(?:mi\s+negocio\s+(?:se\s+llama|es)\s+[^,.;]+[,.;]\s*)/i, '');
-  t = t.replace(/^(?:hola[,.!\s]+)?(?:yo\s+)?/i, '');
+  t = t.replace(/^(?:yo\s+)/i, '');
   if (nombre) {
     const escapado = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     t = t.replace(new RegExp(`^${escapado}\\s*[:,-]\\s*`, 'i'), '');
@@ -116,7 +144,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     pista: {
       pregunta: '¿Qué le pasa a tu bici o qué servicio buscas?',
       corta: 'Servicio',
-      placeholder: 'Ej. ajustar frenos, cambiar una llanta o servicio completo',
+      placeholder: 'Ej. frenos, llanta o servicio completo',
       invitacion: '¿Tu bici necesita una revisión?',
     },
   },
@@ -125,7 +153,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     pista: {
       pregunta: '¿Qué le pasa a tu auto?',
       corta: 'Servicio',
-      placeholder: 'Ej. afinación, frenos o un ruido que no se va',
+      placeholder: 'Ej. afinación, frenos o un ruido',
       invitacion: '¿Tu auto necesita servicio?',
     },
   },
@@ -134,7 +162,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     pista: {
       pregunta: '¿Qué prenda necesitas?',
       corta: 'Prenda',
-      placeholder: 'Ej. playera cuello redondo, 100 % algodón',
+      placeholder: 'Ej. playera cuello redondo',
     },
   },
   {
@@ -142,7 +170,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     pista: {
       pregunta: '¿Qué necesitas arreglar?',
       corta: 'Trabajo',
-      placeholder: 'Ej. una fuga, un contacto que no sirve o pintar un cuarto',
+      placeholder: 'Ej. una fuga o un contacto',
       invitacion: '¿Algo en casa necesita arreglo?',
     },
   },
@@ -159,7 +187,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     pista: {
       pregunta: '¿Qué equipo es y qué le pasa?',
       corta: 'Equipo',
-      placeholder: 'Ej. laptop que no prende, pantalla rota',
+      placeholder: 'Ej. laptop que no prende',
     },
   },
 ];
@@ -167,8 +195,32 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
 const PISTA_GENERAL: PistaGiro = {
   pregunta: '¿Qué necesitas?',
   corta: 'Necesito',
-  placeholder: 'Cuéntanos en una frase qué buscas',
+  placeholder: 'Cuéntanos en una frase',
 };
+
+/* ═══════════════════════════ Título corto a partir de lo que vende ═══════════════════════════ */
+
+const PALABRAS_DEBILES = /^(y|e|o|u|de|del|la|las|el|los|en|con|para|por|a|al|un|una|sus|tu|tus)$/i;
+
+/**
+ * "Fabricación y reparación de piezas metálicas en torno y fresadora CNC para maquinaria industrial"
+ * → "Fabricación y reparación de piezas metálicas". Corta en una pausa natural (coma, "para", "en", "con")
+ * y nunca termina en una palabra débil ("de", "y", "para"…).
+ */
+export function tituloCorto(texto: string, max = 64): string {
+  const t = texto.replace(/\s+/g, ' ').trim().replace(/[.;:]+$/, '');
+  if (t.length <= max) return t;
+  const pausas: number[] = [];
+  const re = /,\s|\s(?:para|en|con|desde|hasta|que|donde)\s/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) pausas.push(m.index);
+  const enPausa = pausas.filter((i) => i >= 18 && i <= max).pop();
+  if (enPausa) return t.slice(0, enPausa).trim();
+  const palabras = t.slice(0, max + 1).split(' ');
+  palabras.pop();
+  while (palabras.length > 1 && PALABRAS_DEBILES.test(palabras[palabras.length - 1])) palabras.pop();
+  return palabras.join(' ').replace(/[,;:]$/, '');
+}
 
 export function pistaGiro(texto: string): PistaGiro {
   const t = normalizar(texto);
@@ -250,6 +302,10 @@ export interface HechosNegocio {
   /** Todo el texto confirmado (frase, qué vende, productos…) para buscar palabras como "a mano". */
   textoConfirmado: string;
   paraEmpresas: boolean;
+  /** Va al domicilio o atiende en una zona (el dueño lo confirmó). */
+  atiendeEnZona: boolean;
+  /** El título ya dice la ciudad: no se repite como razón. */
+  ciudadEnTitulo: boolean;
 }
 
 type Punto = LandingIA['queHacemos']['puntos'][number];
@@ -308,8 +364,12 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
 
   if (h.direccion) {
     puntos.push({ titulo: 'Visítanos', descripcion: `Estamos en ${h.direccion.replace(/\.+$/, '')}.`, icono: 'ubicacion' });
-  } else if (h.ciudad) {
-    puntos.push({ titulo: `En ${h.ciudad}`, descripcion: `Somos de ${h.ciudad}. Escríbenos para saber si llegamos a tu zona.`, icono: 'ubicacion' });
+  } else if (h.ciudad && (!h.ciudadEnTitulo || puntos.length < 2)) {
+    puntos.push({
+      titulo: `En ${h.ciudad}`,
+      descripcion: h.atiendeEnZona ? `Somos de ${h.ciudad}. Pregúntanos si llegamos a tu zona.` : `Atendemos en ${h.ciudad}.`,
+      icono: 'ubicacion',
+    });
   }
 
   return puntos.slice(0, 4);
@@ -376,7 +436,7 @@ export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizad
 
   if (h.direccion) {
     faqs.push({ pregunta: '¿Dónde están?', respuesta: `Estamos en ${h.direccion.replace(/\.+$/, '')}. En la sección de contacto puedes abrir la ubicación en el mapa.` });
-  } else if (h.ciudad) {
+  } else if (h.ciudad && h.atiendeEnZona) {
     faqs.push({ pregunta: '¿En qué zona atienden?', respuesta: `Estamos en ${h.ciudad}. ${preguntaleles} con tu colonia y te confirmamos si llegamos.` });
   }
 

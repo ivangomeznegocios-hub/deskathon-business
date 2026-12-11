@@ -36,12 +36,14 @@ import {
   comoPedir,
   ctaPorCotizador,
   faqsHonestas,
+  limpiarCiudad,
   limpiarFrase,
   minusculaInicial,
   pareceInventado,
   pistaGiro,
   puntosHonestos,
   subtituloCotizador,
+  tituloCorto,
   tituloCotizador,
   type Canal,
   type HechosNegocio,
@@ -76,6 +78,7 @@ interface DatosConfirmados {
   /** Todo el texto confirmado junto, para revisar que la IA no prometa algo que no está aquí. */
   textoConfirmado: string;
   pista: PistaGiro;
+  atiendeEnZona: boolean;
 }
 
 const NOMBRES_RED: Record<string, string> = {
@@ -125,7 +128,7 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
   const nombre = (negocio.nombre || kit.nombre || google?.nombre || 'Tu negocio').trim();
   const slug = slugSeguro(negocio.slug || nombre, 'mi-negocio');
   const giro = (negocio.giro || google?.categoria || 'Negocio local').trim();
-  const ciudad = negocio.ciudad?.trim() || null;
+  const ciudad = limpiarCiudad(negocio.ciudad);
   const queVendeCrudo = (perfil.queVende || negocio.frase || google?.descripcion || giro).trim();
   const queVende = limpiarFrase(queVendeCrudo, nombre) || giro;
   const publico = perfil.publico?.trim() || null;
@@ -254,10 +257,11 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
     paraEmpresas,
     textoConfirmado,
     pista: pistaGiro(`${giro} ${negocio.frase ?? ''} ${queVende}`),
+    atiendeEnZona: perfil.atiendeEnZona === true,
   };
 }
 
-function hechosDe(datos: DatosConfirmados): HechosNegocio {
+function hechosDe(datos: DatosConfirmados, titular = ''): HechosNegocio {
   return {
     nombre: datos.nombre,
     giro: datos.giro,
@@ -273,6 +277,8 @@ function hechosDe(datos: DatosConfirmados): HechosNegocio {
     tienePrecios: datos.tienePreciosConfirmados,
     textoConfirmado: datos.textoConfirmado,
     paraEmpresas: datos.paraEmpresas,
+    atiendeEnZona: datos.atiendeEnZona,
+    ciudadEnTitulo: incluyeTexto(titular, datos.ciudad),
   };
 }
 
@@ -355,7 +361,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: 'Idea o sabor',
           tipoCampo: 'texto',
           opciones: [],
-          placeholder: 'Ej. vainilla con frutos rojos, decoración floral',
+          placeholder: 'Ej. vainilla con frutos rojos',
           requerido: false,
         },
       ];
@@ -368,7 +374,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: 'Producto',
           tipoCampo: 'texto',
           opciones: [],
-          placeholder: 'Escribe el producto o modelo que buscas',
+          placeholder: 'Producto o modelo',
           requerido: true,
         },
         { id: 'cantidad', etiqueta: '¿Cuántas piezas?', etiquetaCorta: 'Cantidad', tipoCampo: 'numero', opciones: [], placeholder: 'Ej. 1', requerido: true },
@@ -391,7 +397,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: 'Necesidad',
           tipoCampo: 'texto',
           opciones: [],
-          placeholder: 'Ej. ordenar procesos o capacitar al equipo',
+          placeholder: 'Ej. ordenar procesos',
           requerido: true,
         },
         {
@@ -412,7 +418,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           placeholder: null,
           requerido: false,
         },
-        { id: 'objetivo', etiqueta: 'Cuéntanos tu objetivo en una frase', etiquetaCorta: 'Objetivo', tipoCampo: 'texto', opciones: [], placeholder: 'Ej. que el equipo trabaje con procesos claros', requerido: false },
+        { id: 'objetivo', etiqueta: 'Cuéntanos tu objetivo en una frase', etiquetaCorta: 'Objetivo', tipoCampo: 'texto', opciones: [], placeholder: 'Ej. procesos claros', requerido: false },
       ];
 
     case 'manufactura':
@@ -423,7 +429,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: esTextil ? 'Prenda' : 'Producto',
           tipoCampo: 'texto',
           opciones: [],
-          placeholder: esTextil ? 'Ej. playera cuello redondo, 100 % algodón' : 'Describe la pieza o producto en una frase',
+          placeholder: esTextil ? 'Ej. playera cuello redondo' : 'Describe la pieza en una frase',
           requerido: true,
         },
         {
@@ -444,7 +450,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: 'Detalles',
           tipoCampo: 'texto',
           opciones: [],
-          placeholder: esTextil ? 'Ej. tallas, colores, si lleva estampado o etiqueta' : 'Ej. material, medidas o acabado',
+          placeholder: esTextil ? 'Ej. tallas, colores, estampado' : 'Ej. material, medidas, acabado',
           requerido: false,
         },
       ];
@@ -457,10 +463,10 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: 'Proyecto',
           tipoCampo: 'texto',
           opciones: [],
-          placeholder: 'Cuéntanos tu idea, pieza o proyecto',
+          placeholder: 'Tu idea, pieza o proyecto',
           requerido: true,
         },
-        { id: 'medidas', etiqueta: 'Medidas o material aproximado', etiquetaCorta: 'Medidas o material', tipoCampo: 'texto', opciones: [], placeholder: 'Ej. 15 × 10 cm, o por definir', requerido: false },
+        { id: 'medidas', etiqueta: 'Medidas o material aproximado', etiquetaCorta: 'Medidas o material', tipoCampo: 'texto', opciones: [], placeholder: 'Ej. 15 × 10 cm', requerido: false },
         { id: 'cantidad', etiqueta: '¿Cuántas piezas?', etiquetaCorta: 'Piezas', tipoCampo: 'numero', opciones: [], placeholder: 'Ej. 1', requerido: true },
         { id: 'fecha', etiqueta: '¿Para cuándo lo necesitas?', etiquetaCorta: 'Para cuándo', tipoCampo: 'fecha', opciones: [], placeholder: null, requerido: false },
       ];
@@ -498,7 +504,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
 
 function contactoPorTipo(tipo: TipoCotizador, datos: DatosConfirmados): { titulo: string; textoInvitacion: string } {
   const sinCanal = datos.canal === 'ninguno';
-  const respuesta = sinCanal ? 'Arma tu solicitud en el cotizador y guárdala lista para mandárnosla.' : null;
+  const respuesta = sinCanal ? 'Arma tu solicitud en el cotizador: en un minuto queda lista.' : null;
   switch (tipo) {
     case 'pasteleria':
       return { titulo: '¿Ya tienes fecha para tu evento?', textoInvitacion: respuesta ?? 'Escríbenos con tu fecha y te confirmamos si está disponible.' };
@@ -562,7 +568,7 @@ function construirSimuladoLanding(
   const quitarCotizador = /quita.*cotizador|sin.*cotizador/.test(instr);
 
   const queVendeNos = aNosotros(datos.queVende);
-  const titular = queVendeNos.length <= 72 ? capitalizar(queVendeNos) : capitalizar(datos.giro);
+  const titular = capitalizar(tituloCorto(queVendeNos, 64));
   const ciudadEnTitular = incluyeTexto(titular, datos.ciudad);
   const giroLegible = /^negocio local$/i.test(datos.giro) ? null : capitalizar(datos.giro);
   const etiqueta = giroLegible
@@ -579,7 +585,7 @@ function construirSimuladoLanding(
       : '';
   const subtitulo = recortarFrase(`${paraQuien}${comoPedir(datos.canal, !quitarCotizador)}`, 215);
 
-  const hechos = hechosDe(datos);
+  const hechos = hechosDe(datos, titular);
   const puntos = puntosHonestos(hechos, variante);
   while (puntos.length < 2) {
     puntos.push({ titulo: 'Atención directa', descripcion: `Te atiende directamente el equipo de ${datos.nombre}.`, icono: 'mensaje' });
@@ -594,6 +600,9 @@ function construirSimuladoLanding(
   if (datos.publico) intro.push(`Trabajamos para ${minusculaInicial(datos.publico.replace(/\.+$/, ''))}.`);
   else if (datos.ciudad && !incluyeTexto(intro[0], datos.ciudad)) intro.push(`Estamos en ${datos.ciudad}.`);
   if (datos.canal === 'whatsapp') intro.push('Escríbenos y te respondemos con tu cotización.');
+  else if (datos.canal === 'telefono') intro.push('Llámanos y te damos tu cotización.');
+  else if (datos.canal === 'correo') intro.push('Escríbenos por correo y te respondemos con tu cotización.');
+  else intro.push(`${datos.pista.pregunta.replace(/^¿Qué/, 'Cuéntanos qué').replace(/^¿/, 'Cuéntanos: ').replace(/\?$/, '')}.`);
 
   const itemsOferta: LandingIA['oferta']['items'] = datos.productos.slice(0, 6).map((p) => ({
     nombre: p.nombre,

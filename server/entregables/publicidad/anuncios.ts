@@ -6,106 +6,106 @@
 import { z } from 'zod';
 import type { ArchivoRef, BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
-import {
-  REGLAS_COMUNES_F,
-  cargarFotosReales,
-  construirResumenDatos,
-  enlaceWhatsapp,
-  guardarArchivoTexto,
-  nombreNegocio,
-  truncar,
-  urlPrincipalNegocio,
-} from '../redes/comun';
-import { componerImagenMarca, crearMiniaturaMarca, obtenerArteSeguro } from '../redes/imagenes';
+import { REGLAS_COMUNES_F, cargarFotosReales, construirResumenDatos, enlaceWhatsapp, guardarArchivoTexto, urlPrincipalNegocio } from '../redes/comun';
+import { componerImagenMarca, crearMiniaturaMarca } from '../redes/imagenes';
+import { datosBase, ofertaBreve } from '../redes/negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
 
 const EsquemaAnuncios = z.object({
-  resumen: z.string().min(15).max(320),
+  resumen: z.string().describe('1 o 2 frases para el dueño: qué le preparaste y por qué.'),
   anuncios: z
     .array(
       z.object({
-        plataforma: z.string().min(3).max(50),
+        plataforma: z.string().describe('"Instagram y Facebook" o "Búsqueda en Google".'),
         necesitaImagen: z.boolean(),
-        etiquetaImagen: z.string().min(2).max(26),
-        tituloImagen: z.string().min(4).max(52),
-        subtituloImagen: z.string().min(6).max(95),
-        titular: z.string().min(5).max(75),
-        texto: z.string().min(20).max(320),
-        boton: z.string().min(3).max(32),
-        publico: z.string().min(12).max(200),
-        presupuesto: z.string().min(8).max(120),
+        etiquetaImagen: z.string().describe('1 a 3 palabras.'),
+        tituloImagen: z.string().describe('Frase grande de la imagen, máximo 40 caracteres.'),
+        subtituloImagen: z.string().describe('Máximo 80 caracteres.'),
+        titular: z.string().describe('Máximo 40 caracteres en Instagram/Facebook; máximo 30 en Google.'),
+        texto: z.string().describe('2 o 3 frases, máximo 220 caracteres.'),
+        boton: z.string().describe('2 a 4 palabras.'),
+        publico: z.string().describe('Dónde y a quién, en palabras sencillas.'),
+        presupuesto: z.string().describe('En pesos, modesto, por día y por cuántos días.'),
       }),
     )
-    .min(2)
-    .max(3),
+    .describe('2 o 3 anuncios.'),
 });
 
 type DatoAnuncios = z.infer<typeof EsquemaAnuncios>;
+type Anuncio = DatoAnuncios['anuncios'][number];
+
+const RE_PROMESA = /descuento|% ?off|\d+ ?%|gratis|promoci|oferta|2x1|regalo|garantiz|el mejor|n[uú]mero 1|env[ií]o|meses sin|sin compromiso|en minutos|24 ?h|mismo d[ií]a/i;
 
 function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
-  const nombre = nombreNegocio(ctx);
-  const ciudad = ctx.negocio.ciudad?.trim() || 'tu ciudad';
-  const productos = ctx.negocio.perfil.productos ?? [];
-  const p1 = productos[0]?.nombre ?? ctx.negocio.perfil.queVende ?? ctx.negocio.giro ?? 'nuestro servicio';
-  const p2 = productos[1]?.nombre ?? p1;
-  const esEmpresas = ctx.negocio.cliente === 'empresas';
+  const base = datosBase(ctx);
   const tieneWa = Boolean(enlaceWhatsapp(ctx));
-  const botonContacto = tieneWa ? 'Enviar mensaje de WhatsApp' : 'Más información';
+  const boton = tieneWa ? 'Enviar WhatsApp' : 'Enviar mensaje';
+  const donde = base.ciudad ? `en ${base.ciudad} y alrededores` : 'cerca de tu negocio (elige tu ciudad al crear el anuncio)';
+  const publicoPersonas = ctx.negocio.perfil.publico?.trim().replace(/\.+$/, '');
+  const yaDiceCiudad = Boolean(publicoPersonas && base.ciudad && publicoPersonas.toLowerCase().includes(base.ciudad.toLowerCase()));
+  const publico = base.esEmpresas
+    ? `Dueños de negocio y encargados de compras ${donde}, de 25 a 55 años`
+    : publicoPersonas
+      ? yaDiceCiudad
+        ? `${publicoPersonas} (y alrededores)`
+        : `${publicoPersonas} ${donde}`
+      : `Personas de 22 a 55 años ${donde}`;
+  const oferta = ofertaBreve(base, 36);
+  const estrella = base.productos[0] ?? null;
+  const v = base.vocab;
+  const contacto = tieneWa ? 'Escríbenos por WhatsApp' : 'Mándanos mensaje';
 
-  const pubPerfil = ctx.negocio.perfil.publico?.trim();
-  const yaMencionaCiudad = Boolean(pubPerfil && pubPerfil.toLowerCase().includes(ciudad.toLowerCase()));
-  const publicoBase = esEmpresas
-    ? `Dueños de negocio y encargados de compras de 28 a 55 años en ${ciudad} y alrededores`
-    : pubPerfil
-      ? `${pubPerfil}${yaMencionaCiudad ? ' y alrededores' : ` en ${ciudad} y alrededores`} (24 a 50 años)`
-      : `Personas de 24 a 50 años en ${ciudad} interesadas en ${p1.toLowerCase()}`;
-
+  const anuncios: Anuncio[] = [
+    {
+      plataforma: 'Instagram y Facebook',
+      necesitaImagen: true,
+      etiquetaImagen: base.ciudad && base.ciudad.length <= 16 ? base.ciudad : base.nombre,
+      tituloImagen: recortarFrase(estrella ?? oferta, 40),
+      subtituloImagen: estrella ? recortarFrase(`${base.ofertaTitulo}${base.enCiudad}.`, 80) : `${contacto} y cuéntanos qué necesitas.`,
+      titular: recortarFrase(estrella ? `${estrella}${base.enCiudad}` : `${oferta}${base.enCiudad}`, 40),
+      texto: recortarFrase(`¿Buscas ${(estrella ?? base.oferta).toLowerCase()}${base.enCiudad}? En ${base.nombre} te atendemos directo. ${contacto} y cuéntanos qué necesitas.`, 220),
+      boton,
+      publico,
+      presupuesto: '$70 a $100 MXN al día durante 7 días (entre $490 y $700 en total)',
+    },
+    {
+      plataforma: 'Instagram y Facebook',
+      necesitaImagen: true,
+      etiquetaImagen: 'Así de fácil',
+      tituloImagen: recortarFrase(v.comoPedir, 40),
+      subtituloImagen: v.pasos.map((p, i) => `${i + 1}. ${p}.`).join(' '),
+      titular: recortarFrase(`${v.comoPedir} en ${base.nombre}`, 40),
+      texto: recortarFrase(`${v.pasos[1]}. ${v.pasos[2]}. ${contacto} hoy.`, 220),
+      boton,
+      publico,
+      presupuesto: '$70 a $100 MXN al día durante 7 días (entre $490 y $700 en total)',
+    },
+  ];
+  const destino = urlPrincipalNegocio(ctx);
+  if (destino && destino.origen !== 'whatsapp') {
+    anuncios.push({
+      plataforma: 'Búsqueda en Google',
+      necesitaImagen: false,
+      etiquetaImagen: 'Google',
+      tituloImagen: base.nombre,
+      subtituloImagen: oferta,
+      titular: recortarFrase(`${oferta}${base.enCiudad}`, 30),
+      texto: recortarFrase(`${base.ofertaTitulo}${base.enCiudad}. ${contacto} y te respondemos.`, 90),
+      boton: 'Visitar página',
+      publico: `Quien busque "${oferta.toLowerCase()}${base.enCiudad}" o "${base.nombre}" en Google`,
+      presupuesto: '$80 a $120 MXN al día durante 7 días (entre $560 y $840 en total)',
+    });
+  }
   return {
-    resumen: `Te preparamos 3 anuncios sencillos para arrancar con poco presupuesto y probar qué mensaje te trae más mensajes reales en ${nombre}.`,
-    anuncios: [
-      {
-        plataforma: 'Instagram y Facebook',
-        necesitaImagen: true,
-        etiquetaImagen: 'Cotiza hoy',
-        tituloImagen: truncar(`${p1} a tu medida`, 44),
-        subtituloImagen: truncar(`Atendemos en ${ciudad}. Escríbenos y cotiza rápido.`, 88),
-        titular: truncar(`${p1} en ${ciudad} · ${nombre}`, 65),
-        texto: `¿Buscas ${p1.toLowerCase()} en ${ciudad}? En ${nombre} lo hacemos a tu medida, con atención directa de principio a fin. Toca el botón y platícanos tu idea para cotizar sin compromiso.`,
-        boton: botonContacto,
-        publico: publicoBase,
-        presupuesto: '$60 a $100 MXN al día durante 7 días (sugerido para probar)',
-      },
-      {
-        plataforma: 'Instagram y Facebook',
-        necesitaImagen: true,
-        etiquetaImagen: 'Conócenos',
-        tituloImagen: truncar(`Así trabajamos ${p2.toLowerCase()}`, 44),
-        subtituloImagen: truncar(`Calidad y trato directo en ${nombre}.`, 88),
-        titular: truncar(`Cotiza ${p2.toLowerCase()} en minutos`, 65),
-        texto: `Ahorra vueltas y resuelve tu pedido en un solo lugar. En ${nombre} te orientamos paso a paso para elegir la mejor opción de ${p2.toLowerCase()}. Escríbenos hoy.`,
-        boton: botonContacto,
-        publico: publicoBase,
-        presupuesto: '$60 a $100 MXN al día durante 7 días (sugerido para probar)',
-      },
-      {
-        plataforma: 'Búsqueda en Google',
-        necesitaImagen: false,
-        etiquetaImagen: 'Google',
-        tituloImagen: truncar(`${nombre} · ${p1}`, 44),
-        subtituloImagen: truncar(`Cotiza rápido en ${ciudad}`, 88),
-        titular: truncar(`${p1} en ${ciudad} | ${nombre}`, 65),
-        texto: `Atención directa para ${p1.toLowerCase()}${productos[1] ? ` y ${p2.toLowerCase()}` : ''} en ${ciudad}. Pide tu cotización hoy mismo sin compromiso.`,
-        boton: tieneWa ? 'Escribir por WhatsApp' : 'Ver página',
-        publico: `Personas en ${ciudad} que buscan "${p1.toLowerCase()} en ${ciudad}" o "${nombre}" en Google`,
-        presupuesto: '$80 a $120 MXN al día durante 7 días (sugerido para probar)',
-      },
-    ],
+    resumen: `Te dejé ${anuncios.length} anuncios sencillos para probar con poco dinero y ver cuál te trae más mensajes de ${v.publico}.`,
+    anuncios,
   };
 }
 
 export const construirAnuncios: Constructora = async (ctx) => {
   await ctx.avance('Preparando tus anuncios sugeridos…', 0.2);
 
-  const nombre = nombreNegocio(ctx);
+  const nombre = datosBase(ctx).nombre;
   const destino = urlPrincipalNegocio(ctx);
 
   const sistema = `Eres la hormiguita de Publicidad de DeskANT.
@@ -124,63 +124,88 @@ ${REGLAS_COMUNES_F}`;
     `Destino disponible para recibir gente de los anuncios: ${destino ? `${destino.etiqueta} (${destino.url})` : 'Mensajes directos en redes (aún sin página publicada)'}.`,
   );
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaAnuncios,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 20_000),
+    esfuerzo: 'low',
+    maxTokens: 5000,
     etiqueta: 'construir:anuncios',
-    simulado: () => construirSimulado(ctx),
+    reservaMs: 30_000,
+    maxMs: 90_000,
+    respaldo: () => respaldo,
   });
+  // Cada anuncio se revisa: largos, sin promesas ni promociones inventadas. Si algo no pasa, va el armado por código.
+  const crudos = (Array.isArray(ia.dato.anuncios) ? ia.dato.anuncios : []).slice(0, 3);
+  const anunciosOk = crudos
+    .map((an, i): Anuncio | null => {
+      const r = respaldo.anuncios[Math.min(i, respaldo.anuncios.length - 1)];
+      const t = (x: string | undefined, max: number, alt: string) => {
+        const v = limpiarTexto(x ?? '');
+        return v.length >= 2 ? recortarFrase(v, max) : alt;
+      };
+      const out: Anuncio = {
+        plataforma: t(an.plataforma, 40, r.plataforma),
+        necesitaImagen: Boolean(an.necesitaImagen) && !/google/i.test(an.plataforma ?? ''),
+        etiquetaImagen: t(an.etiquetaImagen, 22, r.etiquetaImagen),
+        tituloImagen: t(an.tituloImagen, 44, r.tituloImagen),
+        subtituloImagen: t(an.subtituloImagen, 170, r.subtituloImagen),
+        titular: t(an.titular, /google/i.test(an.plataforma ?? '') ? 30 : 45, r.titular),
+        texto: t(an.texto, 260, r.texto),
+        boton: t(an.boton, 26, r.boton),
+        publico: t(an.publico, 200, r.publico),
+        presupuesto: t(an.presupuesto, 120, r.presupuesto),
+      };
+      const todo = [out.tituloImagen, out.subtituloImagen, out.titular, out.texto].join(' ');
+      return RE_PROMESA.test(todo) ? null : out;
+    })
+    .filter((x): x is Anuncio => Boolean(x));
+  const dato: DatoAnuncios = {
+    resumen: limpiarTexto(ia.dato.resumen).length >= 15 ? recortarFrase(limpiarTexto(ia.dato.resumen), 320) : respaldo.resumen,
+    anuncios: anunciosOk.length >= 2 ? anunciosOk : respaldo.anuncios,
+  };
 
   await ctx.avance('Diseñando las imágenes de tus anuncios…', 0.55);
 
+  // Primer anuncio: con foto real si hay (si no, tipográfico con la marca). Los demás: lista o invitación,
+  // sin marcos vacíos. Un texto con pasos "1. … 2. …" va en la plantilla de lista.
   const fotosReales = await cargarFotosReales(ctx, 3);
-  const giroArte = ctx.negocio.giro || ctx.negocio.perfil.queVende || '';
-  let usoAmbientacion = false;
-
-  const imagenesAnuncios = await Promise.all(
-    dato.anuncios.map(async (an, i) => {
-      if (!an.necesitaImagen) return null;
-
-      let foto: Uint8Array | null = null;
-      let fotoMime: string | undefined;
-      if (fotosReales[i]) {
-        foto = fotosReales[i].bytes;
-        fotoMime = fotosReales[i].mime;
-      } else if (giroArte) {
-        const arte = await obtenerArteSeguro(giroArte, i);
-        if (arte) {
-          foto = arte.bytes;
-          fotoMime = arte.mime;
-          usoAmbientacion = true;
-        }
-      }
-
-      const comp = await componerImagenMarca({
-        formato: 'cuadrado',
-        plantilla: i % 2 === 0 ? 'promocion' : 'foto_franja',
-        kit: ctx.kit,
-        titulo: an.tituloImagen,
-        texto: an.subtituloImagen,
-        etiqueta: an.etiquetaImagen,
-        llamada: an.boton,
-        foto,
-        fotoMime,
-        variante: i,
-        salida: foto ? 'jpeg' : 'png',
-      });
-
-      const ext = comp.mime === 'image/jpeg' ? 'jpg' : 'png';
-      return ctx.archivos.guardar({
-        nombre: `anuncio-0${i + 1}.${ext}`,
-        mime: comp.mime,
-        bytes: comp.bytes,
-        origen: 'generado',
-      });
-    }),
-  );
+  const imagenesAnuncios: (ArchivoRef | null)[] = [];
+  let k = 0;
+  for (let i = 0; i < dato.anuncios.length; i++) {
+    const an = dato.anuncios[i];
+    if (!an.necesitaImagen) {
+      imagenesAnuncios.push(null);
+      continue;
+    }
+    const esLista = /(^|\s)1[.)]\s.+\s2[.)]\s/.test(an.subtituloImagen);
+    const foto = !esLista ? (fotosReales[k] ?? null) : null;
+    const diseno = esLista
+      ? { plantilla: 'tip', variante: 1 }
+      : foto
+        ? { plantilla: k === 0 ? 'foto_franja' : 'promocion', variante: k }
+        : { plantilla: k === 0 ? 'tipografia' : 'promocion', variante: k === 0 ? 0 : 1 };
+    if (foto) k++;
+    else if (!esLista) k++;
+    const comp = await componerImagenMarca({
+      formato: 'cuadrado',
+      plantilla: diseno.plantilla,
+      kit: ctx.kit,
+      titulo: an.tituloImagen,
+      texto: an.subtituloImagen,
+      etiqueta: an.etiquetaImagen,
+      llamada: an.boton,
+      foto: foto?.bytes ?? null,
+      fotoMime: foto?.mime,
+      variante: diseno.variante,
+      salida: foto ? 'jpeg' : 'png',
+    });
+    const ext = comp.mime === 'image/jpeg' ? 'jpg' : 'png';
+    imagenesAnuncios.push(await ctx.archivos.guardar({ nombre: `anuncio-0${i + 1}.${ext}`, mime: comp.mime, bytes: comp.bytes, origen: 'generado' }));
+  }
+  const usoAmbientacion = false;
 
   await ctx.avance('Armando tu guía de anuncios…', 0.85);
 
@@ -217,20 +242,19 @@ ${REGLAS_COMUNES_F}`;
     archivoTxt,
   ];
 
-  const vista: BloqueVista[] = [
-    {
-      tipo: 'aviso',
-      tono: 'info',
-      texto:
-        'Ningún anuncio se paga ni se publica solo. Aquí tienes el texto, la imagen, el público y un presupuesto sugerido para que tú decidas si los lanzas y con cuánto.',
-    },
-  ];
-
-  if (usoAmbientacion) {
+  const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push({
+    tipo: 'aviso',
+    tono: 'info',
+    texto:
+      'Ningún anuncio se paga ni se publica solo. Aquí tienes el texto, la imagen, el público y un presupuesto sugerido para que tú decidas si los lanzas y con cuánto.',
+  });
+  if (fotosReales.length === 0) {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
-      texto: 'Estas imágenes son de ambientación; cámbialas por fotos tuyas cuando quieras: súbelas aquí en el chat.',
+      texto: 'Diseñé las imágenes con tus colores porque todavía no tengo fotos tuyas. Con una foto real de tu trabajo, un anuncio suele funcionar mejor: mándamela en el chat y lo rehago.',
     });
   }
 
@@ -273,7 +297,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tus anuncios listos',
-    contenido: { ...dato, usoAmbientacion },
+    contenido: { ...dato, usoAmbientacion, deIA: ia.deIA },
     vista,
     archivos,
     miniatura,

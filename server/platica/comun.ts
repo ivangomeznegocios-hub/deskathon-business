@@ -151,9 +151,15 @@ const esquemaPide = z.object({
   texto: z.string().min(3).max(160).describe('Qué necesitas, en una frase: "Mándame una captura de tu perfil".'),
 });
 
-const SALTAR = /(despu[eé]s|no s[eé]|luego|omitir|saltar|no tengo|ahorita no|m[aá]s tarde)/i;
-/** Botones que solo dicen "después" (sobran cuando la pantalla ya ofrece "Dejar para después"). */
-const SOLO_DESPUES = /^(despu[eé]s|luego|m[aá]s tarde|lo dejo para despu[eé]s|dejar para despu[eé]s|lo vemos despu[eé]s)[.!]*$/i;
+/**
+ * Botones que solo dicen "después" (sobran cuando la pantalla ya ofrece "Dejar para después"). "No sé" o
+ * "No tengo" son respuestas, no una forma de dejarlo para después: no cuentan (H-08).
+ */
+const SOLO_DESPUES = /^(despu[eé]s|luego|m[aá]s tarde|ahorita no|lo dejo para despu[eé]s|dejar para despu[eé]s|lo vemos despu[eé]s|omitir|saltar)[.!]*$/i;
+/** ¿Este botón es para dejarlo para después? (por su texto o por su valor "clave:despues") */
+function esBotonDespues(bt: BotonRapido): boolean {
+  return SOLO_DESPUES.test(bt.texto.trim()) || /(^|:)despues$/i.test(bt.valor.trim());
+}
 
 export interface OpcionesDecir {
   deps: Deps;
@@ -195,14 +201,18 @@ export function herramientaDecir(o: OpcionesDecir): HerramientaIA {
       const problema = revisarTexto(e.texto);
       if (problema) throw new Error(problema);
       let botones: BotonRapido[] = (e.botones ?? []).map((bt) => ({ valor: bt.valor.trim(), texto: bt.texto.trim() }));
+      // Sin botones repetidos (la pantalla los usa como llave).
+      botones = botones.filter((bt, i) => botones.findIndex((x) => x.valor === bt.valor || x.texto.toLowerCase() === bt.texto.toLowerCase()) === i);
       const tienePregunta = e.texto.includes('?');
       if (e.pide) {
         // Con una petición, la pantalla ya pone "Dejar para después": no se repite como botón.
-        botones = botones.filter((bt) => !SOLO_DESPUES.test(bt.texto));
-      } else if (botones.length > 0 && tienePregunta && !botones.some((bt) => SALTAR.test(bt.texto) || SALTAR.test(bt.valor))) {
-        // "Después" siempre vale: nunca se obliga a contestar. Lleva la clave de la pregunta ("cliente:despues").
+        botones = botones.filter((bt) => !esBotonDespues(bt));
+      } else if (botones.length > 0 && tienePregunta) {
+        // "Después" siempre vale (H-08): toda pregunta con botones lo trae, al final y una sola vez, aunque
+        // también traiga "No sé". Lleva la clave de la pregunta ("cliente:despues").
         const clave = botones.map((bt) => /^([a-z_]+):/.exec(bt.valor)?.[1]).find(Boolean);
-        botones = [...botones.slice(0, 3), { valor: clave ? `${clave}:despues` : 'despues', texto: 'Después' }];
+        const propio = botones.find(esBotonDespues);
+        botones = [...botones.filter((bt) => !esBotonDespues(bt)).slice(0, 4), propio ?? { valor: clave ? `${clave}:despues` : 'despues', texto: 'Después' }];
       }
       let tarjetas: TarjetaVerificacion[] = [];
       if (e.tarjetas?.length) {

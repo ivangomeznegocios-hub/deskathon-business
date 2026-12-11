@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { esRama, type ClaveHormiga } from '../../../shared/contrato';
 import { useEstado, type Vista } from '../estado';
 import { Resumen } from '../resumen/Resumen';
+import { Resguardo } from '../ui/Resguardo';
 import { EspacioGerenta, EspacioHormiga } from './Espacios';
 import { Ficha } from './Ficha';
 
@@ -38,14 +39,18 @@ export function Trabajo({ amplio, objetivo }: { amplio: boolean; objetivo: Objet
   if (!estado) return null;
 
   let contenido;
-  if (objetivo.resumen) contenido = <Resumen amplio={amplio} />;
-  else if (camara) contenido = <Ficha camara={camara} amplio={amplio} />;
-  else if (objetivo.hormiga && esRama(objetivo.hormiga)) contenido = <EspacioHormiga clave={objetivo.hormiga} amplio={amplio} />;
-  else contenido = <EspacioGerenta amplio={amplio} />;
+  let que;
+  if (objetivo.resumen) [contenido, que] = [<Resumen amplio={amplio} />, 'tu resumen'];
+  else if (camara) [contenido, que] = [<Ficha camara={camara} amplio={amplio} />, 'esta ficha'];
+  else if (objetivo.hormiga && esRama(objetivo.hormiga)) [contenido, que] = [<EspacioHormiga clave={objetivo.hormiga} amplio={amplio} />, 'este espacio'];
+  else [contenido, que] = [<EspacioGerenta amplio={amplio} />, 'la plática'];
 
+  // Si algo de este espacio falla al dibujarse, solo aquí sale el aviso (el hormiguero y el dock siguen).
   return (
     <div className="trabajo" ref={caja} data-vista={clave}>
-      {contenido}
+      <Resguardo llave={clave} que={que}>
+        {contenido}
+      </Resguardo>
     </div>
   );
 }

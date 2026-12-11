@@ -7,11 +7,29 @@
  */
 import type { Activo, BotonRapido, ClaveRama, PeticionDueno, TipoActivo } from '../../shared/contrato';
 import type { DecisionHormiga, FilaNegocio, PerfilNegocio } from '../tipos';
+import {
+  ciudadDeFrase,
+  ciudadDeTexto,
+  direccionDeTexto,
+  enlacesEnTexto,
+  giroDeFrase,
+  limpiarGiro,
+  nombreDeRespuesta,
+  plano,
+  redesDeTexto,
+  siNo,
+  telefonoDeTexto,
+  textoSospechoso,
+} from './datos';
+
+export { ciudadDeFrase };
 
 /* ───────────── Datos que se pueden preguntar ───────────── */
 
 export type ClavePendiente =
   | 'enlaces'
+  | 'nombre'
+  | 'giro'
   | 'donde_atiende'
   | 'ciudad'
   | 'cliente'
@@ -22,6 +40,22 @@ export type ClavePendiente =
   | 'whatsapp'
   | 'contrasenas'
   | 'logo';
+
+export const CLAVES_PENDIENTES: readonly ClavePendiente[] = [
+  'enlaces',
+  'nombre',
+  'giro',
+  'donde_atiende',
+  'ciudad',
+  'cliente',
+  'redes',
+  'pagina',
+  'enlace_pagina',
+  'marca_registrada',
+  'whatsapp',
+  'contrasenas',
+  'logo',
+];
 
 export interface Pendiente {
   clave: ClavePendiente;
@@ -34,12 +68,16 @@ export interface Pendiente {
 }
 
 const b = (clave: ClavePendiente, valor: string, texto: string): BotonRapido => ({ valor: `${clave}:${valor}`, texto });
+/** "Después" siempre vale (H-08): toda pregunta con botones lo trae, aparte de "No sé". */
+const despues = (clave: ClavePendiente): BotonRapido => b(clave, 'despues', 'Después');
 
 /**
  * Preguntas que se contestan escribiendo o subiendo algo. La pantalla ya pone "Escribirlo"/"Subir…" y
  * "Dejar para después" (que manda "Lo dejo para después."), así que estas no llevan botón "Después".
  */
 const PIDE = {
+  nombre: { tipo: 'dato', texto: 'El nombre de tu negocio' },
+  giro: { tipo: 'dato', texto: 'Qué vendes o a qué te dedicas' },
   ciudad: { tipo: 'dato', texto: 'Tu ciudad' },
   enlace_pagina: { tipo: 'dato', texto: 'El enlace de tu página' },
   whatsapp: { tipo: 'dato', texto: 'Tu número de WhatsApp' },
@@ -103,7 +141,27 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     lista.push({
       clave: 'enlaces',
       texto: '¿Tienes algo en internet que me puedas pasar? Redes, página, Google Maps, lo que sea.',
-      botones: [b('enlaces', 'nada', 'No tengo nada todavía'), b('enlaces', 'solo_whatsapp', 'Solo uso WhatsApp')],
+      botones: [b('enlaces', 'nada', 'No tengo nada todavía'), b('enlaces', 'solo_whatsapp', 'Solo uso WhatsApp'), despues('enlaces')],
+      textoLibre: true,
+    });
+  }
+
+  // Nombre y giro van en el logo, la página y todos los textos: si la frase no los trae, se preguntan.
+  if (!negocio.nombre && quiere('nombre')) {
+    lista.push({
+      clave: 'nombre',
+      texto: '¿Cómo se llama tu negocio?',
+      botones: [b('nombre', 'sin_nombre', 'Todavía no tiene nombre')],
+      pide: PIDE.nombre,
+      textoLibre: true,
+    });
+  }
+  if (!negocio.giro && quiere('giro')) {
+    lista.push({
+      clave: 'giro',
+      texto: 'Cuéntame en corto: ¿qué vendes o a qué te dedicas?',
+      botones: [],
+      pide: PIDE.giro,
       textoLibre: true,
     });
   }
@@ -113,7 +171,13 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     lista.push({
       clave: 'donde_atiende',
       texto: '¿Dónde atiendes a tus clientes?',
-      botones: [b('donde_atiende', 'local', 'En mi local'), b('donde_atiende', 'domicilio', 'A domicilio'), b('donde_atiende', 'en_linea', 'Solo en línea')],
+      botones: [
+        b('donde_atiende', 'local', 'En mi local'),
+        b('donde_atiende', 'domicilio', 'A domicilio'),
+        b('donde_atiende', 'en_linea', 'Solo en línea'),
+        despues('donde_atiende'),
+      ],
+      textoLibre: true,
     });
   }
 
@@ -132,7 +196,8 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     lista.push({
       clave: 'cliente',
       texto: '¿A quién le vendes más?',
-      botones: [b('cliente', 'personas', 'A personas'), b('cliente', 'empresas', 'A empresas'), b('cliente', 'ambos', 'A los dos')],
+      botones: [b('cliente', 'personas', 'A personas'), b('cliente', 'empresas', 'A empresas'), b('cliente', 'ambos', 'A los dos'), despues('cliente')],
+      textoLibre: true,
     });
   }
 
@@ -141,7 +206,7 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     lista.push({
       clave: 'redes',
       texto: '¿Usas alguna red social para tu negocio? Si sí, pégame el enlace.',
-      botones: [b('redes', 'no', 'No uso redes todavía'), b('redes', 'solo_whatsapp', 'Solo WhatsApp')],
+      botones: [b('redes', 'no', 'No uso redes todavía'), b('redes', 'solo_whatsapp', 'Solo WhatsApp'), despues('redes')],
       textoLibre: true,
     });
   }
@@ -151,7 +216,8 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
       lista.push({
         clave: 'pagina',
         texto: '¿Tienes página web?',
-        botones: [b('pagina', 'si', 'Sí tengo'), b('pagina', 'no', 'No tengo todavía'), b('pagina', 'no_se', 'No sé')],
+        botones: [b('pagina', 'si', 'Sí tengo'), b('pagina', 'no', 'No tengo todavía'), b('pagina', 'no_se', 'No sé'), despues('pagina')],
+        textoLibre: true,
       });
     } else if (perfil.notas.pagina === 'si' && quiere('enlace_pagina')) {
       lista.push({
@@ -168,7 +234,8 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     lista.push({
       clave: 'marca_registrada',
       texto: '¿Tu marca está registrada?',
-      botones: [b('marca_registrada', 'si', 'Sí'), b('marca_registrada', 'no', 'No'), b('marca_registrada', 'no_se', 'No sé')],
+      botones: [b('marca_registrada', 'si', 'Sí'), b('marca_registrada', 'no', 'No'), b('marca_registrada', 'no_se', 'No sé'), despues('marca_registrada')],
+      textoLibre: true,
     });
   }
 
@@ -186,7 +253,8 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     lista.push({
       clave: 'contrasenas',
       texto: '¿Quién tiene las contraseñas de tus cuentas?',
-      botones: [b('contrasenas', 'yo', 'Yo'), b('contrasenas', 'otra', 'Otra persona'), b('contrasenas', 'no_se', 'No sé')],
+      botones: [b('contrasenas', 'yo', 'Yo'), b('contrasenas', 'otra', 'Otra persona'), b('contrasenas', 'no_se', 'No sé'), despues('contrasenas')],
+      textoLibre: true,
     });
   }
 
@@ -208,70 +276,24 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
 export interface ParcheDatos {
   negocio?: Partial<Pick<FilaNegocio, 'nombre' | 'giro' | 'tipo' | 'cliente' | 'ciudad' | 'whatsapp'>>;
   perfil?: Partial<PerfilNegocio>;
-  /** Enlace que pegó el dueño. */
-  enlace?: string;
+  /** Enlaces que pegó el dueño (se registran como suyos). */
+  enlaces?: string[];
 }
 
-/** "222 123 4567" → "522221234567". null si no parece un número. */
+/** "222 123 4567" → "522221234567". null si no hay un número válido (nunca se completa ni se corrige). */
 export function normalizarWhatsapp(texto: string): string | null {
-  let d = texto.replace(/\D/g, '');
-  if (d.startsWith('00')) d = d.slice(2);
-  if (d.length === 10) d = `52${d}`;
-  if (d.length === 13 && d.startsWith('521')) d = `52${d.slice(3)}`;
-  return d.length >= 11 && d.length <= 15 ? d : null;
-}
-
-/**
- * Ciudades y estados de México que se reconocen en la frase del dueño ("…en Puebla, se llama…").
- * Lista cerrada a propósito: si no está aquí, se pregunta (nunca adivinamos una ciudad).
- */
-const CIUDADES_MX = [
-  'Ciudad de México', 'CDMX', 'Guadalajara', 'Zapopan', 'Tlaquepaque', 'Monterrey', 'San Pedro Garza García', 'Puebla',
-  'Cholula', 'Atlixco', 'Tehuacán', 'Querétaro', 'San Juan del Río', 'Mérida', 'Cancún', 'Playa del Carmen', 'Tulum',
-  'Chetumal', 'León', 'Celaya', 'Irapuato', 'Guanajuato', 'San Miguel de Allende', 'Tijuana', 'Mexicali', 'Ensenada',
-  'Toluca', 'Metepec', 'Naucalpan', 'Ecatepec', 'Nezahualcóyotl', 'Texcoco', 'Morelia', 'Uruapan', 'Oaxaca', 'Veracruz',
-  'Xalapa', 'Córdoba', 'Orizaba', 'Coatzacoalcos', 'Aguascalientes', 'San Luis Potosí', 'Chihuahua', 'Ciudad Juárez',
-  'Saltillo', 'Torreón', 'Hermosillo', 'Ciudad Obregón', 'Culiacán', 'Mazatlán', 'Acapulco', 'Cuernavaca', 'Pachuca',
-  'Tlaxcala', 'Durango', 'Zacatecas', 'Tepic', 'Puerto Vallarta', 'Colima', 'Manzanillo', 'Villahermosa',
-  'Tuxtla Gutiérrez', 'San Cristóbal de las Casas', 'Campeche', 'La Paz', 'Los Cabos', 'Reynosa', 'Matamoros',
-  'Nuevo Laredo', 'Tampico', 'Ciudad Victoria', 'Taxco',
-];
-/** Estados: solo con "en …" o "desde …" (con "de …" se confunden con calles: "calle de Hidalgo"). */
-const ESTADOS_MX = [
-  'Estado de México', 'Jalisco', 'Nuevo León', 'Yucatán', 'Quintana Roo', 'Baja California Sur', 'Baja California',
-  'Sonora', 'Sinaloa', 'Michoacán', 'Guerrero', 'Hidalgo', 'Morelos', 'Chiapas', 'Tabasco', 'Tamaulipas', 'Coahuila',
-  'Nayarit',
-];
-
-const sinAcentos = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const LUGARES = [
-  ...CIUDADES_MX.map((nombre) => ({ nombre, conDe: true })),
-  ...ESTADOS_MX.map((nombre) => ({ nombre, conDe: false })),
-].sort((a, b) => b.nombre.length - a.nombre.length);
-
-/** La ciudad que el dueño menciona en su frase ("en Puebla", "de Monterrey"), solo si es una conocida. */
-export function ciudadDeFrase(frase: string): string | null {
-  const plana = ` ${sinAcentos(frase).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ')} `;
-  for (const { nombre, conDe } of LUGARES) {
-    const c = sinAcentos(nombre);
-    if (plana.includes(` en ${c} `) || plana.includes(` desde ${c} `) || (conDe && (plana.includes(` de ${c} `) || plana.includes(` en la ${c} `)))) {
-      return nombre === 'CDMX' ? 'Ciudad de México' : nombre;
-    }
-  }
-  return null;
+  return telefonoDeTexto(texto)?.whatsapp ?? null;
 }
 
 /** Primer enlace de un texto. */
 export function enlaceEn(texto: string): string | null {
-  const m = /(https?:\/\/[^\s<>"']+|(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|mx|net|org|com\.mx|shop|store|site|app|io)(?:\/[^\s<>"']*)?)/i.exec(texto);
-  if (!m) return null;
-  const crudo = m[1].replace(/[),.;]+$/, '');
-  return /^https?:\/\//i.test(crudo) ? crudo : `https://${crudo}`;
+  return enlacesEnTexto(texto)[0] ?? null;
 }
 
 const OMITIR = /^(despues|después|no_se|no sé|luego|omitir|saltar)$/i;
 /** Respuestas escritas que significan "después" (la pantalla manda "Lo dejo para después."). */
-const OMITIR_TEXTO = /^(lo dejo para despu[eé]s|lo vemos despu[eé]s|despu[eé]s|luego|m[aá]s tarde|ahorita no|omitir|saltar)[.!]*$/i;
+const OMITIR_TEXTO =
+  /^(?:(?:no s[eé]|pues|bueno|ok|mejor|mmm+)[,.]?\s*)?(?:lo dejo para despu[eé]s|lo dejamos para despu[eé]s|lo vemos despu[eé]s|eso lo vemos despu[eé]s|despu[eé]s lo vemos|despu[eé]s te (?:digo|lo paso|paso)|luego te (?:digo|lo paso|paso)|despu[eé]s|luego|m[aá]s tarde|ahorita no|al rato|omitir|saltar|siguiente|paso|s[aá]ltatela|s[aá]ltala|s[aá]ltalo)[.!]*$/i;
 /** ¿El dueño lo dejó para después? (por el botón que tocó o por lo que escribió) */
 export function esParaDespues(valorBoton: string | null, texto: string): boolean {
   if (valorBoton && /(^|:)despues$/i.test(valorBoton)) return true;
@@ -279,62 +301,195 @@ export function esParaDespues(valorBoton: string | null, texto: string): boolean
 }
 /** Preguntas donde "No sé" es una respuesta que se guarda (no es omitir). */
 const CON_NO_SE: ClavePendiente[] = ['pagina', 'marca_registrada', 'contrasenas'];
+/** "No sé" escrito, sin más. */
+const SOLO_NO_SE = /^(?:no s[eé]|no lo s[eé]|ni idea|no estoy segur[oa]|qui[eé]n sabe|no tengo idea|no me acuerdo)[.!,]*$/i;
 
 /**
- * Lee la respuesta a una pregunta. `valor` es lo que va después de "clave:" en el botón, o null
- * si el dueño escribió. Devuelve null si no se entendió (la IA real lo interpreta mejor).
+ * Lee la respuesta a una pregunta. `valorBoton` es lo que va después de "clave:" en el botón, o null si el
+ * dueño escribió. Lo escrito se limpia (server/platica/datos.ts): "Estamos en Puebla, en la colonia La Paz"
+ * guarda ciudad "Puebla" y dirección "Colonia La Paz, Puebla". Devuelve null si no se entendió con seguridad
+ * (entonces no se guarda nada: se le vuelve a preguntar una vez, o lo interpreta la IA).
  */
 export function interpretar(clave: ClavePendiente, valorBoton: string | null, texto: string): ParcheDatos | null {
   const omitirlo: ParcheDatos = { perfil: { notas: { [`omitido_${clave}`]: 'despues' } } };
   const libre = texto.trim();
-  const valor = valorBoton ?? (OMITIR_TEXTO.test(libre) ? 'despues' : null);
-  if (valor && OMITIR.test(valor) && !(CON_NO_SE.includes(clave) && /^no[_ ]s[eé]$/i.test(valor))) return omitirlo;
+  if (valorBoton) {
+    if (OMITIR.test(valorBoton) && !(CON_NO_SE.includes(clave) && /^no[_ ]s[eé]$/i.test(valorBoton))) return omitirlo;
+    return porBoton(clave, valorBoton);
+  }
+  if (!libre) return null;
+  if (OMITIR_TEXTO.test(libre)) return omitirlo;
+  if (SOLO_NO_SE.test(libre)) return CON_NO_SE.includes(clave) ? porBoton(clave, 'no_se') : omitirlo;
+  return porTexto(clave, libre);
+}
+
+function porBoton(clave: ClavePendiente, valor: string): ParcheDatos | null {
   switch (clave) {
-    case 'enlaces': {
+    case 'enlaces':
       if (valor === 'nada') return { perfil: { redesQueUsa: [], notas: { pagina: 'no' } } };
       if (valor === 'solo_whatsapp') return { perfil: { redesQueUsa: ['whatsapp'], notas: { pagina: 'no' } } };
-      const enlace = enlaceEn(libre);
-      return enlace ? { enlace } : null;
-    }
+      return null;
+    case 'nombre':
+      return valor === 'sin_nombre' ? { perfil: { notas: { omitido_nombre: 'sin_nombre' } } } : null;
     case 'donde_atiende':
-      if (valor === 'local') return { negocio: { tipo: 'fisico' }, perfil: { atiendeEnZona: true } };
-      if (valor === 'domicilio') return { negocio: { tipo: 'fisico' }, perfil: { atiendeEnZona: true } };
+      if (valor === 'local' || valor === 'domicilio') return { negocio: { tipo: 'fisico' }, perfil: { atiendeEnZona: true } };
       if (valor === 'en_linea') return { negocio: { tipo: 'en_linea' }, perfil: { atiendeEnZona: false } };
+      if (valor === 'mixto') return { negocio: { tipo: 'mixto' }, perfil: { atiendeEnZona: true } };
       return null;
-    case 'ciudad':
-      return libre && libre.length <= 60 && !valor ? { negocio: { ciudad: libre.replace(/[.!]+$/, '') } } : null;
     case 'cliente':
-      if (valor === 'personas' || valor === 'empresas' || valor === 'ambos') return { negocio: { cliente: valor } };
-      return null;
-    case 'redes': {
+      return valor === 'personas' || valor === 'empresas' || valor === 'ambos' ? { negocio: { cliente: valor } } : null;
+    case 'redes':
       if (valor === 'no') return { perfil: { redesQueUsa: [] } };
       if (valor === 'solo_whatsapp') return { perfil: { redesQueUsa: ['whatsapp'] } };
-      const enlace = enlaceEn(libre);
-      return enlace ? { enlace } : null;
-    }
+      return null;
     case 'pagina':
-      if (valor === 'si' || valor === 'no' || valor === 'no_se') return { perfil: { notas: { pagina: valor } } };
-      return null;
-    case 'enlace_pagina': {
-      const enlace = enlaceEn(libre);
-      return enlace ? { enlace } : null;
-    }
+      return valor === 'si' || valor === 'no' || valor === 'no_se' ? { perfil: { notas: { pagina: valor } } } : null;
     case 'marca_registrada':
-      if (valor === 'si' || valor === 'no' || valor === 'no_se') return { perfil: { marcaRegistrada: valor } };
-      return null;
-    case 'whatsapp': {
-      const numero = normalizarWhatsapp(libre);
-      return numero ? { negocio: { whatsapp: numero } } : null;
-    }
+      return valor === 'si' || valor === 'no' || valor === 'no_se' ? { perfil: { marcaRegistrada: valor } } : null;
     case 'contrasenas':
       if (valor === 'yo') return { perfil: { quienTieneContrasenas: 'El dueño' } };
       if (valor === 'otra') return { perfil: { quienTieneContrasenas: 'Otra persona' } };
       if (valor === 'no_se') return { perfil: { quienTieneContrasenas: 'No sabe' } };
       return null;
     case 'logo':
-      if (valor === 'no') return { perfil: { notas: { logo: 'no' } } };
+      return valor === 'no' ? { perfil: { notas: { logo: 'no' } } } : null;
+    default:
       return null;
   }
+}
+
+/** Empieza diciendo que no ("No, no uso…", "Nel"), sin un "pero" que lo voltee. */
+function diceQueNo(p: string): boolean {
+  return /^(?:no|nop|nel|ninguna|ninguno|nada|todavia no|aun no)\b/.test(p) && !/\bpero\b/.test(p);
+}
+
+/** Lee lo que el dueño escribió (sin botón). */
+function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
+  const p = plano(libre);
+  const sn = siNo(libre);
+  const enlaces = enlacesEnTexto(libre);
+  switch (clave) {
+    case 'enlaces':
+    case 'redes': {
+      const sinPagina = clave === 'enlaces' && /\bno tengo (?:pagina|sitio|web)\b/.test(p) ? { pagina: 'no' } : undefined;
+      if (enlaces.length) return { enlaces, ...(sinPagina ? { perfil: { notas: sinPagina } } : {}) };
+      if (/\b(?:solo|nada mas|nomas|puro)\b.*\bwhats/.test(p)) return { perfil: { redesQueUsa: ['whatsapp'], ...(clave === 'enlaces' ? { notas: { pagina: 'no' } } : {}) } };
+      const redes = redesDeTexto(libre);
+      if (redes.length && !diceQueNo(p)) return { perfil: { redesQueUsa: redes, ...(sinPagina ? { notas: sinPagina } : {}) } };
+      if (diceQueNo(p) || /\b(?:no tengo|no uso|no manejo)\b/.test(p)) return { perfil: { redesQueUsa: [], ...(clave === 'enlaces' ? { notas: { pagina: 'no' } } : {}) } };
+      return null;
+    }
+    case 'nombre': {
+      const nombre = nombreDeRespuesta(libre);
+      if (nombre) return { negocio: { nombre } };
+      if (/\b(?:no tiene|todavia no|aun no|sin nombre|no le he puesto|no le hemos puesto|ninguno)\b/.test(p)) return { perfil: { notas: { omitido_nombre: 'sin_nombre' } } };
+      return null;
+    }
+    case 'giro': {
+      const deFrase = giroDeFrase(libre);
+      const corto = !deFrase && libre.split(/\s+/).length <= 8 ? limpiarGiro(libre) : null;
+      const giro = deFrase?.giro ?? corto;
+      if (!giro) return null;
+      const queVende = deFrase ? deFrase.queVende : corto;
+      return { negocio: { giro }, ...(queVende ? { perfil: { queVende } } : {}) };
+    }
+    case 'donde_atiende': {
+      const linea = /\b(?:en linea|internet|online|por redes|por whats(?:app)?|por mensaje|envios|paqueteria|mercado libre|amazon|a todo el pais|a toda la republica|toda la republica|todo mexico)\b/.test(p);
+      const local = /\b(?:local|tienda|taller|consultorio|oficina|establecimiento|sucursal|puesto|bodega|fonda|restaurante|salon|estetica|mercado(?! libre))\b/.test(p);
+      const domicilio = /\b(?:domicilio|a casa|a su casa|a sus casas|voy a|vamos a|llevo|llevamos|entrego|entregamos|a donde me digan)\b/.test(p);
+      const casa = /\b(?:mi casa|desde casa|en casa)\b/.test(p);
+      const enZona = local || domicilio || casa;
+      if (linea && !enZona) return { negocio: { tipo: 'en_linea' }, perfil: { atiendeEnZona: false } };
+      if (enZona) return { negocio: { tipo: linea ? 'mixto' : 'fisico' }, perfil: { atiendeEnZona: true } };
+      // "En Puebla": atiende en su zona.
+      const ciudad = libre.split(/\s+/).length <= 6 ? ciudadDeTexto(libre) : null;
+      return ciudad ? { negocio: { tipo: 'fisico', ciudad }, perfil: { atiendeEnZona: true } } : null;
+    }
+    case 'ciudad': {
+      const ciudad = ciudadDeTexto(libre);
+      if (!ciudad) return null;
+      const direccion = direccionDeTexto(libre, ciudad);
+      return { negocio: { ciudad }, ...(direccion ? { perfil: { direccion } } : {}) };
+    }
+    case 'cliente': {
+      const empresas = /\b(?:empresa|empresas|negocios|companias|corporativos|oficinas|restaurantes|hoteles|tiendas|escuelas|fabricas|industrias|distribuidores|mayoreo|mayoristas)\b/.test(p);
+      const personas = /\b(?:persona|personas|gente|publico|particulares|clientes finales|familias|novias|mamas|senoras|jovenes|ninos|mujeres|hombres|vecinos|menudeo|consumidor|consumidores)\b/.test(p);
+      const cliente = /\b(?:los dos|ambos|las dos|a todos|de todo)\b/.test(p) || (empresas && personas) ? 'ambos' : empresas ? 'empresas' : personas ? 'personas' : null;
+      if (!cliente) return null;
+      // En sus palabras, si dijo algo más que "a personas" ("A novias que se van a casar").
+      const publico = publicoDeTexto(libre);
+      return { negocio: { cliente }, ...(publico ? { perfil: { publico } } : {}) };
+    }
+    case 'pagina': {
+      if (enlaces.length) return { enlaces, perfil: { notas: { pagina: 'si' } } };
+      const redes = redesDeTexto(libre).filter((r) => r !== 'whatsapp');
+      if (redes.length && !/\b(?:pagina|web|sitio|dominio)\b/.test(p)) return { perfil: { notas: { pagina: 'no' }, redesQueUsa: redesDeTexto(libre) } };
+      if (sn) return { perfil: { notas: { pagina: sn } } };
+      if (/\b(?:no tengo|ninguna)\b/.test(p)) return { perfil: { notas: { pagina: 'no' } } };
+      return null;
+    }
+    case 'enlace_pagina':
+      if (enlaces.length) return { enlaces };
+      if (diceQueNo(p) || /\b(?:no la (?:encuentro|tengo|se)|no me acuerdo|ya no)\b/.test(p)) return { perfil: { notas: { omitido_enlace_pagina: 'despues' } } };
+      return null;
+    case 'marca_registrada':
+      if (/\b(?:en tramite|tramitando|la estoy registrando|la estamos registrando|en proceso)\b/.test(p)) return { perfil: { marcaRegistrada: 'no', notas: { marca_en_tramite: 'si' } } };
+      return sn ? { perfil: { marcaRegistrada: sn } } : null;
+    case 'whatsapp': {
+      const tel = telefonoDeTexto(libre);
+      if (tel) return { negocio: { whatsapp: tel.whatsapp } };
+      if (diceQueNo(p) || /\b(?:no tengo|no uso)\b/.test(p)) return { perfil: { notas: { omitido_whatsapp: 'no_tiene' } } };
+      return null;
+    }
+    case 'contrasenas': {
+      if (/^(?:yo|yo mism[oa]|soy yo|mias|las tengo yo|yo las tengo)\b/.test(p) || /\byo las (?:tengo|manejo|guardo)\b/.test(p)) return { perfil: { quienTieneContrasenas: 'El dueño' } };
+      if (
+        /\b(?:mi|mis|nuestro|nuestra|el|la) (?:hijo|hija|hijos|sobrino|sobrina|esposo|esposa|hermano|hermana|socio|socia|primo|prima|amigo|amiga|novio|novia|empleado|empleada|disenador|disenadora|agencia|community|contador|contadora)\b/.test(p) ||
+        /\b(?:otra persona|alguien mas|el que me (?:la|lo|las) hizo|quien me (?:la|lo|las) hizo)\b/.test(p)
+      ) {
+        return { perfil: { quienTieneContrasenas: 'Otra persona' } };
+      }
+      if (sn === 'no_se' || /\b(?:no se|ni idea|no me acuerdo|se me olvido|se me olvidaron|las perdi|no las tengo)\b/.test(p)) return { perfil: { quienTieneContrasenas: 'No sabe' } };
+      return null;
+    }
+    case 'logo':
+      // Un "sí" escrito no basta: el logo se sube con el botón (se le vuelve a pedir una vez).
+      return sn === 'no' || /\b(?:no tengo|todavia no|aun no|ninguno)\b/.test(p) ? { perfil: { notas: { logo: 'no' } } } : null;
+    default:
+      return null;
+  }
+}
+
+/** "A novias que se van a casar" → "Novias que se van a casar". null si solo dijo "a personas" o no se puede usar. */
+function publicoDeTexto(libre: string): string | null {
+  const t = libre
+    .trim()
+    .replace(/^(?:(?:pues|bueno|mmm+|este)[,\s]+)*/i, '')
+    .replace(/^(?:a|al|a\s+la|a\s+los|a\s+las)\s+/i, '')
+    .replace(/[.!]+$/, '')
+    .trim();
+  const palabras = t.split(/\s+/).filter(Boolean);
+  if (palabras.length < 3 || t.length > 120 || enlacesEnTexto(t).length || /[?¿@\d]/.test(t) || textoSospechoso(t)) return null;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/**
+ * Lo que el dueño soltó de paso en cualquier respuesta ("En mi local de Puebla, en la colonia La Paz",
+ * "mi whats es 222 123 4567"). Solo llena lo que todavía falta: nunca cambia algo que ya estaba.
+ */
+export function datosDePaso(libre: string, negocio: FilaNegocio, perfil: PerfilNegocio = negocio.perfil ?? {}): ParcheDatos | null {
+  const parche: ParcheDatos = { negocio: {}, perfil: {} };
+  const ciudad = negocio.ciudad ?? ciudadDeFrase(libre);
+  if (!negocio.ciudad && ciudad) parche.negocio!.ciudad = ciudad;
+  if (!perfil.direccion) {
+    const direccion = direccionDeTexto(libre, ciudad);
+    if (direccion) parche.perfil!.direccion = direccion;
+  }
+  const tel = telefonoDeTexto(libre);
+  if (tel && /whats|wasap|guasap|wats/i.test(libre) && !negocio.whatsapp) parche.negocio!.whatsapp = tel.whatsapp;
+  else if (tel && !perfil.telefono && /tel[eé]fono|n[uú]mero|cel|llam/i.test(libre)) parche.perfil!.telefono = tel.bonito;
+  const vacio = !Object.keys(parche.negocio!).length && !Object.keys(parche.perfil!).length;
+  return vacio ? null : parche;
 }
 
 /** "donde_atiende:local" → { clave, valor }. null si el botón no es de una pregunta conocida. */
@@ -343,8 +498,7 @@ export function leerBoton(boton: string | null | undefined): { clave: ClavePendi
   const i = boton.indexOf(':');
   if (i < 0) return null;
   const clave = boton.slice(0, i) as ClavePendiente;
-  const conocidas: ClavePendiente[] = ['enlaces', 'donde_atiende', 'ciudad', 'cliente', 'redes', 'pagina', 'enlace_pagina', 'marca_registrada', 'whatsapp', 'contrasenas', 'logo'];
-  return conocidas.includes(clave) ? { clave, valor: boton.slice(i + 1) } : null;
+  return CLAVES_PENDIENTES.includes(clave) ? { clave, valor: boton.slice(i + 1) } : null;
 }
 
 /* ───────────── A quién llamar (plan §5) ───────────── */

@@ -8,7 +8,7 @@
 import type { Archivos, LecturaPagina } from '../tipos';
 import { agrupar, coloresDeCss, esColorDeMarca, hexARgb, rgbAHex } from './colores';
 import { medir, type MedicionVelocidad } from './pagespeed';
-import { decodificar, normalizarDireccion, traer, conTope } from './red';
+import { decodificar, normalizarDireccion, traer, conTope, rastro } from './red';
 import { correosEnTexto, formatoTelefono, htmlATexto, limpiar, telefonoMx, telefonosEnTexto } from './texto';
 
 export interface DatosNegocioPagina {
@@ -659,6 +659,7 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
     o.velocidad === false ? Promise.resolve(null) : conTope(medir(direccion, { tiempoMs: Math.max(5_000, tope - 3_000) }), tope - 1_000, null);
 
   let r = await traer(direccion, { tiempoMs: Math.min(15_000, tope), maxBytes: 2_500_000, permitirInternas: o.permitirInternas });
+  rastro('página', direccion, r.ok ? `respondió ${r.estado}` : r.motivo, `${Date.now() - inicio} ms`);
   // Si dio https y no abrió, probamos http (algunas páginas viejas no tienen candado).
   if (!r.ok && /^https:/i.test(direccion) && r.motivo === 'sin_respuesta') {
     const alterna = direccion.replace(/^https:/i, 'http:');
@@ -689,6 +690,7 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
       return x.ok && x.estado < 400 ? decodificar(x) : '';
     }),
   );
+  rastro('página', direccion, `hojas de estilo (${hojas.length})`, `${Date.now() - inicio} ms`);
   const css = `${a.cssEnLinea}\n${hojas.join('\n')}`;
   const colores = coloresDePagina(a.temaColor, css);
   const tipografias = tipografiasDe(html, css);
@@ -745,6 +747,7 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
   // Velocidad.
   const restante = Math.max(1_000, tope - (Date.now() - inicio));
   const v = await conTope(velocidad, restante, null);
+  rastro('página', direccion, `velocidad: ${v ? (v.ok ? v.medicion.puntaje : v.motivo) : 'sin respuesta'}`, `${Date.now() - inicio} ms`);
   if (v?.ok) {
     const m: MedicionVelocidad = v.medicion;
     lectura.velocidadMovil = m.puntaje;
@@ -764,6 +767,7 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
     lectura.motivoVelocidad = v ? v.detalle : o.velocidad === false ? 'No se pidió medir la velocidad.' : 'La medición de velocidad no terminó a tiempo.';
   }
   await Promise.all(tareas);
+  rastro('página', direccion, `logo y captura guardados`, `${Date.now() - inicio} ms`);
   lectura.leidoEn = new Date().toISOString();
   return lectura;
 }

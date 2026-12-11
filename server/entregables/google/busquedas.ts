@@ -6,121 +6,101 @@
 import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
-import {
-  REGLAS_COMUNES_F,
-  construirResumenDatos,
-  guardarArchivoTexto,
-  nombreNegocio,
-  truncar,
-} from '../redes/comun';
+import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, nombreNegocio, truncar } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
+import { categoriaGoogleSugerida, datosBase, normalizar, ofertaBreve } from '../redes/negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaBusquedas = z.object({
-  explicacion: z.string().min(20).max(420),
+  explicacion: z.string().describe('2 frases sencillas: por qué importan estas búsquedas.'),
   busquedas: z
     .array(
       z.object({
-        busqueda: z.string().min(3).max(90),
-        comoEstasHoy: z.string().min(4).max(140),
-        queTextoUsar: z.string().min(8).max(200),
+        busqueda: z.string().describe('Tal cual la escribiría un cliente en Google, en minúsculas salvo nombres propios.'),
+        comoEstasHoy: z.string().describe('Solo lo que dicen los hallazgos o "Por comprobar". Máximo 120 caracteres.'),
+        queTextoUsar: z.string().describe('Qué texto poner y dónde (página, ficha, perfiles). Máximo 180 caracteres.'),
       }),
     )
-    .min(5)
-    .max(8),
-  frasesParaCopiar: z
-    .array(
-      z.object({
-        donde: z.string().min(3).max(70),
-        texto: z.string().min(10).max(240),
-      }),
-    )
-    .min(2)
-    .max(4),
+    .describe('Entre 5 y 8, sin repetir.'),
+  frasesParaCopiar: z.array(z.object({ donde: z.string(), texto: z.string() })).describe('2 a 4 frases listas para pegar.'),
 });
 
 type DatoBusquedas = z.infer<typeof EsquemaBusquedas>;
 
+function minus(t: string): string {
+  return /^[A-ZÁÉÍÓÚÑ]{2,}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
+}
+
 function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
-  const nombre = nombreNegocio(ctx);
-  const ciudad = ctx.negocio.ciudad?.trim() || null;
-  const enCiudad = ciudad ? ` en ${ciudad}` : '';
-  const giro = (ctx.negocio.giro || ctx.negocio.perfil.queVende || 'servicios locales').toLowerCase();
-  const productos = ctx.negocio.perfil.productos ?? [];
-  const p1 = productos[0]?.nombre.toLowerCase() ?? giro;
-  const p2 = productos[1]?.nombre.toLowerCase() ?? null;
-  const p3 = productos[2]?.nombre.toLowerCase() ?? null;
-  const tieneFicha = Boolean(ctx.lecturas.google);
-
+  const base = datosBase(ctx);
+  const tieneFicha = Boolean(ctx.lecturas.google) || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
+  const { categoria } = categoriaGoogleSugerida(ctx, base);
+  const cat = minus(categoria);
+  const en = base.enCiudad;
   const hallazgoGoogle = ctx.hallazgos.find((h) => /google|aparec|busc/i.test(h.resumen));
-  const estadoGiro = hallazgoGoogle
-    ? truncar(hallazgoGoogle.resumen, 90)
-    : tieneFicha
-      ? 'Por fortalecer con tu ficha completa y tu página'
-      : 'Aún sin ficha completa ni página propia';
+  const estadoGiro = hallazgoGoogle ? truncar(hallazgoGoogle.resumen, 110) : tieneFicha ? 'Por comprobar: con tu ficha completa es más fácil salir.' : 'Hoy es difícil que salgas: todavía no tienes ficha en Google.';
 
-  const busquedas: DatoBusquedas['busquedas'] = [
+  const lista: DatoBusquedas['busquedas'] = [
     {
-      busqueda: nombre,
-      comoEstasHoy: tieneFicha || ctx.activos.length > 0 ? 'Apareces por tus perfiles o ficha' : 'Por confirmar cuando publiques tu página y ficha',
-      queTextoUsar: `Usa siempre "${nombre}" igual en tu página, tu ficha de Google y tus redes.`,
+      busqueda: base.nombre,
+      comoEstasHoy: tieneFicha ? 'Tu ficha de Google debería salir primero.' : 'Por comprobar: sin ficha, puede que no salgas ni con tu nombre.',
+      queTextoUsar: `Escribe tu nombre siempre igual ("${base.nombre}") en tu ficha, tu página y tus redes.`,
     },
     {
-      busqueda: `${p1}${enCiudad}`,
+      busqueda: `${cat}${en}`,
       comoEstasHoy: estadoGiro,
-      queTextoUsar: `Incluye la frase exacta "${p1}${enCiudad}" en el título de tu página y en la descripción de Google.`,
+      queTextoUsar: `Usa "${cat}${en}" como categoría y en el primer renglón de tu descripción de Google.`,
     },
     {
-      busqueda: `${giro}${enCiudad}`,
-      comoEstasHoy: 'Por posicionar',
-      queTextoUsar: `Pon "${giro}${enCiudad}" en los primeros dos renglones de tu ficha de Google y biografías.`,
+      busqueda: `${minus(ofertaBreve(base, 24))}${en}`,
+      comoEstasHoy: 'Por comprobar.',
+      queTextoUsar: `Pon "${minus(ofertaBreve(base, 24))}" en el título de tu página y en tu bio de redes.`,
     },
     {
-      busqueda: `${p1} cerca de mí`,
-      comoEstasHoy: tieneFicha ? 'Puedes salir en Maps al completar horario y fotos' : 'Requiere abrir y completar tu ficha de Google',
-      queTextoUsar: 'Completa dirección, horario, categoría principal y pide reseñas a tus clientes.',
-    },
-    {
-      busqueda: `cotizar ${p1}${enCiudad}`,
-      comoEstasHoy: 'Por posicionar',
-      queTextoUsar: `Agrega en tu página una sección clara de "Cotiza ${p1}${enCiudad} por WhatsApp".`,
+      busqueda: `${cat} cerca de mí`,
+      comoEstasHoy: tieneFicha ? 'Por comprobar: depende de tu ficha completa y tus reseñas.' : 'Para salir aquí necesitas tu ficha de Google.',
+      queTextoUsar: 'Completa dirección o zona, horario y fotos en tu ficha, y pide reseñas a tus clientes.',
     },
   ];
+  for (const p of base.productos.slice(0, 3)) {
+    lista.push({
+      busqueda: `${minus(p)}${en}`,
+      comoEstasHoy: 'Por comprobar.',
+      queTextoUsar: `Agrégalo como servicio en tu ficha y dedícale una publicación al mes con la frase "${minus(p)}${en}".`,
+    });
+  }
+  if (base.esEmpresas) {
+    lista.push({
+      busqueda: `proveedor de ${sustantivoDe(base.oferta)}${en}`,
+      comoEstasHoy: 'Por comprobar.',
+      queTextoUsar: 'Di claro en tu página a qué tipo de empresas atiendes y cómo se pide una cotización.',
+    });
+  }
 
-  if (p2) {
-    busquedas.push({
-      busqueda: `${p2}${enCiudad}`,
-      comoEstasHoy: 'Por posicionar',
-      queTextoUsar: `Agrégalo en la lista de servicios de Google y dedícale una publicación al mes.`,
-    });
-  }
-  if (p3) {
-    busquedas.push({
-      busqueda: `${p3}${enCiudad}`,
-      comoEstasHoy: 'Por posicionar',
-      queTextoUsar: `Inclúyelo como servicio en tu ficha y en la sección de productos de tu página.`,
-    });
-  } else {
-    busquedas.push({
-      busqueda: `${p1} a domicilio${enCiudad}`,
-      comoEstasHoy: 'Por comprobar',
-      queTextoUsar: 'Solo úsalo si sí entregas a domicilio: menciónalo claro en tu descripción.',
-    });
-  }
+  const vistas = new Set<string>();
+  const busquedas = lista.filter((b) => {
+    const k = normalizar(b.busqueda);
+    if (vistas.has(k)) return false;
+    vistas.add(k);
+    return true;
+  });
 
   return {
-    explicacion: `Cuando alguien necesita lo que vendes, escribe frases sencillas en Google. Si esas mismas palabras aparecen de forma natural en tu página, tu ficha de Google y tus perfiles, es mucho más fácil que te encuentren a ti.`,
-    busquedas: busquedas.slice(0, 7),
+    explicacion:
+      'Cuando alguien necesita lo que haces, escribe frases sencillas en Google. Si esas mismas palabras aparecen en tu ficha, tu página y tus perfiles, es más fácil que te encuentren a ti.',
+    busquedas: busquedas.slice(0, 8),
     frasesParaCopiar: [
-      {
-        donde: 'Título principal de tu página',
-        texto: `${nombre} · ${p1.charAt(0).toUpperCase() + p1.slice(1)}${enCiudad}`,
-      },
-      {
-        donde: 'Inicio de tu ficha de Google y perfiles',
-        texto: `En ${nombre} hacemos ${p1}${p2 ? ` y ${p2}` : ''}${enCiudad}. Cotiza fácil y directo.`,
-      },
+      { donde: 'Título de tu página', texto: `${base.nombre} · ${base.ofertaTitulo}${en}` },
+      { donde: 'Primer renglón de tu ficha de Google', texto: `${base.nombre} ofrece ${base.oferta}${en}.` },
+      { donde: 'Bio de tus redes', texto: `${base.ofertaTitulo}${en}. ${base.contacto.llamada}.` },
     ],
   };
+}
+
+/** "maquila de playeras para marcas" → "playeras". */
+function sustantivoDe(oferta: string): string {
+  const m = /\bde\s+([a-záéíóúñ]+)/i.exec(oferta);
+  return m ? m[1] : oferta.split(/\s+/)[0];
 }
 
 export const construirBusquedasObjetivo: Constructora = async (ctx) => {
@@ -144,15 +124,40 @@ ${REGLAS_COMUNES_F}`;
     'Genera de 5 a 8 búsquedas objetivo y 2 a 4 frases listas para copiar en su página y ficha de Google.',
   );
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaBusquedas,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 15_000),
+    esfuerzo: 'low',
+    maxTokens: 4000,
     etiqueta: 'construir:busquedas_objetivo',
-    simulado: () => construirSimulado(ctx),
+    reservaMs: 20_000,
+    maxMs: 80_000,
+    respaldo: () => respaldo,
   });
+  // Limpieza: sin repetidas, sin tecnicismos, entre 5 y 8 (se completa con las armadas por código).
+  const vistas = new Set<string>();
+  const busquedas: DatoBusquedas['busquedas'] = [];
+  for (const b of [...(Array.isArray(ia.dato.busquedas) ? ia.dato.busquedas : []), ...respaldo.busquedas]) {
+    const busqueda = limpiarTexto(b.busqueda).replace(/^["“]|["”]$/g, '');
+    const clave = normalizar(busqueda);
+    if (busqueda.length < 3 || busqueda.length > 90 || vistas.has(clave)) continue;
+    if (busquedas.length >= 5 && !ia.dato.busquedas?.includes(b)) break;
+    vistas.add(clave);
+    busquedas.push({ busqueda, comoEstasHoy: truncar(limpiarTexto(b.comoEstasHoy) || 'Por comprobar.', 140), queTextoUsar: truncar(limpiarTexto(b.queTextoUsar), 220) });
+    if (busquedas.length >= 8) break;
+  }
+  const frases = (Array.isArray(ia.dato.frasesParaCopiar) ? ia.dato.frasesParaCopiar : [])
+    .map((f) => ({ donde: limpiarTexto(f.donde), texto: limpiarTexto(f.texto) }))
+    .filter((f) => f.donde.length >= 3 && f.texto.length >= 10 && f.texto.length <= 300)
+    .slice(0, 4);
+  const dato: DatoBusquedas = {
+    explicacion: limpiarTexto(ia.dato.explicacion).length >= 20 ? truncar(limpiarTexto(ia.dato.explicacion), 420) : respaldo.explicacion,
+    busquedas,
+    frasesParaCopiar: frases.length >= 2 ? frases : respaldo.frasesParaCopiar,
+  };
 
   await ctx.avance('Ordenando tus frases clave…', 0.75);
 
@@ -177,7 +182,9 @@ ${REGLAS_COMUNES_F}`;
     crearMiniaturaMarca(ctx, 'miniatura-busquedas.png', 'Google', `${dato.busquedas.length} búsquedas clave`),
   ]);
 
-  const vista: BloqueVista[] = [
+  const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push(
     {
       tipo: 'tabla',
       titulo: 'Las búsquedas donde te conviene aparecer',
@@ -198,13 +205,13 @@ ${REGLAS_COMUNES_F}`;
       titulo: 'Cómo funciona esto',
       texto: dato.explicacion,
     },
-  ];
+  );
 
   await ctx.avance('Tus búsquedas clave están listas', 1);
 
   return {
     titulo: 'Dónde te conviene aparecer',
-    contenido: dato,
+    contenido: { ...dato, deIA: ia.deIA },
     vista,
     archivos: [archivo],
     miniatura,

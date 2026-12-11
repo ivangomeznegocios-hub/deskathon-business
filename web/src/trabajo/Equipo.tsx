@@ -4,37 +4,27 @@
  * Las que hoy no entran van en una nota discreta con "Activarla".
  * Botón grande "Bajar al hormiguero ↓".
  */
-import { useRef, useState, type CSSProperties } from 'react';
-import type { EstadoNegocio } from '../../../shared/contrato';
+import { useState, type CSSProperties } from 'react';
 import { ELENCO, RAMAS, type ClaveRama, type Hormiga } from '../../../shared/contrato';
 import { acciones, useEstado, useVista, vista } from '../estado';
 import { bajarAlHormiguero } from '../guia/Guia';
 import { RetratoHormiga } from '../hormiguero';
-
-/** Hora en que llegó cada hormiguita mientras se veía la tarjeta (para su ¡fum!). */
-function useLlegadas(estado: EstadoNegocio | null): (clave: string) => boolean {
-  const llegadas = useRef<Map<string, number> | null>(null);
-  const llamadas = estado?.hormigas.filter((h) => h.clave !== 'gerenta' && h.activada === true) ?? [];
-  if (llegadas.current === null) {
-    // Las que ya estaban al abrir no se animan.
-    llegadas.current = new Map(llamadas.map((h) => [h.clave, 0]));
-  }
-  const ahora = Date.now();
-  for (const h of llamadas) if (!llegadas.current.has(h.clave)) llegadas.current.set(h.clave, ahora);
-  return (clave) => ahora - (llegadas.current?.get(clave) ?? 0) < 1800;
-}
+import { useLlegadas } from '../ui/llegadas';
 
 export function Equipo({ amplio, compacto = false }: { amplio: boolean; compacto?: boolean }) {
   const estado = useEstado();
   const v = useVista();
-  const recienLlegada = useLlegadas(estado);
+  // Aunque el servidor las mande juntas, llegan una por una (los mismos turnos que el hormiguero y el dock).
+  const { llego, recien } = useLlegadas(estado);
   if (!estado) return null;
 
   const ramas = estado.hormigas.filter((h) => h.clave !== 'gerenta');
-  const llamadas = ramas.filter((h) => h.activada === true).sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99));
+  const activadas = ramas.filter((h) => h.activada === true).sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99));
+  const llamadas = activadas.filter((h) => llego(h.clave));
+  const porLlegar = activadas.filter((h) => !llego(h.clave));
   const fuera = ramas.filter((h) => h.activada === false);
   const todasDecididas = ramas.every((h) => h.activada !== null);
-  const listo = todasDecididas || estado.negocio.etapa === 'trabajando' || estado.negocio.etapa === 'resumen';
+  const listo = (todasDecididas || estado.negocio.etapa === 'trabajando' || estado.negocio.etapa === 'resumen') && porLlegar.length === 0;
 
   if (compacto) {
     return (
@@ -60,9 +50,9 @@ export function Equipo({ amplio, compacto = false }: { amplio: boolean; compacto
       <h3 className="equipo__titulo">{listo ? 'Tu equipo de hoy' : 'Llamando a tu equipo…'}</h3>
       <ul className="equipo__lista">
         {llamadas.map((h) => (
-          <Llegada key={h.clave} h={h} animar={recienLlegada(h.clave)} />
+          <Llegada key={h.clave} h={h} animar={recien(h.clave)} />
         ))}
-        {!listo && <Llamando faltan={RAMAS.filter((r) => ramas.find((h) => h.clave === r)?.activada == null)} />}
+        {!listo && <Llamando siguiente={porLlegar[0]?.clave as ClaveRama | undefined} faltan={RAMAS.filter((r) => ramas.find((h) => h.clave === r)?.activada == null)} />}
       </ul>
       {fuera.length > 0 && <Descartadas fuera={fuera} />}
       {listo && !v.bajo && (
@@ -97,12 +87,12 @@ function Llegada({ h, animar }: { h: Hormiga; animar: boolean }) {
   );
 }
 
-function Llamando({ faltan }: { faltan: ClaveRama[] }) {
-  if (faltan.length === 0) return null;
+function Llamando({ siguiente, faltan }: { siguiente?: ClaveRama; faltan: ClaveRama[] }) {
+  if (!siguiente && faltan.length === 0) return null;
   return (
     <li className="equipo__llamando" role="status">
       <RetratoHormiga clave="gerenta" tamano={32} estado="trabajando" />
-      <span>Viendo a quién más necesitas…</span>
+      <span>{siguiente ? `Llamando a la hormiguita de ${ELENCO[siguiente].area}…` : 'Viendo a quién más necesitas…'}</span>
     </li>
   );
 }

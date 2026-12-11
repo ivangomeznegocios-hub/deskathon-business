@@ -174,6 +174,20 @@ export function ajustarTexto(texto: string, o: OpcionesAjuste): TextoAjustado {
     elegido = { lineas, tamano: t };
   }
 
+  // Si queda una palabra cortita sola en un renglón ("Te / esperamos"), se prueba un poco más chico
+  // con menos renglones (hasta 78 % del tamaño elegido).
+  if (!recortado && elegido.lineas.length >= 2 && elegido.lineas.some((l) => !l.includes(' ') && l.length <= 4)) {
+    const n1 = elegido.lineas.length;
+    for (let t = elegido.tamano - pasoDe(elegido.tamano); t >= Math.max(o.tamMin, elegido.tamano * 0.78); t -= pasoDe(t)) {
+      const medirT = (s: string) => medirTexto(s, o.familia, o.peso, t, tracking);
+      const lineasT = envolver(palabrasCrudas, anchoUtil, medirT);
+      if (lineasT.length < n1 && lineasT.length * t * o.interlineado <= o.altoMax + 0.5) {
+        elegido = { lineas: lineasT, tamano: t };
+        break;
+      }
+    }
+  }
+
   let { lineas } = elegido;
   const { tamano } = elegido;
   const medir = (s: string) => medirTexto(s, o.familia, o.peso, tamano, tracking);

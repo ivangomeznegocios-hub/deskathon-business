@@ -7,6 +7,7 @@ import type { DestinoGuia } from '../../../shared/contrato';
 import { estadoDeGerenta } from '../dock/Dock';
 import { useEstado, useVista, vista, type Vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
+import { useLlegadas } from '../ui/llegadas';
 
 function yaEstaAbierto(destino: DestinoGuia, v: Vista, amplio: boolean): boolean {
   if (destino.tipo === 'resumen') return v.resumenAbierto;
@@ -25,6 +26,7 @@ export function bajarAlHormiguero(amplio: boolean): void {
 export function Guia({ amplio }: { amplio: boolean }) {
   const estado = useEstado();
   const v = useVista();
+  const { llego } = useLlegadas(estado);
   if (!estado) return null;
 
   // Durante la plática el servidor no manda píldora. Si la plática con la Gerenta no está a la vista
@@ -44,8 +46,13 @@ export function Guia({ amplio }: { amplio: boolean }) {
   }
 
   const guia = estado.guia;
-  const hayEquipo = estado.hormigas.some((h) => h.clave !== 'gerenta' && h.activada === true);
-  const ofrecerBajar = estado.negocio.etapa !== 'platica' && !v.bajo && hayEquipo;
+  // "Tu equipo ya está listo" solo cuando terminó el llamado: todas decididas y todas ya llegaron.
+  const ramas = estado.hormigas.filter((h) => h.clave !== 'gerenta');
+  const hayEquipo = ramas.some((h) => h.activada === true);
+  const llamadoTerminado =
+    (estado.negocio.etapa !== 'llamado' || ramas.every((h) => h.activada !== null)) &&
+    ramas.every((h) => h.activada !== true || llego(h.clave));
+  const ofrecerBajar = !v.bajo && hayEquipo && llamadoTerminado;
   if (!guia && !ofrecerBajar) return null;
 
   const texto = guia?.texto ?? 'Tu equipo ya está listo. Baja al hormiguero para verlos trabajar.';
@@ -60,6 +67,8 @@ export function Guia({ amplio }: { amplio: boolean }) {
 
   if (mostrarBoton) return <Pildora amplio={amplio} texto={texto} boton={guia?.boton ?? ''} alTocar={ir} />;
   if (ofrecerBajar) return <Pildora amplio={amplio} texto={texto} boton="Bajar ↓" alTocar={() => bajarAlHormiguero(amplio)} />;
+  // H-21 · Lo que pide la guía ya está abierto: no se repite (y en el celular deja más lugar a la ficha).
+  if (destino && yaEstaAbierto(destino, v, amplio)) return null;
   return <Pildora amplio={amplio} texto={texto} />;
 }
 
