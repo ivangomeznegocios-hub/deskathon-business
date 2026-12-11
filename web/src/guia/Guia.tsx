@@ -4,6 +4,7 @@
  * Un toque en el botón lleva al destino que calculó el servidor (estado.guia.destino).
  */
 import type { DestinoGuia } from '../../../shared/contrato';
+import { estadoDeGerenta } from '../dock/Dock';
 import { useEstado, useVista, vista, type Vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 
@@ -26,6 +27,22 @@ export function Guia({ amplio }: { amplio: boolean }) {
   const v = useVista();
   if (!estado) return null;
 
+  // Durante la plática el servidor no manda píldora. Si la plática con la Gerenta no está a la vista
+  // (cajón cerrado en el celular, otra hormiguita o el resumen abiertos), se invita a volver a ella.
+  if (estado.negocio.etapa === 'platica') {
+    const gerentaVisible = !v.resumenAbierto && (v.hormiga === 'gerenta' || (amplio && v.hormiga === null));
+    if (gerentaVisible) return null;
+    const pregunta = estadoDeGerenta(estado) === 'te_necesita';
+    return (
+      <Pildora
+        amplio={amplio}
+        texto={pregunta ? 'Te hice una pregunta en la plática.' : 'Te espero en la plática para seguir.'}
+        boton={pregunta ? 'Contestar' : 'Seguir'}
+        alTocar={() => vista.abrirHormiga('gerenta')}
+      />
+    );
+  }
+
   const guia = estado.guia;
   const hayEquipo = estado.hormigas.some((h) => h.clave !== 'gerenta' && h.activada === true);
   const ofrecerBajar = estado.negocio.etapa !== 'platica' && !v.bajo && hayEquipo;
@@ -41,6 +58,12 @@ export function Guia({ amplio }: { amplio: boolean }) {
     else vista.abrirHormiga(destino.hormiga, destino.camaraId ?? null);
   }
 
+  if (mostrarBoton) return <Pildora amplio={amplio} texto={texto} boton={guia?.boton ?? ''} alTocar={ir} />;
+  if (ofrecerBajar) return <Pildora amplio={amplio} texto={texto} boton="Bajar ↓" alTocar={() => bajarAlHormiguero(amplio)} />;
+  return <Pildora amplio={amplio} texto={texto} />;
+}
+
+function Pildora({ amplio, texto, boton, alTocar }: { amplio: boolean; texto: string; boton?: string; alTocar?: () => void }) {
   return (
     <div className="guia" data-amplio={amplio ? '' : undefined}>
       <span className="guia__retrato" aria-hidden="true">
@@ -52,14 +75,9 @@ export function Guia({ amplio }: { amplio: boolean }) {
           {texto}
         </span>
       </p>
-      {mostrarBoton && (
-        <button type="button" className="guia__boton" onClick={ir}>
-          {guia?.boton}
-        </button>
-      )}
-      {!mostrarBoton && ofrecerBajar && (
-        <button type="button" className="guia__boton" onClick={() => bajarAlHormiguero(amplio)}>
-          Bajar ↓
+      {boton && alTocar && (
+        <button type="button" className="guia__boton" onClick={alTocar}>
+          {boton}
         </button>
       )}
     </div>

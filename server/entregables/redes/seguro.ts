@@ -99,22 +99,27 @@ export function recortarFrase(t: string, max: number): string {
   return `${base}…`;
 }
 
-/** Hashtags limpios: con #, sin espacios ni acentos, sin repetir, entre min y max. */
+/**
+ * Hashtags limpios: con #, sin espacios ni acentos, sin repetir, como máximo `max`.
+ * El respaldo solo se usa para completar el mínimo.
+ */
 export function limpiarHashtags(lista: string[], respaldo: string[], min = 3, max = 6): string[] {
   const vistos = new Set<string>();
   const salida: string[] = [];
-  for (const crudo of [...lista, ...respaldo]) {
+  const agregar = (crudo: string, tope: number) => {
+    if (salida.length >= tope) return;
     const cuerpo = (crudo ?? '')
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .replace(/^#+/, '')
       .replace(/[^A-Za-z0-9ñÑ_]/g, '');
-    if (cuerpo.length < 3) continue;
+    if (cuerpo.length < 3 || cuerpo.length > 30) return;
     const clave = cuerpo.toLowerCase();
-    if (vistos.has(clave)) continue;
+    if (vistos.has(clave)) return;
     vistos.add(clave);
     salida.push(`#${cuerpo}`);
-    if (salida.length >= max) break;
-  }
-  return salida.length >= min ? salida : salida.concat(respaldo.slice(0, min - salida.length));
+  };
+  for (const h of lista ?? []) agregar(h, max);
+  for (const h of respaldo) agregar(h, Math.max(min, Math.min(max, salida.length)));
+  return salida;
 }

@@ -11,6 +11,10 @@
         /src/hormiguero/marco.html?marco=1100x720            panel de Deska
         /src/hormiguero/marco.html?marco=390x844&n=<id>      retoma un negocio
       Todo lo demás de la dirección pasa tal cual a la aplicación (p. ej. &simulado&velocidad=4).
+
+      El panel de vista previa de Deska suele reportar la página como OCULTA aunque se esté probando, y la
+      aplicación entonces pregunta despacio y pausa el hormiguero. Aquí se le dice que está a la vista
+      (como la ve el dueño). Con &oculto se deja como lo reporta el navegador.
     -->
     <style>
       html, body { margin: 0; min-height: 100%; background: #3a332f; }
@@ -22,14 +26,81 @@
     <script>
       const p = new URLSearchParams(location.search);
       const [w, h] = (p.get('marco') || '390x844').split('x').map(Number);
+      const forzarVisible = !p.has('oculto');
       p.delete('marco');
+      p.delete('oculto');
       const marco = document.createElement('iframe');
       marco.width = String(w);
       marco.height = String(h);
       marco.title = 'DeskANT';
       const q = p.toString().replace(/=(&|$)/g, '$1');
       marco.src = '/' + (q ? '?' + q : '');
+
+      function hacerVisible(doc) {
+        try {
+          Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => 'visible' });
+          Object.defineProperty(doc, 'hidden', { configurable: true, get: () => false });
+          doc.dispatchEvent(new Event('visibilitychange'));
+        } catch (e) {
+          /* nada */
+        }
+      }
+      if (forzarVisible) {
+        // Lo antes posible en cada carga (también al recargar el marco).
+        const vigilar = () => {
+          const doc = marco.contentDocument;
+          if (doc && !doc.__visibleForzado) {
+            doc.__visibleForzado = true;
+            hacerVisible(doc);
+          }
+        };
+        setInterval(vigilar, 30);
+        marco.addEventListener('load', vigilar);
+      }
       document.body.appendChild(marco);
+
+      /* Ayudas para leer la prueba desde la consola: __ver() y __muestrear() / __log. */
+      window.__ver = (n = 2500) => {
+        const w = marco.contentWindow;
+        const d = w.document;
+        const h = w.__hormiguero;
+        const e = h && h.estado;
+        const resumen = e
+          ? {
+              etapa: e.negocio.etapa,
+              nombre: e.negocio.nombre,
+              ult: e.ultimoEvento,
+              guia: e.guia && e.guia.texto,
+              hormigas: e.hormigas.map((x) => `${x.clave}:${x.activada}:${x.estado}:${x.etiqueta || ''}`),
+              cam: e.camaras.map((c) => `${c.clave}|${c.estado}|${c.semaforo}|${c.necesita ? 'NEC' : ''}|${c.entregableId ? 'E' : ''}`),
+              ent: e.entregables.map((x) => `${x.tipo}:${x.estado}:v${x.version}:a${x.archivos.length}`),
+              msgs: e.mensajes.length,
+              vista: h.vista && { bajo: h.vista.bajo, hormiga: h.vista.hormiga, camara: h.vista.camaraId, res: h.vista.resumenAbierto },
+            }
+          : null;
+        const app = d.querySelector('.app');
+        return { url: w.location.href, texto: (app ? app.innerText : d.body.innerText).slice(0, n), resumen };
+      };
+      window.__muestrear = () => {
+        window.__log = [];
+        const t0 = Date.now();
+        clearInterval(window.__reloj);
+        window.__reloj = setInterval(() => {
+          try {
+            const d = marco.contentDocument;
+            const pensando = [...d.querySelectorAll('.burbuja--pensando')].map((x) => x.innerText.trim().slice(0, 40));
+            const trabajando = [...d.querySelectorAll('.trabajando')].map((x) => x.innerText.trim().replace(/\s+/g, ' ').slice(0, 40));
+            const ult = [...d.querySelectorAll('.platica__lista > li')].pop();
+            const guia = d.querySelector('.guia__texto');
+            const s = JSON.stringify({ pensando, trabajando, ult: ult ? ult.innerText.trim().replace(/\s+/g, ' ').slice(0, 50) : '', guia: guia ? guia.innerText.slice(0, 60) : '' });
+            const previo = window.__log[window.__log.length - 1];
+            if (!previo || previo.s !== s) window.__log.push({ t: ((Date.now() - t0) / 1000).toFixed(1), s });
+          } catch (e) {
+            /* nada */
+          }
+        }, 250);
+        return 'muestreando';
+      };
     </script>
   </body>
 </html>

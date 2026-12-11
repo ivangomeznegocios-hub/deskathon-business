@@ -12,7 +12,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ArchivoRef, BloqueVista, Camara, Semaforo, TipoEntregable } from '../../../shared/contrato';
+import type { Activo, ArchivoRef, BloqueVista, Camara, Semaforo, TipoEntregable } from '../../../shared/contrato';
 import { crearArnes } from '../../arnes';
 import { leerRecurso } from '../../nucleo/recursos';
 import type { ContextoConstruccion, KitMarca, Lecturas, ResultadoConstruccion } from '../../tipos';
@@ -55,6 +55,8 @@ interface CasoNegocio {
   /** Semáforo de cada cámara (por clave). Lo que no esté queda como en el ejemplo. */
   semaforos?: Record<string, Semaforo>;
   sinActivos?: boolean;
+  /** Activos confirmados propios (si no, se usan los de Dulce Lupita del arnés). */
+  activos?: Activo[];
   sinHallazgos?: boolean;
   /** Fotos de prueba (del paquete de arte) que hacen de fotos leídas de Instagram. */
   fotosDePrueba?: string[];
@@ -165,6 +167,10 @@ const CASOS: CasoNegocio[] = [
       'visibilidad.ficha': 'amarillo', 'visibilidad.resenas': 'rojo', 'visibilidad.pedir_resenas': 'rojo', 'visibilidad.datos': 'amarillo', 'visibilidad.google': 'gris', 'visibilidad.asistentes': 'rojo',
       'publicidad.anuncios': 'rojo',
     },
+    activos: [
+      { id: 'act-fb-to', tipo: 'facebook', url: 'https://www.facebook.com/textilesordaz.demo', origen: 'dueno', confirmado: 'si', titulo: 'Textiles Ordaz Maquila', descripcion: 'Maquila de playeras para marcas · 312 seguidores', imagenUrl: null },
+      { id: 'act-maps-to', tipo: 'google_maps', url: 'https://maps.google.com/?cid=111111111111demo', origen: 'encontrado', confirmado: 'si', titulo: 'Textiles Ordaz', descripcion: 'Fabricante de ropa · León, Gto.', imagenUrl: null },
+    ],
     sinHallazgos: true,
   },
 ];
@@ -238,6 +244,7 @@ async function correrCaso(caso: CasoNegocio, tipos: TipoEntregable[]) {
     if (!fn) continue;
     const extra: Partial<ContextoConstruccion> = { otros: [...otros] };
     if (caso.sinActivos) extra.activos = [];
+    if (caso.activos) extra.activos = caso.activos;
     if (caso.sinHallazgos) extra.hallazgos = [];
     const ctx = arnes.contextoConstruccion(tipo, extra);
     if (caso.semaforos) {

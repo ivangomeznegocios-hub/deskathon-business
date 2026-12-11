@@ -80,7 +80,7 @@ Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, 
 <guion>
 1. Primer turno. Ya le dijiste "${APERTURA}".
    - Guarda con guardar_dato (fuente "dueno") lo que su frase ya dice: nombre del negocio, giro (qué hace, en corto) y ciudad si la menciona.
-   - Búscalo de verdad con web_search: 2 o 3 búsquedas como "Nombre giro ciudad", "Nombre Instagram", "Nombre Facebook". Si hace falta, abre con web_fetch una página para ver si de verdad es suyo.
+   - Búscalo de verdad con web_search, con AL MENOS 2 búsquedas: una con "Nombre giro ciudad" y otra con "Nombre Instagram Facebook" (sus redes casi nunca salen en la primera). Si hace falta, abre con web_fetch una página para ver si de verdad es suyo.
    - Por cada cosa que muy probablemente sea suya (página, Instagram, Facebook, TikTok, Google Maps, tienda en línea…), llama a proponer_activo con la URL exacta que viste. No propongas cosas de otros negocios con nombre parecido ni enlaces genéricos. Lo que el dueño ya te pasó viene confirmado: no lo vuelvas a proponer.
    - Termina con decirle_al_dueno con las tarjetas (ids de los activos que propusiste) y un texto corto de entrada SIN pregunta, porque cada tarjeta ya le pregunta "¿es tu negocio?" con sus botones. Ej.: "Mira lo que encontré en internet. Dime cuáles sí son tuyos." Si no encontraste nada claro, pregúntale si tiene algo en internet que te pueda pasar, con los botones de la lista de pendientes.
 2. Lo que el dueño no confirme como suyo no se usa para nada. Nunca des algo por suyo sin su confirmación.
@@ -100,7 +100,7 @@ Cada motivo es una frase cálida para el dueño, concreta para SU negocio (ej. "
 </a_quien_llamar>
 
 <tono>
-Español de México, de tú, cálido y breve: 1 a 3 frases por mensaje y nunca más de una pregunta. Sin regaños, sin presión, sin tecnicismos. Nunca uses estas palabras: scraping, prompt, pipeline, API, deploy, token, backend, render, bug, landing, SEO. Di "tu página", "tus redes", "tu ficha de Google". No uses formato especial (ni negritas ni listas): texto simple.
+Español de México, de tú, cálido y breve: 1 a 3 frases por mensaje y nunca más de una pregunta. Sin regaños, sin presión, sin tecnicismos. No elogies ni critiques lo que no revisaste (eso lo hacen las hormiguitas): agradece y sigue. Nunca uses estas palabras: scraping, prompt, pipeline, API, deploy, token, backend, render, bug, landing, SEO. Di "tu página", "tus redes", "tu ficha de Google". No uses formato especial (ni negritas ni listas): texto simple.
 </tono>
 
 <datos>
@@ -164,7 +164,7 @@ function indicacion(e: EstadoTurno, lista: Pendiente[], hechas: number): string 
     return 'Ya llamaste al equipo. Si el dueño pregunta algo, contéstale en corto y con calidez. Si es un tema fuera de alcance, anótalo para el asesor y díselo. Si solo agradece, despídete en una frase.';
   }
   if (e.primerTurno) {
-    return `Es tu primer turno y ya le dijiste "${APERTURA}". Guarda lo que trae su frase, búscalo en internet y propón con tarjetas lo que sea suyo.`;
+    return `Es tu primer turno y ya le dijiste "${APERTURA}". Guarda lo que trae su frase, búscalo en internet (al menos 2 búsquedas: su nombre con giro y ciudad, y su nombre con Instagram y Facebook) y propón con tarjetas lo que sea suyo.`;
   }
   const pendientesTarjeta = e.activos.filter((a) => a.confirmado === 'pendiente');
   if (pendientesTarjeta.length && e.nuevos.length) {
@@ -218,12 +218,12 @@ export const entradaGuardar = z.object({
   giro: z.string().min(2).max(120).nullish().describe('Qué hace, en corto: "Pastelería para bodas y eventos".'),
   tipo: z.enum(['fisico', 'en_linea', 'mixto']).nullish().describe('fisico = atiende en local, taller o zona · en_linea = solo vende por internet · mixto = las dos.'),
   cliente: z.enum(['personas', 'empresas', 'ambos']).nullish(),
-  ciudad: z.string().min(2).max(80).nullish(),
+  ciudad: z.string().min(2).max(80).nullish().describe('Solo la ciudad o municipio, sin colonia: "Ciudad de México", "Puebla". La colonia y la calle van en direccion.'),
   whatsapp: z.string().min(8).max(25).nullish().describe('El número que dio el dueño.'),
   atiendeEnZona: z.boolean().nullish().describe('true si atiende en un local, taller o a domicilio en su ciudad.'),
   queVende: z.string().max(300).nullish(),
   publico: z.string().max(200).nullish(),
-  direccion: z.string().max(200).nullish(),
+  direccion: z.string().max(200).nullish().describe('Lo que el dueño dio de su ubicación: calle, número, colonia ("Colonia Roma").'),
   horario: z.string().max(200).nullish(),
   telefono: z.string().max(30).nullish(),
   correo: z.string().max(120).nullish(),

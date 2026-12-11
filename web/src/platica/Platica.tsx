@@ -23,6 +23,7 @@ import { NOMBRE_ACTIVO, pesoLegible, urlCorta } from '../ui/formato';
 import { IconoArchivo, IconoExterno, IconoFoto, IconoPalomita } from '../ui/iconos';
 import { Imagen } from '../ui/Imagen';
 import { prefiereQuieto } from '../ui/medida';
+import { posponerCaptura } from '../trabajo/memoria';
 import { mandar, subirYMandar, usePendientes } from './pendientes';
 
 interface Props {
@@ -117,7 +118,16 @@ function Burbuja({ m, esUltimo, camaraActual }: { m: MensajeVisible; esUltimo: b
         )}
         {m.texto && <TextoConEnlaces texto={m.texto} />}
         {m.adjuntos.length > 0 && <Adjuntos adjuntos={m.adjuntos} />}
-        {m.pide && !tuya && <Peticion pide={m.pide} hilo={m.hilo} camaraId={m.camaraId} activa={esUltimo || !!camaraPide(m.camaraId)} />}
+        {m.pide && !tuya && (
+          <Peticion
+            pide={m.pide}
+            hilo={m.hilo}
+            camaraId={m.camaraId}
+            // Dentro de la ficha de esa misma cámara la petición viva ya se ve arriba ("Qué encontramos"):
+            // aquí queda solo como recuerdo, sin botones repetidos.
+            activa={(esUltimo || !!camaraPide(m.camaraId)) && !(camaraActual && m.camaraId === camaraActual && camaraPide(m.camaraId))}
+          />
+        )}
         {m.tarjetas.length > 0 && (
           <div className="verificaciones">
             {m.tarjetas.map((t) => (
@@ -271,14 +281,41 @@ const TEXTO_SUBIR: Record<PeticionDueno['tipo'], string> = {
   dato: 'Escribirlo',
 };
 
-export function Peticion({ pide, hilo, camaraId, activa }: { pide: PeticionDueno; hilo: ClaveHormiga; camaraId: string | null; activa: boolean }) {
+/** Cuando ya lo dejó para después: se le recuerda sin insistir (sin otro "Después"). */
+const TEXTO_CALMA: Record<PeticionDueno['tipo'], string> = {
+  captura: 'Cuando puedas, mándanos una captura y lo revisamos con eso.',
+  foto: 'Cuando puedas, mándanos una foto y la usamos.',
+  archivo: 'Cuando puedas, mándanos el archivo y lo tomamos en cuenta.',
+  dato: 'Cuando puedas, escríbenos el dato y lo tomamos en cuenta.',
+};
+
+interface PropsPeticion {
+  pide: PeticionDueno;
+  hilo: ClaveHormiga;
+  camaraId: string | null;
+  activa: boolean;
+  /**
+   * La petición la pone la pantalla (cámara en gris sin `necesita` del servidor). Su "Después" solo se
+   * anota aquí: mandarle `omitir` al servidor dejaría TODA la cámara para después, con su solución.
+   */
+  local?: boolean;
+  /** Ya la dejó para después (o la cámara ya está lista): se muestra tranquila, sin otro "Después". */
+  pospuesta?: boolean;
+}
+
+export function Peticion({ pide, hilo, camaraId, activa, local = false, pospuesta = false }: PropsPeticion) {
   const pendientes = usePendientes();
   const entrada = useRef<HTMLInputElement>(null);
   const [hecho, setHecho] = useState<'subido' | 'despues' | null>(null);
   const subiendo = pendientes.subiendo[hilo];
+  const calma = pospuesta && !hecho;
 
   async function despues() {
     setHecho('despues');
+    // Lo que sigue en gris ya no se vuelve a pedir con insistencia (tampoco después de recargar).
+    if (camaraId) posponerCaptura(camaraId);
+    if (local) return;
+    // Con petición del servidor, `omitir` solo salta la petición: la cámara sigue y su solución se arma igual.
     if (camaraId) await acciones.accionCamara(camaraId, { accion: 'omitir' });
     else await mandar(hilo, 'Lo dejo para después.', { boton: 'despues', camaraId });
   }
@@ -289,22 +326,22 @@ export function Peticion({ pide, hilo, camaraId, activa }: { pide: PeticionDueno
   }
 
   return (
-    <div className={`peticion ${activa ? '' : 'peticion--pasada'}`}>
+    <div className={['peticion', activa ? '' : 'peticion--pasada', calma ? 'peticion--calma' : ''].filter(Boolean).join(' ')}>
       <p className="peticion__texto">
         <span className="peticion__icono" aria-hidden="true">
           {pide.tipo === 'dato' ? '✎' : <IconoFoto tamano={18} />}
         </span>
-        {pide.texto}
+        {calma ? TEXTO_CALMA[pide.tipo] : pide.texto}
       </p>
       {activa && !hecho && (
         <div className="peticion__botones">
           {pide.tipo === 'dato' ? (
-            <button type="button" className="boton boton--principal" onClick={escribir}>
+            <button type="button" className={`boton ${calma ? 'boton--suave' : 'boton--principal'}`} onClick={escribir}>
               {TEXTO_SUBIR.dato}
             </button>
           ) : (
             <>
-              <button type="button" className="boton boton--principal" disabled={!!subiendo} onClick={() => entrada.current?.click()}>
+              <button type="button" className={`boton ${calma ? 'boton--suave' : 'boton--principal'}`} disabled={!!subiendo} onClick={() => entrada.current?.click()}>
                 {subiendo ?? TEXTO_SUBIR[pide.tipo]}
               </button>
               <input
@@ -320,9 +357,11 @@ export function Peticion({ pide, hilo, camaraId, activa }: { pide: PeticionDueno
               />
             </>
           )}
-          <button type="button" className="boton boton--fantasma" onClick={despues}>
-            Dejar para después
-          </button>
+          {!calma && (
+            <button type="button" className="boton boton--fantasma" onClick={despues}>
+              Dejar para después
+            </button>
+          )}
         </div>
       )}
       {hecho === 'subido' && <p className="peticion__hecho">¡Gracias! Ya lo tiene.</p>}

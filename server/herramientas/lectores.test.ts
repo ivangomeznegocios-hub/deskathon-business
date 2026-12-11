@@ -116,6 +116,15 @@ describe('página', () => {
     const propio = analizarHtml('<html><head><link rel="apple-touch-icon" href="/img/icono-180.png"></head><body></body></html>', 'https://ejemplo.mx/');
     expect(propio.icono).toBe('https://ejemplo.mx/img/icono-180.png');
   });
+  it('ve el píxel de Meta y la etiqueta de Google Ads (no el código comentado) y no toma cuentas de plantilla', () => {
+    const con = analizarHtml(`<html><head><script>fbq('init', '1886295034871644');</script><script>gtag('config', 'AW-123456789');</script></head><body><a href="https://www.facebook.com/wix">f</a><a href="https://www.instagram.com/dulcelupita/">i</a></body></html>`, 'https://ejemplo.mx/');
+    expect(con.senales.pixelMeta).toBe(true);
+    expect(con.senales.etiquetaGoogleAds).toBe(true);
+    expect(con.redes).toEqual(['https://www.instagram.com/dulcelupita/']);
+    const comentado = analizarHtml(`<html><head><!-- <script>fbq('init', '1886295034871644');</script> --></head><body></body></html>`, 'https://ejemplo.mx/');
+    expect(comentado.senales.pixelMeta).toBe(false);
+    expect(comentado.senales.etiquetaGoogleAds).toBe(false);
+  });
   it('clasifica enlaces y WhatsApp', () => {
     expect(clasificarRed('https://www.instagram.com/reel/xyz/')).toBeNull();
     expect(clasificarRed('https://m.facebook.com/profile.php?id=123')).toEqual({ red: 'facebook', url: 'https://www.facebook.com/profile.php?id=123' });

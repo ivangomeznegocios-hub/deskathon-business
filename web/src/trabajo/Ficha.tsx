@@ -20,6 +20,7 @@ import { FormaSemaforo, InsigniaCamara, InsigniaSemaforo } from '../ui/Insignias
 import { Trabajando } from '../ui/Trabajando';
 import { Bloques, faltaElegir } from './bloques/Bloques';
 import { descargarSolucion, direccionCompleta } from './descargas';
+import { usePospuestas } from './memoria';
 import { CabezaPanel, Panel } from './Panel';
 
 const EN_OBRA = new Set<Entregable['estado']>(['pendiente', 'construyendo', 'en_revision']);
@@ -91,8 +92,13 @@ const PIDE_CAPTURA: PeticionDueno = {
 
 function QueEncontramos({ camara, hallazgos }: { camara: Camara; hallazgos: Hallazgo[] }) {
   const id = useId();
+  const pospuestas = usePospuestas();
   const nombre = ELENCO[camara.hormiga].nombre;
   const pide = camara.estado === 'omitido' ? null : (camara.necesita ?? (camara.semaforo === 'gris' ? PIDE_CAPTURA : null));
+  // Sin `necesita` la petición es de la pantalla (cámara en gris): su "Después" no toca al servidor, y si ya
+  // la dejó para después o la solución ya quedó, se recuerda sin insistir.
+  const local = !camara.necesita;
+  const calma = local && (pospuestas.has(camara.id) || camara.estado === 'listo');
 
   let contenido;
   if (camara.estado === 'por_revisar') {
@@ -119,7 +125,7 @@ function QueEncontramos({ camara, hallazgos }: { camara: Camara; hallazgos: Hall
         Qué encontramos
       </h3>
       {contenido}
-      {pide && <Peticion pide={pide} hilo={camara.hormiga} camaraId={camara.id} activa />}
+      {pide && <Peticion key={local ? 'local' : 'servidor'} pide={pide} hilo={camara.hormiga} camaraId={camara.id} activa local={local} pospuesta={calma} />}
     </section>
   );
 }

@@ -332,3 +332,19 @@ describe('infraestructura', () => {
     comprobarReglas(r);
   });
 });
+
+describe('publicidad', () => {
+  it('con el píxel de Meta en su página y "sí me anuncio": verde, citando su página', async () => {
+    const l = lecturasFrescas();
+    const web = 'https://dulcelupita.mx/';
+    const sitio = sitioQueEnlaza(web, []);
+    sitio.senales = { ...sitio.senales, pixelMeta: true };
+    l.sitio = sitio as never;
+    const activos: Activo[] = [{ id: 'act-web', tipo: 'sitio', url: web, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null }];
+    const r = await correr('publicidad', { lecturas: l, activos, negocio: { perfil: { atiendeEnZona: true, notas: { anuncios: 'si' } } } });
+    expect(r.cierres.get('publicidad.anuncios')?.semaforo).toBe('verde');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.anuncios')!;
+    expect(h.evidencias.some((e) => e.tipo === 'enlace' && /píxel de Meta/.test(e.cita ?? ''))).toBe(true);
+    comprobarReglas(r);
+  });
+});

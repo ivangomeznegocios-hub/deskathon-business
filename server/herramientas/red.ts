@@ -89,7 +89,7 @@ async function revisarDireccion(u: URL): Promise<'publica' | 'privada' | 'lenta'
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return 'privada';
   if (isIP(host)) return ipPrivada(host) ? 'privada' : 'publica';
   try {
-    const ips = await conTope(lookup(host, { all: true }), 6_000, null);
+    const ips = await conTope(lookup(host, { all: true }), 8_000, null);
     if (!ips) return 'lenta';
     return ips.length > 0 && ips.every((i) => !ipPrivada(i.address)) ? 'publica' : 'privada';
   } catch {
@@ -228,10 +228,14 @@ export function fechaCorta(d: Date | string = new Date()): string {
   return `${f.getDate()} ${meses[f.getMonth()]} ${f.getFullYear()}`;
 }
 
-/** Promesa con tope de tiempo: si no llega, devuelve `porDefecto` (no cancela la original). */
+/**
+ * Promesa con tope de tiempo: si no llega, devuelve `porDefecto` (no cancela la original).
+ * Al vencer, deja pasar una vuelta más: si el servidor estuvo ocupado (dibujando imágenes, por ejemplo), la
+ * respuesta pudo llegar justo antes y no se debe dar por perdida.
+ */
 export function conTope<T>(p: Promise<T>, ms: number, porDefecto: T): Promise<T> {
   return new Promise<T>((resolver) => {
-    const t = setTimeout(() => resolver(porDefecto), Math.max(0, ms));
+    const t = setTimeout(() => setImmediate(() => resolver(porDefecto)), Math.max(0, ms));
     p.then(
       (v) => {
         clearTimeout(t);

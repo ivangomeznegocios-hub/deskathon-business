@@ -21,6 +21,7 @@ import { Hormiguero } from './hormiguero';
 import { Inicio } from './inicio/Inicio';
 import { GaleriaBloques } from './trabajo/bloques/Galeria';
 import { Cajon } from './trabajo/Cajon';
+import { anotarVista, restaurarVista, vistaLista } from './trabajo/memoria';
 import { Trabajo, objetivoDe } from './trabajo/Trabajo';
 import { Avisos, FranjaSinConexion } from './ui/Avisos';
 import { ANCHO_DIVIDIDA, useMedida } from './ui/medida';
@@ -53,9 +54,18 @@ function Aplicacion() {
   const { ancho, alto } = useMedida(raiz);
   const amplio = ancho >= ANCHO_DIVIDIDA;
 
+  // Al abrir: retoma el negocio de la liga privada (o de la memoria) y vuelve a abrir lo que estaba abierto.
   useEffect(() => {
-    void acciones.retomar();
+    void acciones
+      .retomar()
+      .then((ok) => (ok ? restaurarVista() : undefined))
+      .catch(() => undefined)
+      .finally(vistaLista);
   }, []);
+
+  // Lo que está abierto y los borradores se recuerdan por negocio (para recargar sin perder nada).
+  const negocioId = estado?.negocio.id ?? null;
+  useEffect(() => anotarVista(negocioId, v), [negocioId, v]);
 
   // En celular el cajón sigue mostrando lo último mientras baja (no salta a otra cosa).
   const abierto = !!estado && (v.resumenAbierto || v.hormiga !== null || v.camaraId !== null);

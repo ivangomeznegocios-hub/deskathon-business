@@ -2,30 +2,117 @@
  * Arnés de pruebas y servidor local del Carril D (puerto 8785).
  *
  * Uso:
- *   npx tsx server/entregables/landing/demo.ts                # genera tmp/D/landing.html y variantes por giro
+ *   npx tsx server/entregables/landing/demo.ts                # genera tmp/D/*.html para varios giros
  *   npx tsx server/entregables/landing/demo.ts --servir       # además levanta http://127.0.0.1:8785 para verlo en navegador
  *   npx tsx --env-file=.env.local server/entregables/landing/demo.ts   # con IA real si hay llave
+ *   SOLO=bici-clinica,textiles-ordaz npx tsx …                # solo esos casos (además de Dulce Lupita)
+ *
+ * Los tres negocios del encargo de la segunda vuelta:
+ *   1. Dulce Lupita (pastelería con todo: reseñas, redes, productos, dirección).
+ *   2. Bici Clínica: "Arreglo bicicletas en Puebla, se llama Bici Clínica" (nada en línea, sin WhatsApp).
+ *   3. Textiles Ordaz: "Maquila de playeras para marcas, se llama Textiles Ordaz" (a empresas).
  */
 import { serve } from '@hono/node-server';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
 import { crearArnes } from '../../arnes';
+import { leerRecurso } from '../../nucleo/recursos';
+import { kitNeutro } from '../../nucleo/kit';
 import { crearRutasPublicas, type NucleoPublico } from '../../rutas/publico';
 import type { FilaNegocio, KitMarca, SitioGuardado } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
 
 interface CasoDemo {
   clave: string;
+  titulo: string;
   negocio: Partial<FilaNegocio>;
   kit?: KitMarca;
   sinLecturas?: boolean;
   instruccion?: string;
+  /** Imágenes del paquete de arte para simular fotos reales del dueño (solo demostración). */
+  fotosDeArte?: string[];
 }
 
 const CASOS_EXTRA: CasoDemo[] = [
   {
+    clave: 'bici-clinica',
+    titulo: 'Bici Clínica · nada en línea, sin WhatsApp, marca neutra',
+    negocio: {
+      slug: 'bici-clinica',
+      nombre: 'Bici Clínica',
+      frase: 'Arreglo bicicletas en Puebla, se llama Bici Clínica',
+      giro: 'Taller de bicicletas',
+      tipo: 'fisico',
+      cliente: 'personas',
+      ciudad: 'Puebla',
+      whatsapp: null,
+      perfil: {},
+    },
+    kit: kitNeutro('Bici Clínica'),
+    sinLecturas: true,
+  },
+  {
+    clave: 'textiles-ordaz',
+    titulo: 'Textiles Ordaz · maquila para marcas (B2B), sin ciudad, marca neutra',
+    negocio: {
+      slug: 'textiles-ordaz',
+      nombre: 'Textiles Ordaz',
+      frase: 'Maquila de playeras para marcas, se llama Textiles Ordaz',
+      giro: 'Maquila textil',
+      tipo: 'fisico',
+      cliente: 'empresas',
+      ciudad: null,
+      whatsapp: '33 2345 6789',
+      perfil: {},
+    },
+    kit: kitNeutro('Textiles Ordaz'),
+    sinLecturas: true,
+  },
+  {
+    clave: 'lupita-fotos',
+    titulo: 'Dulce Lupita con 4 fotos (las fotos son arte del paquete, solo para probar el diseño)',
+    negocio: { slug: 'dulce-lupita-fotos' },
+    fotosDeArte: ['arte/pasteleria/01.jpg', 'arte/pasteleria/02.jpg', 'arte/pasteleria/03.jpg', 'arte/pasteleria/04.jpg'],
+  },
+  {
+    clave: 'nombre-largo',
+    titulo: 'Nombre muy largo, manufactura, marca propia oscura y logo SVG',
+    negocio: {
+      slug: 'hermanos-dominguez',
+      nombre: 'Taller de Reparaciones y Mantenimiento Industrial Hermanos Domínguez del Bajío',
+      frase: 'Fabricamos y reparamos piezas metálicas para maquinaria industrial en torno y fresadora CNC',
+      giro: 'Taller industrial',
+      tipo: 'fisico',
+      cliente: 'empresas',
+      ciudad: 'Celaya',
+      whatsapp: '461 123 4567',
+      perfil: {
+        queVende: 'Fabricación y reparación de piezas metálicas en torno y fresadora CNC para maquinaria industrial',
+        correo: 'cotizaciones@hermanosdominguez.ejemplo',
+        horario: 'Lunes a viernes de 8:00 a 18:00; Sábado de 8:00 a 13:00',
+      },
+    },
+    kit: {
+      nombre: 'Hermanos Domínguez',
+      eslogan: null,
+      colores: { primario: '#B91C1C', secundario: '#111111', acento: '#F59E0B', fondo: '#1A1A1A', texto: '#F5F5F5' },
+      tipografias: { titulos: 'Bebas Neue', cuerpo: 'Inter' },
+      logo: {
+        colorId: null,
+        blancoId: null,
+        iconoId: null,
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 60"><rect width="60" height="60" rx="8" fill="#B91C1C"/><path d="M14 46V14h8v12h16V14h8v32h-8V34H22v12z" fill="#fff"/><rect x="72" y="14" width="150" height="12" rx="3" fill="#1A1A1A"/><rect x="72" y="34" width="110" height="10" rx="3" fill="#B91C1C"/></svg>',
+      },
+      voz: null,
+      estiloVisual: 'industrial',
+      origen: 'propuesta',
+    },
+    sinLecturas: true,
+  },
+  {
     clave: 'guitarras',
+    titulo: 'Cuerdas del Sur · tienda en línea con precios confirmados',
     negocio: {
       slug: 'cuerdas-del-sur',
       nombre: 'Cuerdas del Sur',
@@ -60,6 +147,7 @@ const CASOS_EXTRA: CasoDemo[] = [
   },
   {
     clave: 'consultoria',
+    titulo: 'Norte Consultores · servicios a empresas con correo, horario y dirección',
     negocio: {
       slug: 'norte-consultores',
       nombre: 'Norte Consultores',
@@ -96,6 +184,7 @@ const CASOS_EXTRA: CasoDemo[] = [
   },
   {
     clave: 'impresion3d',
+    titulo: 'Taller Capa3D · hecho a pedido',
     negocio: {
       slug: 'taller-capa3d',
       nombre: 'Taller Capa3D',
@@ -128,6 +217,7 @@ const CASOS_EXTRA: CasoDemo[] = [
   },
   {
     clave: 'caso-pobre',
+    titulo: 'Servicios El Roble · sin ciudad, sin WhatsApp, marca neutra',
     negocio: {
       slug: 'servicios-el-roble',
       nombre: 'Servicios El Roble',
@@ -137,124 +227,104 @@ const CASOS_EXTRA: CasoDemo[] = [
       cliente: 'personas',
       ciudad: null,
       whatsapp: null,
-      perfil: {
-        atiendeEnZona: true,
-        queVende: 'Reparaciones generales para el hogar',
-      },
+      perfil: { atiendeEnZona: true, queVende: 'Reparaciones generales para el hogar' },
     },
-    kit: {
-      nombre: 'Servicios El Roble',
-      eslogan: null,
-      colores: { primario: '#15803D', secundario: '#14532D', acento: '#CA8A04', fondo: '#FAF9F6', texto: '#1C1917' },
-      tipografias: { titulos: 'Plus Jakarta Sans', cuerpo: 'Plus Jakarta Sans' },
-      logo: { colorId: null, blancoId: null, iconoId: null, svg: null },
-      voz: null,
-      estiloVisual: null,
-      origen: 'neutra',
-    },
+    kit: kitNeutro('Servicios El Roble'),
     sinLecturas: true,
   },
 ];
 
+function segundosDesde(inicio: number): string {
+  return `${((Date.now() - inicio) / 1000).toFixed(1)} s`;
+}
+
 async function correrDemo() {
   console.log('\n🐜 Carril D · Probando constructoras de landing, liga única y dominios\n');
+  const solo = (process.env.SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
   const borradores = new Map<string, SitioGuardado>();
   const publicados = new Map<string, SitioGuardado>();
+  const archivosDemo = new Map<string, { nombre: string; mime: string; bytes: Uint8Array }>();
+  const indice: { href: string; texto: string }[] = [];
+
+  const registrarArchivos = async (arnes: ReturnType<typeof crearArnes>, ids: string[]) => {
+    for (const id of ids) {
+      const a = await arnes.archivos.leer(id);
+      if (a) archivosDemo.set(id, a);
+    }
+  };
 
   // 1. Caso principal: Dulce Lupita (pastelería con local, reseñas y redes del ejemplo)
   const arnes = crearArnes({ carpeta: 'D' });
-  const ctxLanding = arnes.contextoConstruccion('landing');
+  const ctxLanding = arnes.contextoConstruccion('landing', { entregableId: 'ent-landing' });
+  let t0 = Date.now();
   const resLanding = await CONSTRUCTORAS_LANDING.landing!(ctxLanding);
   const contenidoPrincipal = resLanding.contenido as ContenidoLanding;
+  await registrarArchivos(arnes, [...resLanding.archivos.map((a) => a.id), ...(resLanding.miniatura ? [resLanding.miniatura.id] : [])]);
 
   const htmlBorrador = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: true });
   const htmlPublicada = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: false });
   writeFileSync(path.join(arnes.carpeta, 'landing.html'), htmlPublicada, 'utf8');
   writeFileSync(path.join(arnes.carpeta, 'landing-borrador.html'), htmlBorrador, 'utf8');
+  writeFileSync(path.join(arnes.carpeta, 'landing-contenido.json'), JSON.stringify(contenidoPrincipal, null, 2), 'utf8');
   await arnes.guardarVista('landing-ficha', resLanding);
 
   const pesoKb = (Buffer.byteLength(htmlPublicada, 'utf8') / 1024).toFixed(1);
-  console.log(`✔ Dulce Lupita landing lista (${pesoKb} KB, ${resLanding.archivos.length} archivos, ${resLanding.preguntas?.length ?? 0} preguntas)`);
+  console.log(`✔ Dulce Lupita landing lista en ${segundosDesde(t0)} (${pesoKb} KB, ${resLanding.archivos.length} archivos, ${resLanding.preguntas?.length ?? 0} preguntas, sinIA=${Boolean(contenidoPrincipal.armadoSinIA)})`);
+  console.log(`   título: «${contenidoPrincipal.heroe.titular}» · botón: «${contenidoPrincipal.heroe.ctaPrincipal}»`);
 
-  borradores.set('ent-landing', {
-    negocio: ctxLanding.negocio,
-    tipo: 'landing',
-    version: 1,
-    contenido: contenidoPrincipal,
-    kit: ctxLanding.kit,
-    publicado: false,
-  });
-  publicados.set('landing:dulce-lupita', {
-    negocio: ctxLanding.negocio,
-    tipo: 'landing',
-    version: 1,
-    contenido: contenidoPrincipal,
-    kit: ctxLanding.kit,
-    publicado: true,
-  });
+  const sitioPrincipal: SitioGuardado = { negocio: ctxLanding.negocio, tipo: 'landing', version: 1, contenido: contenidoPrincipal, kit: ctxLanding.kit, publicado: false };
+  borradores.set('ent-landing', sitioPrincipal);
+  publicados.set('landing:dulce-lupita', { ...sitioPrincipal, publicado: true });
+  indice.push({ href: '/s/borrador/ent-landing', texto: 'Borrador: Dulce Lupita (con cinta de vista previa)' });
+  indice.push({ href: '/s/dulce-lupita', texto: 'Publicada: Dulce Lupita' });
 
-  // 1b. "Hazlo de nuevo" con instrucción del dueño
-  const ctxRehacer = arnes.contextoConstruccion('landing', {
-    version: 2,
-    anterior: { numero: 1, contenido: contenidoPrincipal, comentarioDueno: 'Hazlo más formal y quita la sección de preguntas' },
-    instruccion: 'Hazlo más formal y quita la sección de preguntas',
-  });
-  const resRehacer = await CONSTRUCTORAS_LANDING.landing!(ctxRehacer);
-  const htmlRehacer = dibujarLanding(resRehacer.contenido as ContenidoLanding, ctxRehacer.kit, ctxRehacer.negocio, { borrador: true });
-  writeFileSync(path.join(arnes.carpeta, 'landing-rehecha.html'), htmlRehacer, 'utf8');
-  borradores.set('ent-landing-v2', {
-    negocio: ctxRehacer.negocio,
-    tipo: 'landing',
-    version: 2,
-    contenido: resRehacer.contenido,
-    kit: ctxRehacer.kit,
-    publicado: false,
-  });
-  console.log(`✔ Dulce Lupita v2 ("Hazlo de nuevo") lista (mostrar FAQ = ${(resRehacer.contenido as ContenidoLanding).preguntasFrecuentes.mostrar})`);
+  if (solo.length === 0 || solo.includes('rehacer')) {
+    // 1b. "Hazlo de nuevo" con instrucción del dueño
+    const ctxRehacer = arnes.contextoConstruccion('landing', {
+      entregableId: 'ent-landing-v2',
+      version: 2,
+      anterior: { numero: 1, contenido: contenidoPrincipal, comentarioDueno: 'Hazlo más formal y quita la sección de preguntas' },
+      instruccion: 'Hazlo más formal y quita la sección de preguntas',
+    });
+    t0 = Date.now();
+    const resRehacer = await CONSTRUCTORAS_LANDING.landing!(ctxRehacer);
+    const htmlRehacer = dibujarLanding(resRehacer.contenido as ContenidoLanding, ctxRehacer.kit, ctxRehacer.negocio, { borrador: true });
+    writeFileSync(path.join(arnes.carpeta, 'landing-rehecha.html'), htmlRehacer, 'utf8');
+    borradores.set('ent-landing-v2', { negocio: ctxRehacer.negocio, tipo: 'landing', version: 2, contenido: resRehacer.contenido, kit: ctxRehacer.kit, publicado: false });
+    indice.push({ href: '/s/borrador/ent-landing-v2', texto: 'Borrador v2: Dulce Lupita («más formal y sin preguntas»)' });
+    console.log(`✔ Dulce Lupita v2 («Hazlo de nuevo») en ${segundosDesde(t0)} (mostrar FAQ = ${(resRehacer.contenido as ContenidoLanding).preguntasFrecuentes.mostrar})`);
+  }
 
   // 2. P1: Liga única de Dulce Lupita
   const ctxLiga = arnes.contextoConstruccion('liga_unica', {
-    otros: [
-      {
-        tipo: 'landing',
-        estado: 'publicado',
-        contenido: contenidoPrincipal,
-        publicadoUrl: '/s/dulce-lupita',
-        archivos: resLanding.archivos,
-      },
-    ],
+    entregableId: 'ent-liga_unica',
+    otros: [{ tipo: 'landing', estado: 'publicado', contenido: contenidoPrincipal, publicadoUrl: '/s/dulce-lupita', archivos: resLanding.archivos }],
   });
+  t0 = Date.now();
   const resLiga = await CONSTRUCTORAS_LANDING.liga_unica!(ctxLiga);
   const htmlLiga = dibujarLigaUnica(resLiga.contenido as ContenidoLigaUnica, ctxLiga.kit, ctxLiga.negocio, { borrador: false });
   writeFileSync(path.join(arnes.carpeta, 'liga-unica.html'), htmlLiga, 'utf8');
   await arnes.guardarVista('liga-unica-ficha', resLiga);
-  borradores.set('ent-liga_unica', {
-    negocio: ctxLiga.negocio,
-    tipo: 'liga_unica',
-    version: 1,
-    contenido: resLiga.contenido,
-    kit: ctxLiga.kit,
-    publicado: false,
-  });
-  publicados.set('liga_unica:dulce-lupita', {
-    negocio: ctxLiga.negocio,
-    tipo: 'liga_unica',
-    version: 1,
-    contenido: resLiga.contenido,
-    kit: ctxLiga.kit,
-    publicado: true,
-  });
-  console.log(`✔ Liga única lista (${(Buffer.byteLength(htmlLiga, 'utf8') / 1024).toFixed(1)} KB)`);
+  const sitioLiga: SitioGuardado = { negocio: ctxLiga.negocio, tipo: 'liga_unica', version: 1, contenido: resLiga.contenido, kit: ctxLiga.kit, publicado: false };
+  borradores.set('ent-liga_unica', sitioLiga);
+  publicados.set('liga_unica:dulce-lupita', { ...sitioLiga, publicado: true });
+  indice.push({ href: '/l/borrador/ent-liga_unica', texto: 'Borrador: Liga única Dulce Lupita' });
+  indice.push({ href: '/l/dulce-lupita', texto: 'Publicada: Liga única Dulce Lupita' });
+  console.log(`✔ Liga única lista en ${segundosDesde(t0)} (${(Buffer.byteLength(htmlLiga, 'utf8') / 1024).toFixed(1)} KB)`);
 
-  // 3. P1: Dominios (consulta real si hay red con revisarDominio del carril C)
-  const ctxDominios = arnes.contextoConstruccion('dominios');
-  const resDominios = await CONSTRUCTORAS_LANDING.dominios!(ctxDominios);
-  await arnes.guardarVista('dominios-ficha', resDominios);
-  console.log(`✔ Dominios listo (${resDominios.archivos.length} archivo)`);
+  if (solo.length === 0 || solo.includes('dominios')) {
+    // 3. P1: Dominios (consulta real si hay red con revisarDominio del carril C)
+    const ctxDominios = arnes.contextoConstruccion('dominios');
+    t0 = Date.now();
+    const resDominios = await CONSTRUCTORAS_LANDING.dominios!(ctxDominios);
+    await arnes.guardarVista('dominios-ficha', resDominios);
+    console.log(`✔ Dominios listo en ${segundosDesde(t0)} (${resDominios.archivos.length} archivo)`);
+  }
 
-  // 4. Otros giros y caso pobre
+  // 4. Otros giros, casos límite y caso pobre
   for (const caso of CASOS_EXTRA) {
+    if (solo.length > 0 && !solo.includes(caso.clave)) continue;
     const arnesCaso = crearArnes({
       carpeta: 'D',
       negocio: caso.negocio,
@@ -262,34 +332,50 @@ async function correrDemo() {
       lecturas: caso.sinLecturas ? {} : undefined,
     });
     const ctxCaso = arnesCaso.contextoConstruccion('landing', {
+      entregableId: `ent-${caso.clave}`,
       activos: caso.sinLecturas ? [] : arnesCaso.activos,
       instruccion: caso.instruccion ?? null,
     });
+    if (caso.fotosDeArte) {
+      const ids: string[] = [];
+      for (const [i, ruta] of caso.fotosDeArte.entries()) {
+        const a = await arnesCaso.archivos.guardar({ nombre: `foto-${i + 1}.jpg`, mime: 'image/jpeg', bytes: new Uint8Array(leerRecurso(ruta)), origen: 'dueno' });
+        ids.push(a.id);
+      }
+      ctxCaso.negocio.perfil = { ...ctxCaso.negocio.perfil, fotos: ids };
+      await registrarArchivos(arnesCaso, ids);
+    }
+    t0 = Date.now();
     const resCaso = await CONSTRUCTORAS_LANDING.landing!(ctxCaso);
     const contenidoCaso = resCaso.contenido as ContenidoLanding;
+    await registrarArchivos(arnesCaso, resCaso.archivos.map((a) => a.id));
     const htmlCaso = dibujarLanding(contenidoCaso, ctxCaso.kit, ctxCaso.negocio, { borrador: false });
     writeFileSync(path.join(arnes.carpeta, `landing-${caso.clave}.html`), htmlCaso, 'utf8');
+    writeFileSync(path.join(arnes.carpeta, `landing-${caso.clave}.json`), JSON.stringify(contenidoCaso, null, 2), 'utf8');
 
     const slug = ctxCaso.negocio.slug ?? caso.clave;
-    borradores.set(`ent-${caso.clave}`, {
-      negocio: ctxCaso.negocio,
-      tipo: 'landing',
-      version: 1,
-      contenido: contenidoCaso,
-      kit: ctxCaso.kit,
-      publicado: false,
-    });
-    publicados.set(`landing:${slug}`, {
-      negocio: ctxCaso.negocio,
-      tipo: 'landing',
-      version: 1,
-      contenido: contenidoCaso,
-      kit: ctxCaso.kit,
-      publicado: true,
-    });
+    const sitio: SitioGuardado = { negocio: ctxCaso.negocio, tipo: 'landing', version: 1, contenido: contenidoCaso, kit: ctxCaso.kit, publicado: false };
+    borradores.set(`ent-${caso.clave}`, sitio);
+    publicados.set(`landing:${slug}`, { ...sitio, publicado: true });
+    indice.push({ href: `/s/borrador/ent-${caso.clave}`, texto: `Borrador: ${caso.titulo}` });
+    indice.push({ href: `/s/${slug}`, texto: `Publicada: ${caso.titulo}` });
     console.log(
-      `✔ ${caso.clave} (${contenidoCaso.variante} / ${contenidoCaso.cotizador.tipo}): ${(Buffer.byteLength(htmlCaso, 'utf8') / 1024).toFixed(1)} KB · WA=${Boolean(contenidoCaso.contacto.whatsapp)} · estimado=${contenidoCaso.cotizador.mostrarEstimado}`,
+      `✔ ${caso.clave} (${contenidoCaso.variante} / ${contenidoCaso.cotizador.tipo}) en ${segundosDesde(t0)}: ${(Buffer.byteLength(htmlCaso, 'utf8') / 1024).toFixed(1)} KB · WA=${Boolean(contenidoCaso.contacto.whatsapp)} · estimado=${contenidoCaso.cotizador.mostrarEstimado} · sinIA=${Boolean(contenidoCaso.armadoSinIA)}`,
     );
+    console.log(`   título: «${contenidoCaso.heroe.titular}» · botón: «${contenidoCaso.heroe.ctaPrincipal}»`);
+
+    if (caso.clave === 'bici-clinica' || caso.clave === 'textiles-ordaz') {
+      // Liga única de los casos del encargo
+      const ctxLigaCaso = arnesCaso.contextoConstruccion('liga_unica', {
+        entregableId: `ent-liga-${caso.clave}`,
+        activos: caso.sinLecturas ? [] : arnesCaso.activos,
+        otros: [{ tipo: 'landing', estado: 'publicado', contenido: contenidoCaso, publicadoUrl: `/s/${slug}`, archivos: resCaso.archivos }],
+      });
+      const resLigaCaso = await CONSTRUCTORAS_LANDING.liga_unica!(ctxLigaCaso);
+      const sitioLigaCaso: SitioGuardado = { negocio: ctxLigaCaso.negocio, tipo: 'liga_unica', version: 1, contenido: resLigaCaso.contenido, kit: ctxLigaCaso.kit, publicado: true };
+      publicados.set(`liga_unica:${slug}`, sitioLigaCaso);
+      indice.push({ href: `/l/${slug}`, texto: `Liga única: ${caso.titulo}` });
+    }
   }
 
   console.log(`\nArchivos generados en: ${arnes.carpeta}`);
@@ -309,21 +395,19 @@ async function correrDemo() {
     const app = new Hono();
     app.get('/', (c) =>
       c.html(`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Demo Carril D</title>
-<body style="font-family:system-ui;max-width:680px;margin:32px auto;padding:0 18px;line-height:1.7;background:#FAF6F0;color:#231F20">
+<body style="font-family:system-ui;max-width:760px;margin:32px auto;padding:0 18px;line-height:1.7;background:#FAF6F0;color:#231F20">
 <h1>Carril D · Vistas en vivo (puerto ${puerto})</h1>
 <ul>
-  <li><a href="/s/borrador/ent-landing">Borrador: Dulce Lupita (pastelería con cinta de vista previa)</a></li>
-  <li><a href="/s/dulce-lupita">Publicada: Dulce Lupita</a></li>
-  <li><a href="/s/borrador/ent-landing-v2">Borrador v2: Dulce Lupita (formal, sin preguntas)</a></li>
-  <li><a href="/s/cuerdas-del-sur">Publicada: Cuerdas del Sur (guitarras en línea con precios confirmados)</a></li>
-  <li><a href="/s/norte-consultores">Publicada: Norte Consultores (servicios B2B)</a></li>
-  <li><a href="/s/taller-capa3d">Publicada: Taller Capa3D (impresión 3D a pedido)</a></li>
-  <li><a href="/s/servicios-el-roble">Publicada: Servicios El Roble (caso pobre: sin WA, sin mapa, sin fotos)</a></li>
-  <li><a href="/l/borrador/ent-liga_unica">Borrador: Liga única Dulce Lupita</a></li>
-  <li><a href="/l/dulce-lupita">Publicada: Liga única Dulce Lupita</a></li>
+${indice.map((i) => `  <li><a href="${i.href}">${i.texto.replace(/[<>&]/g, '')}</a></li>`).join('\n')}
   <li><a href="/s/no-existe">Página 404 amable</a></li>
 </ul></body></html>`),
     );
+    // Archivos guardados por el arnés (QR, fotos, imagen para compartir) para verlos en la demostración.
+    app.get('/f/:id/:nombre', (c) => {
+      const a = archivosDemo.get(c.req.param('id'));
+      if (!a) return c.text('No encontrado', 404);
+      return new Response(new Uint8Array(a.bytes), { headers: { 'Content-Type': a.mime } });
+    });
     app.route('/', crearRutasPublicas(() => nucleoDemo));
 
     serve({ fetch: app.fetch, port: puerto, hostname: '127.0.0.1' }, () => {

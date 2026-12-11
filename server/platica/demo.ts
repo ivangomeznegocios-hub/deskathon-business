@@ -55,7 +55,8 @@ async function main() {
       const respuesta = process.env.DEMO_TARJETAS === 'no' ? 'no' : 'si';
       for (const t of ultimo.tarjetas) m.confirmar(id, t.activoId, respuesta);
       console.log(`   DUEÑO: (${respuesta === 'si' ? 'Sí, es el mío' : 'No, es otro'} en ${ultimo.tarjetas.length} tarjeta(s))`);
-    } else if (/whatsapp/i.test(ultimo.texto) && !/nada|solo uso/i.test(ultimo.texto)) {
+    } else if (/whatsapp/i.test(ultimo.texto.slice(ultimo.texto.lastIndexOf('¿'))) && !/nada|solo uso/i.test(ultimo.texto)) {
+      // Solo si la pregunta (lo que va desde el último "¿") es la del WhatsApp.
       m.dueno(id, 'gerenta', process.env.DEMO_WHATSAPP ?? 'Es el 222 123 4567');
     } else if (ultimo.botones.length) {
       m.dueno(id, 'gerenta', ultimo.botones[0].texto);

@@ -44,6 +44,10 @@ function respuestaAnuncios(r: Revision): 'si' | 'no' | 'antes' | null {
   return null;
 }
 
+function lista(xs: string[]): string {
+  return xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
 /** Dónde le conviene anunciarse, según su tipo de negocio. */
 export function dondeAnunciarse(r: Revision): { donde: string; porque: string } {
   const n = r.ctx.negocio;
@@ -88,7 +92,13 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   if (!d || !r.tiene('publicidad.anuncios')) return [];
   const conviene = dondeAnunciarse(r);
   const tieneDestino = !!(d.sitio?.abre || r.ctx.negocio.whatsapp);
-  const detalle = `Dónde te conviene: ${conviene.donde}, porque ${conviene.porque}.${tieneDestino ? '' : ' Antes de pagar anuncios, ten a dónde llegan: tu WhatsApp o tu página.'}`;
+  const detalleBase = `Dónde te conviene: ${conviene.donde}, porque ${conviene.porque}.${tieneDestino ? '' : ' Antes de pagar anuncios, ten a dónde llegan: tu WhatsApp o tu página.'}`;
+  // Las etiquetas para medir anuncios que tiene su página (se ven en su código): dato real, con su página de fuente.
+  const s = d.sitio?.abre ? d.sitio : null;
+  const etiquetas = s ? [s.senales.pixelMeta ? 'el píxel de Meta (Facebook e Instagram)' : null, s.senales.etiquetaGoogleAds ? 'la etiqueta de Google Ads' : null].filter((x): x is string => !!x) : [];
+  const evEtiquetas = s && etiquetas.length ? [ev.enlace('Tu página', s.urlFinal ?? s.url, `Tu página tiene ${lista(etiquetas)}, que sirve para medir lo que traen los anuncios.`)] : [];
+  const detalle = `${detalleBase}${!s ? '' : etiquetas.length ? ` Tu página ya tiene ${lista(etiquetas)}: con eso sabes qué clientes te traen tus anuncios.` : ' Tu página no tiene el píxel de Meta ni la etiqueta de Google Ads: si tus anuncios llevan a tu página, con eso sabrías cuántos clientes te traen.'}`;
+  const detalleSinAnuncios = `${detalleBase}${etiquetas.length ? ` Tu página ya tiene ${lista(etiquetas)}: cuando te anuncies, vas a poder medir lo que te traen.` : ''}`;
   if (d.anuncios) {
     const n = d.anuncios.activos;
     const evidencia = ev.medicion('Biblioteca de anuncios de Meta', `Revisamos la biblioteca pública de anuncios de Meta para ${d.anuncios.pagina} el ${r.fecha}: ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram.`, d.anuncios.bibliotecaUrl);
@@ -101,7 +111,7 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
             ? `Hoy tienes ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram. ¡Bien! Te dejamos ideas para que rindan más.`
             : `Tienes ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'}, pero no encontramos una página ni un WhatsApp a donde lleguen los interesados.`,
           detalle,
-          evidencias: [evidencia],
+          evidencias: [evidencia, ...evEtiquetas],
           firmeza: 'firme',
         },
       ];
@@ -113,7 +123,7 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
           semaforo: 'amarillo',
           resumen: 'Nos dijiste que sí te anuncias, pero hoy no vemos anuncios activos de tu página en Facebook ni en Instagram (quizá son de Google o TikTok).',
           detalle,
-          evidencias: [evidencia, ev.dueno('A "¿Hoy pagas anuncios en internet?" contestaste: Sí.')],
+          evidencias: [evidencia, ev.dueno('A "¿Hoy pagas anuncios en internet?" contestaste: Sí.'), ...evEtiquetas],
           firmeza: 'firme',
         },
       ];
@@ -123,8 +133,8 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
         camara: 'publicidad.anuncios',
         semaforo: 'rojo',
         resumen: `Hoy no tienes anuncios activos en Facebook ni en Instagram. Con poco presupuesto, bien dirigido, te pueden encontrar clientes nuevos.`,
-        detalle,
-        evidencias: [evidencia],
+        detalle: detalleSinAnuncios,
+        evidencias: [evidencia, ...evEtiquetas],
         firmeza: 'firme',
       },
     ];
@@ -139,7 +149,7 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
           semaforo: tieneDestino ? 'verde' : 'amarillo',
           resumen: tieneDestino ? 'Nos dijiste que sí te anuncias. Te dejamos ideas para que tus anuncios rindan más.' : 'Te anuncias, pero no encontramos a dónde llegan los interesados (una página o tu WhatsApp).',
           detalle,
-          evidencias: [evidencia],
+          evidencias: [evidencia, ...evEtiquetas],
           firmeza: 'firme',
         },
       ];
@@ -149,15 +159,20 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
         camara: 'publicidad.anuncios',
         semaforo: 'rojo',
         resumen: d.respuesta === 'antes' ? 'Ya no te anuncias. Te dejamos anuncios listos para volver con poco presupuesto y bien dirigido.' : 'Todavía no te anuncias. Te dejamos anuncios listos para empezar con poco presupuesto y bien dirigido.',
-        detalle,
-        evidencias: [evidencia],
+        detalle: detalleSinAnuncios,
+        evidencias: [evidencia, ...evEtiquetas],
         firmeza: 'firme',
       },
     ];
   }
   // No se pudo revisar ni lo sabemos: se pregunta con botones (se puede dejar para después).
   if (r.abierta('publicidad.anuncios')) {
-    await r.cerrar('publicidad.anuncios', { semaforo: 'gris', porque: d.paginaFacebook ? 'Hoy no pude revisar la biblioteca pública de anuncios.' : 'No tengo tu página de Facebook para revisar tus anuncios.', necesita: { tipo: 'dato', texto: PREGUNTA } });
+    const porque = etiquetas.length
+      ? `Tu página tiene ${lista(etiquetas)}, pero no pude ver si hoy tienes anuncios activos.`
+      : d.paginaFacebook
+        ? 'Hoy no pude revisar la biblioteca pública de anuncios.'
+        : 'No tengo tu página de Facebook para revisar tus anuncios.';
+    await r.cerrar('publicidad.anuncios', { semaforo: 'gris', porque, necesita: { tipo: 'dato', texto: PREGUNTA } });
     await r.ctx
       .decir('Una pregunta rápida: ¿hoy pagas anuncios en internet (Facebook, Instagram, Google o TikTok)? Si no quieres contestar ahorita, no pasa nada.', { botones: BOTONES, pide: { tipo: 'dato', texto: PREGUNTA }, camara: 'publicidad.anuncios' })
       .catch(() => undefined);

@@ -212,6 +212,23 @@
 .app--inicio .barra__negocio {
   display: none;
 }
+/* En el celular el nombre puede ir en dos renglones: "Dulce Lupita" o "Taller Hernández" completos. */
+.app--celular .barra {
+  gap: 8px;
+}
+.app--celular.app--activa .barra__negocio {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.app--celular .puntaje {
+  padding: 4px 8px;
+}
 .barra__botones {
   display: flex;
   align-items: center;

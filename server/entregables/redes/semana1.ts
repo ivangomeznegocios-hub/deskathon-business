@@ -26,10 +26,15 @@ import {
   slugLimpio,
 } from './comun';
 import { componerImagenMarca, crearMiniaturaPublicaciones, crearVistaPerfil, generarFotoSegura } from './imagenes';
-import { type DatosBase, datosBase, hashtagDe, normalizar, tituloLimpio } from './negocio';
+import { type DatosBase, datosBase, hashtagDe, normalizar, ofertaBreve, tituloLimpio } from './negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarHashtags, limpiarTexto, recortarFrase } from './seguro';
 
 type ClaveRanura = 'presentacion' | 'estrella' | 'proceso' | 'consejo' | 'invitacion' | 'resena' | 'horario' | 'como_pedir' | 'conversacion';
+
+interface Diseno {
+  plantilla: string;
+  variante: number;
+}
 
 interface Ranura {
   clave: ClaveRanura;
@@ -37,10 +42,10 @@ interface Ranura {
   calendario: string;
   /** Qué debe lograr la publicación (para la IA). */
   objetivo: string;
-  plantilla: string;
-  variante: number;
-  /** Si hay foto real, esta ranura la usa. */
-  usaFoto: boolean;
+  /** Diseño sin foto (tipográfico con la marca). */
+  sinFoto: Diseno;
+  /** Diseño si hay foto real del dueño; si no hay, esta ranura no usa foto. */
+  conFoto?: Diseno;
 }
 
 interface Publicacion {
@@ -89,42 +94,53 @@ function resenaCitable(ctx: ContextoConstruccion): ResenaCitable | null {
   return r ? { autor: r.autor.trim(), texto: r.texto.trim().replace(/^["“«]|["”»]$/g, ''), estrellas: r.estrellas } : null;
 }
 
+/**
+ * Siete ranuras con propósito distinto. Los diseños alternan color de marca, oscuro y claro para que
+ * la cuadrícula del perfil se vea planeada (y nunca siete veces la misma plantilla).
+ */
 function planSemana(base: DatosBase, resena: ResenaCitable | null): Ranura[] {
   const sabado: Ranura = resena
-    ? { clave: 'resena', calendario: 'Lo que dicen de ti', objetivo: 'Agradecer la reseña real que te doy y animar a escribir.', plantilla: 'cita', variante: 5, usaFoto: false }
+    ? { clave: 'resena', calendario: 'Lo que dicen de ti', objetivo: 'Agradecer la reseña real que te doy y animar a escribir.', sinFoto: { plantilla: 'cita', variante: 0 } }
     : base.horario
-      ? { clave: 'horario', calendario: 'Cuándo encontrarte', objetivo: `Compartir el horario confirmado (${base.horario}) e invitar a visitar o escribir.`, plantilla: 'fecha_horario', variante: 5, usaFoto: false }
-      : { clave: 'como_pedir', calendario: base.vocab.comoPedir, objetivo: `Explicar en 3 pasos sencillos cómo ${base.vocab.verbo}. textoImagen: "1. … 2. … 3. …" (máx 150 caracteres).`, plantilla: 'tip', variante: 4, usaFoto: false };
-  const sabadoOscuro = sabado.plantilla === 'fecha_horario';
+      ? { clave: 'horario', calendario: 'Cuándo encontrarte', objetivo: `Compartir el horario confirmado (${base.horario}) e invitar a visitar o escribir.`, sinFoto: { plantilla: 'fecha_horario', variante: 0 } }
+      : { clave: 'como_pedir', calendario: base.vocab.comoPedir, objetivo: `Explicar en 3 pasos sencillos cómo ${base.vocab.verbo}. textoImagen: "1. … 2. … 3. …" (máx 150 caracteres).`, sinFoto: { plantilla: 'tip', variante: 0 } };
+  const martesSinFoto: Diseno = sabado.clave === 'horario' ? { plantilla: 'tipografia', variante: 1 } : { plantilla: 'fecha_horario', variante: 1 };
   return [
-    { clave: 'presentacion', calendario: 'Preséntate', objetivo: 'Presentar el negocio: quiénes son y qué hacen, que se entienda a la primera.', plantilla: 'tipografia', variante: 0, usaFoto: true },
+    {
+      clave: 'presentacion',
+      calendario: 'Preséntate',
+      objetivo: 'Presentar el negocio: quiénes son y qué hacen, que se entienda a la primera.',
+      sinFoto: { plantilla: 'tipografia', variante: 0 },
+      conFoto: { plantilla: 'foto_franja', variante: 0 },
+    },
     {
       clave: 'estrella',
       calendario: base.productos.length > 0 ? `Muestra: ${recortarFrase(base.productos[0], 22)}` : 'Lo que haces',
       objetivo: base.productos.length > 0 ? `Mostrar "${base.productos[0]}" (confirmado) y por qué conviene.` : `Mostrar lo que hacen (${base.oferta}) con un beneficio claro y verdadero.`,
-      plantilla: 'foto_marco',
-      variante: 1,
-      usaFoto: true,
+      sinFoto: martesSinFoto,
+      conFoto: { plantilla: 'foto_marco', variante: 1 },
     },
     {
       clave: 'proceso',
       calendario: 'Así trabajas',
       objetivo: 'Contar cómo trabajan en dos momentos. textoImagen DEBE ser "ANTES → DESPUÉS": dos frases cortas (máx 45 caracteres cada una) unidas por " → ".',
-      plantilla: 'antes_despues',
-      variante: 2,
-      usaFoto: false,
+      sinFoto: { plantilla: 'antes_despues', variante: 2 },
     },
     {
       clave: 'consejo',
       calendario: 'Consejo útil',
       objetivo: 'Un consejo útil y verdadero de su giro que ayude aunque no compren. textoImagen: tres puntos "1. … 2. … 3. …" (máx 150 caracteres).',
-      plantilla: 'tip',
-      variante: 1,
-      usaFoto: false,
+      sinFoto: { plantilla: 'tip', variante: 1 },
     },
-    { clave: 'invitacion', calendario: `Invita a ${base.vocab.verbo}`, objetivo: `Invitación directa a ${base.vocab.verbo} esta semana, sin promociones inventadas.`, plantilla: 'promocion', variante: 1, usaFoto: true },
+    {
+      clave: 'invitacion',
+      calendario: `Invita a ${base.vocab.verbo}`,
+      objetivo: `Invitación directa a ${base.vocab.verbo} esta semana, sin promociones inventadas.`,
+      sinFoto: { plantilla: 'promocion', variante: 1 },
+      conFoto: { plantilla: 'promocion', variante: 1 },
+    },
     sabado,
-    { clave: 'conversacion', calendario: 'Platica con tu gente', objetivo: 'Una pregunta sencilla para que la gente comente.', plantilla: 'tipografia', variante: sabadoOscuro ? 3 : 4, usaFoto: false },
+    { clave: 'conversacion', calendario: 'Platica con tu gente', objetivo: 'Una pregunta sencilla para que la gente comente.', sinFoto: { plantilla: 'tipografia', variante: 2 } },
   ];
 }
 
@@ -186,18 +202,21 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
   const estrella = base.productos[0] ?? null;
   const descEstrella = ctx.negocio.perfil.productos?.[0]?.descripcion?.trim() || null;
   const otros = base.productos.slice(1, 3);
-  const ofertaCorta = base.oferta.length <= 34 ? base.ofertaTitulo : recortarFrase(base.ofertaTitulo, 34);
+  const ofertaCorta = ofertaBreve(base, 36);
 
-  const invitacion: Record<string, { titulo: string; etiqueta: string }> = {
-    servicio: { titulo: 'Agenda tu servicio esta semana', etiqueta: 'Agenda' },
-    comida: { titulo: 'Haz tu pedido con tiempo', etiqueta: 'Pedidos' },
-    belleza: { titulo: 'Aparta tu cita', etiqueta: 'Agenda' },
-    salud: { titulo: 'Agenda tu cita', etiqueta: 'Agenda' },
-    educacion: { titulo: 'Aparta tu lugar', etiqueta: 'Inscripciones' },
-    a_pedido: { titulo: 'Haz tu pedido con tiempo', etiqueta: 'Pedidos' },
-    tienda: { titulo: 'Pregunta por lo que buscas', etiqueta: 'Te esperamos' },
-    empresas: { titulo: v.unidad === 'pedido' ? 'Cotiza tu próximo pedido' : 'Cotiza tu proyecto', etiqueta: 'Cotiza' },
-    general: { titulo: 'Escríbenos hoy', etiqueta: 'Contacto' },
+  const produccion = base.esEmpresas && v.unidad === 'pedido';
+  const invitacion: Record<string, { titulo: string; etiqueta: string; apoyo: string }> = {
+    servicio: { titulo: 'Agenda tu servicio esta semana', etiqueta: 'Agenda', apoyo: 'Cuéntanos qué necesitas y lo revisamos.' },
+    comida: { titulo: 'Haz tu pedido con tiempo', etiqueta: 'Pedidos', apoyo: 'Cuéntanos para cuándo y para cuántas personas.' },
+    belleza: { titulo: 'Aparta tu cita', etiqueta: 'Agenda', apoyo: 'Elige el día y la hora que te acomoden.' },
+    salud: { titulo: 'Agenda tu cita', etiqueta: 'Agenda', apoyo: 'Elige el día y la hora que te acomoden.' },
+    educacion: { titulo: 'Aparta tu lugar', etiqueta: 'Inscripciones', apoyo: 'Pregunta por horarios y lugares disponibles.' },
+    a_pedido: { titulo: 'Haz tu pedido con tiempo', etiqueta: 'Pedidos', apoyo: 'Cuéntanos tu idea y para cuándo la necesitas.' },
+    tienda: { titulo: 'Pregunta por lo que buscas', etiqueta: 'Te esperamos', apoyo: 'Te decimos si lo tenemos y cómo te lo llevas.' },
+    empresas: produccion
+      ? { titulo: 'Cotiza tu próximo pedido', etiqueta: 'Cotiza', apoyo: 'Mándanos cantidad, diseño y fecha de entrega.' }
+      : { titulo: 'Cotiza tu proyecto', etiqueta: 'Cotiza', apoyo: 'Cuéntanos qué necesita tu empresa.' },
+    general: { titulo: 'Escríbenos hoy', etiqueta: 'Contacto', apoyo: 'Cuéntanos qué necesitas.' },
   };
   const inv = invitacion[base.arquetipo] ?? invitacion.general;
 
@@ -206,7 +225,7 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
       ranura: 'presentacion',
       etiquetaImagen: base.ciudad && base.ciudad.length <= 14 ? `Hola, ${base.ciudad}` : 'Bienvenidos',
       tituloImagen: recortarFrase(`Somos ${base.nombre}`, 42),
-      textoImagen: recortarFrase(`${ofertaCorta}${base.enCiudad}.`, 90),
+      textoImagen: recortarFrase(`${base.ofertaTitulo}${base.enCiudad}.`, 90),
       llamadaImagen: base.contacto.corta,
       texto: [
         `¡Hola${base.ciudad ? `, ${base.ciudad}` : ''}! Somos ${base.nombre}.`,
@@ -221,7 +240,7 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
           ranura: 'estrella',
           etiquetaImagen: 'Lo que hacemos',
           tituloImagen: recortarFrase(tituloLimpio(estrella), 42),
-          textoImagen: recortarFrase(descEstrella ? tituloLimpio(descEstrella) : `${ofertaCorta}${base.enCiudad}`, 90),
+          textoImagen: recortarFrase(descEstrella ? tituloLimpio(descEstrella) : `${base.ofertaTitulo}${base.enCiudad}`, 90),
           llamadaImagen: base.vocab.verbo === 'cotizar' ? 'Pide tu cotización' : 'Pide informes',
           texto: [
             `${tituloLimpio(estrella)}${descEstrella ? `: ${descEstrella.charAt(0).toLowerCase()}${descEstrella.slice(1).replace(/\.+$/, '')}` : ''}.`,
@@ -273,11 +292,11 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
       ranura: 'invitacion',
       etiquetaImagen: inv.etiqueta,
       tituloImagen: inv.titulo,
-      textoImagen: recortarFrase(`${ofertaCorta}${base.enCiudad}.`, 90),
+      textoImagen: inv.apoyo,
       llamadaImagen: base.contacto.corta,
       texto: [
         `${inv.titulo}.`,
-        `${contacto} y cuéntanos qué necesitas: te respondemos con gusto.`,
+        `${inv.apoyo} ${contacto} y te respondemos con gusto.`,
         base.eslogan ? `${base.nombre}. ${base.eslogan.replace(/\.+$/, '')}.` : `${base.nombre}${base.enCiudad}.`,
       ].join('\n\n'),
       hashtags: t(tags.marca, tags.mezcla, tags.oferta, tags.ciudad),
@@ -352,18 +371,17 @@ function normalizarPublicaciones(dato: DatoSemana1, respaldo: DatoSemana1, plan:
     };
     let textoImagen = elegir(ia.textoImagen, ranura.clave === 'consejo' || ranura.clave === 'como_pedir' ? 160 : 100, r.textoImagen);
     if (ranura.clave === 'proceso' && !/→|->|\|/.test(textoImagen)) textoImagen = r.textoImagen;
+    // El texto largo conserva sus saltos de línea; solo si se pasa mucho se recorta (y ahí se aplana).
+    const textoIA = limpiarTexto(ia.texto);
     const pub: Publicacion = {
       ranura: ranura.clave,
       etiquetaImagen: elegir(ia.etiquetaImagen, 22, r.etiquetaImagen),
       tituloImagen: elegir(ia.tituloImagen, 48, r.tituloImagen).replace(/\.$/, ''),
       textoImagen,
       llamadaImagen: elegir(ia.llamadaImagen, 26, r.llamadaImagen),
-      texto: limpiarTexto(ia.texto).length >= 40 ? recortarFrase(limpiarTexto(ia.texto), 900).replace(/ /g, ' ') : r.texto,
+      texto: textoIA.length < 40 ? r.texto : textoIA.length <= 900 ? textoIA : recortarFrase(textoIA, 900),
       hashtags: limpiarHashtags(Array.isArray(ia.hashtags) ? ia.hashtags : [], r.hashtags, 3, 5),
     };
-    // El texto largo conserva sus saltos de línea (recortarFrase los aplana): se respeta el original si cabe.
-    const original = limpiarTexto(ia.texto);
-    if (original.length >= 40 && original.length <= 900) pub.texto = original;
     // La reseña se cita tal cual de Google: nunca con palabras de la IA.
     if (ranura.clave === 'resena' && resena) {
       pub.tituloImagen = r.tituloImagen;
@@ -443,7 +461,7 @@ ${listaRanuras}${notaResena}`,
 
   // Fotos reales del dueño (o de sus publicaciones confirmadas): van en las ranuras que lucen foto.
   const fotosReales = await cargarFotosReales(ctx, 4);
-  const ranurasConFoto = plan.map((r, i) => (r.usaFoto ? i : -1)).filter((i) => i >= 0);
+  const ranurasConFoto = plan.map((r, i) => (r.conFoto ? i : -1)).filter((i) => i >= 0);
   const fotoDe = new Map<number, { bytes: Uint8Array; mime: string }>();
   ranurasConFoto.forEach((idx, k) => {
     const f = fotosReales[k];
@@ -464,10 +482,10 @@ ${listaRanuras}${notaResena}`,
     const ranura = plan[i];
     const pub = publicaciones[i];
     const foto = fotoDe.get(i) ?? null;
-    const plantilla = foto ? (ranura.clave === 'presentacion' ? 'foto_franja' : ranura.plantilla) : ranura.plantilla;
+    const diseno = foto && ranura.conFoto ? ranura.conFoto : ranura.sinFoto;
     const compuesta = await componerImagenMarca({
       formato: 'cuadrado',
-      plantilla,
+      plantilla: diseno.plantilla,
       kit: ctx.kit,
       titulo: pub.tituloImagen,
       texto: pub.textoImagen,
@@ -475,7 +493,7 @@ ${listaRanuras}${notaResena}`,
       llamada: pub.llamadaImagen,
       foto: foto?.bytes ?? null,
       fotoMime: foto?.mime,
-      variante: ranura.variante,
+      variante: diseno.variante,
       salida: foto ? 'jpeg' : 'png',
     });
     const ext = compuesta.mime === 'image/jpeg' ? 'jpg' : 'png';
@@ -529,6 +547,8 @@ ${listaRanuras}${notaResena}`,
     crearVistaPerfil(ctx, 'asi-se-vera-tu-perfil.png', fotosPerfil, {
       red: red.split(' y ')[0],
       bio: `${base.ofertaTitulo}${base.enCiudad}`,
+      // Fotos reales que no se usaron en la semana: se ven como publicaciones anteriores.
+      anteriores: fotosReales.slice(ranurasConFoto.length).map((f) => ({ bytes: f.bytes, mime: f.mime })),
     }).catch((e) => {
       ctx.bitacora('no se pudo armar la vista del perfil', e instanceof Error ? e.message : String(e));
       return null;

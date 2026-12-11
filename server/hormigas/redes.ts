@@ -362,11 +362,16 @@ function sinRedes(r: Revision, camara: string, resumen: string): Dictamen {
     };
   }
   if (paginaSinAbrir(r, d)) return grisPorPagina(camara);
+  const s = d?.sitio?.abre ? d.sitio : null;
   return {
     camara,
     semaforo: 'rojo',
     resumen,
-    evidencias: [ev.medicion('Revisión de tus redes', `Revisamos tus enlaces confirmados el ${r.fecha}: no hay perfiles de redes confirmados como tuyos.`)],
+    detalle: 'Si ya tienes perfiles, pásame el enlace y los reviso.',
+    evidencias: [
+      ...(s ? [ev.enlace('Tu página', s.urlFinal ?? s.url, 'Tu página no enlaza a ningún perfil de redes.')] : []),
+      ev.medicion('Revisión de tus redes', `Revisamos tus enlaces confirmados${s ? ' y tu página' : ''} el ${r.fecha}: no encontramos perfiles de redes tuyos.`),
+    ],
     firmeza: 'sugerido',
   };
 }
@@ -388,7 +393,7 @@ export function dictamenFrecuencia(r: Revision, d: DatosRedes): Dictamen | null 
       };
     }
     if (!hayRedes(d)) {
-      return sinRedes(r, 'redes.frecuencia', 'Todavía no publicas en redes (o aún no nos pasas tus perfiles): hoy nadie ve lo que haces ahí.');
+      return sinRedes(r, 'redes.frecuencia', 'No encontramos perfiles tuyos en redes: hoy nadie ve ahí lo que haces.');
     }
     return null;
   }
@@ -510,7 +515,7 @@ export function dictamenContenido(r: Revision, d: DatosRedes): Dictamen | null {
       };
     }
     if (!hayRedes(d)) {
-      return sinRedes(r, 'redes.contenido', 'Todavía no publicas contenido en redes: es la forma más barata de que te conozcan.');
+      return sinRedes(r, 'redes.contenido', 'No encontramos publicaciones tuyas en redes: publicar es la forma más barata de que te conozcan.');
     }
     return null;
   }
@@ -585,7 +590,7 @@ export function dictamenPerfiles(r: Revision, d: DatosRedes): Dictamen | null {
       return { camara: 'redes.perfiles', semaforo: 'gris', resumen: `No pude ver tu perfil de ${red}.`, porque: `No pude ver tu perfil de ${red}.`, evidencias: [], firmeza: 'sugerido', necesita: { tipo: 'captura', texto: PIDE_PERFIL(red) } };
     }
     if (hayRedes(d)) return null;
-    return sinRedes(r, 'redes.perfiles', 'Todavía no tienes perfiles de redes que revisar: te dejamos listos la descripción, la foto y el enlace para cuando los abras.');
+    return sinRedes(r, 'redes.perfiles', 'No encontramos perfiles tuyos en redes: te dejamos listos la descripción, la foto y el enlace para cuando los abras.');
   }
   const revisados = d.perfiles.map((p) => revisarPerfil(p, enLocal));
   const evidencias = revisados
@@ -650,7 +655,7 @@ export function dictamenUsuario(r: Revision, d: DatosRedes): Dictamen | null {
   const us = usuarios(d);
   if (us.length === 0) {
     if (hayRedes(d)) return null;
-    return sinRedes(r, 'redes.usuario', 'Todavía no tienes perfiles: te proponemos un usuario que parezca libre para que lo uses igual en todas.');
+    return sinRedes(r, 'redes.usuario', 'No encontramos perfiles tuyos: te proponemos un usuario que parezca libre para que lo uses igual en todas.');
   }
   const evidencias: EvidenciaNueva[] = us
     .slice(0, 3)
@@ -701,7 +706,7 @@ export function dictamenHistorias(r: Revision, d: DatosRedes): Dictamen | null {
   if (leidos.length === 0) {
     const red = principalSinLeer(d);
     if (red) return { camara: 'redes.historias', semaforo: 'gris', resumen: `No pude ver tus videos en ${red}.`, porque: `No pude ver tus videos ni tus historias destacadas en ${red}.`, evidencias: [], firmeza: 'sugerido', necesita: { tipo: 'captura', texto: PIDE_PERFIL(red) } };
-    if (!hayRedes(d)) return sinRedes(r, 'redes.historias', 'Todavía no usas historias ni video corto: es lo que más gente nueva ve hoy.');
+    if (!hayRedes(d)) return sinRedes(r, 'redes.historias', 'No encontramos videos ni historias tuyas: es lo que más gente nueva ve hoy.');
     return null;
   }
   // Las lecturas básicas no dicen si una publicación es video: ahí no se puede juzgar con código.

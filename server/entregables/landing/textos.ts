@@ -1,0 +1,423 @@
+/**
+ * Redacción de respaldo de la landing (Carril D · segunda vuelta).
+ *
+ * Se usa cuando no hay IA (simulada), cuando la IA falla o se acaba el tiempo, y para revisar lo que
+ * escribe la IA. Todo sale de datos confirmados: lo que el dueño dijo, sus productos y lo leído de sus
+ * perfiles. Lo que no se sabe (tiempos, envíos, anticipos, garantías, precios) se invita a preguntarlo.
+ */
+import type { LandingIA, TipoCotizador, VarianteLanding } from './esquema';
+
+export type Canal = 'whatsapp' | 'correo' | 'telefono' | 'redes' | 'ninguno';
+
+export function capitalizar(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+export function minusculaInicial(s: string): string {
+  if (!s) return s;
+  // No baja siglas ni nombres propios evidentes ("PLA", "XV años").
+  if (/^[A-ZÁÉÍÓÚÑ]{2,}\b/.test(s)) return s;
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+function normalizar(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Quita de la frase del dueño la parte que dice cómo se llama el negocio:
+ * "Arreglo bicicletas en Puebla, se llama Bici Clínica" → "Arreglo bicicletas en Puebla".
+ */
+export function limpiarFrase(frase: string, nombre?: string | null): string {
+  let t = (frase ?? '').replace(/\s+/g, ' ').trim();
+  t = t.replace(/[,;.]?\s*(?:y\s+)?(?:mi\s+negocio\s+|el\s+negocio\s+|la\s+marca\s+|mi\s+marca\s+)?se\s+llama\s+.*$/i, '');
+  t = t.replace(/^(?:mi\s+negocio\s+(?:se\s+llama|es)\s+[^,.;]+[,.;]\s*)/i, '');
+  t = t.replace(/^(?:hola[,.!\s]+)?(?:yo\s+)?/i, '');
+  if (nombre) {
+    const escapado = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp(`^${escapado}\\s*[:,-]\\s*`, 'i'), '');
+  }
+  t = t.replace(/[\s,;:.!]+$/g, '').trim();
+  return t;
+}
+
+/** Verbos en primera persona del dueño → voz del negocio ("arreglo" → "arreglamos"). */
+const VERBOS: Record<string, string> = {
+  arreglo: 'arreglamos',
+  reparo: 'reparamos',
+  vendo: 'vendemos',
+  hago: 'hacemos',
+  preparo: 'preparamos',
+  horneo: 'horneamos',
+  cocino: 'cocinamos',
+  maquilo: 'maquilamos',
+  fabrico: 'fabricamos',
+  produzco: 'producimos',
+  diseno: 'diseñamos',
+  diseño: 'diseñamos',
+  ofrezco: 'ofrecemos',
+  doy: 'damos',
+  imparto: 'impartimos',
+  enseño: 'enseñamos',
+  ensen: 'enseñamos',
+  instalo: 'instalamos',
+  pinto: 'pintamos',
+  corto: 'cortamos',
+  limpio: 'limpiamos',
+  distribuyo: 'distribuimos',
+  importo: 'importamos',
+  rento: 'rentamos',
+  organizo: 'organizamos',
+  decoro: 'decoramos',
+  bordo: 'bordamos',
+  estampo: 'estampamos',
+  imprimo: 'imprimimos',
+  atiendo: 'atendemos',
+  asesoro: 'asesoramos',
+  construyo: 'construimos',
+  confecciono: 'confeccionamos',
+  cuido: 'cuidamos',
+  entreno: 'entrenamos',
+  tengo: 'tenemos',
+  soy: 'somos',
+  trabajo: 'trabajamos',
+};
+
+export function aNosotros(texto: string): string {
+  const m = /^(\S+)(.*)$/.exec(texto.trim());
+  if (!m) return texto;
+  const primera = m[1].toLowerCase();
+  const plural = VERBOS[primera];
+  if (!plural) return texto;
+  let resto = m[2];
+  // "mis pasteles" → "nuestros pasteles", "mi taller" → "nuestro taller"
+  resto = resto.replace(/\bmis\b/g, 'nuestros').replace(/\bmi\b/g, 'nuestro');
+  const conMayuscula = m[1].charAt(0) === m[1].charAt(0).toUpperCase();
+  return `${conMayuscula ? capitalizar(plural) : plural}${resto}`;
+}
+
+/* ═══════════════════════════ Pistas por giro (solo ejemplos, nunca afirmaciones) ═══════════════════════════ */
+
+export interface PistaGiro {
+  /** Pregunta abierta del cotizador cuando no hay lista de productos. */
+  pregunta: string;
+  corta: string;
+  placeholder: string;
+  /** Para frases del tipo "¿Tu ___ necesita ayuda?". */
+  invitacion?: string;
+}
+
+const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
+  {
+    patron: /bici|cicl/,
+    pista: {
+      pregunta: '¿Qué le pasa a tu bici o qué servicio buscas?',
+      corta: 'Servicio',
+      placeholder: 'Ej. ajustar frenos, cambiar una llanta o servicio completo',
+      invitacion: '¿Tu bici necesita una revisión?',
+    },
+  },
+  {
+    patron: /auto|carro|coche|mecanic|automotr|hojalat/,
+    pista: {
+      pregunta: '¿Qué le pasa a tu auto?',
+      corta: 'Servicio',
+      placeholder: 'Ej. afinación, frenos o un ruido que no se va',
+      invitacion: '¿Tu auto necesita servicio?',
+    },
+  },
+  {
+    patron: /playera|textil|ropa|confecc|costur|uniform|prenda/,
+    pista: {
+      pregunta: '¿Qué prenda necesitas?',
+      corta: 'Prenda',
+      placeholder: 'Ej. playera cuello redondo, 100 % algodón',
+    },
+  },
+  {
+    patron: /hogar|casa|mantenim|plomer|electric|albanil|pintur|impermeab/,
+    pista: {
+      pregunta: '¿Qué necesitas arreglar?',
+      corta: 'Trabajo',
+      placeholder: 'Ej. una fuga, un contacto que no sirve o pintar un cuarto',
+      invitacion: '¿Algo en casa necesita arreglo?',
+    },
+  },
+  {
+    patron: /estetic|barber|salon|unas|peluq|maquill/,
+    pista: {
+      pregunta: '¿Qué servicio te interesa?',
+      corta: 'Servicio',
+      placeholder: 'Ej. corte, tinte o arreglo de uñas',
+    },
+  },
+  {
+    patron: /comput|celular|telefon|electron/,
+    pista: {
+      pregunta: '¿Qué equipo es y qué le pasa?',
+      corta: 'Equipo',
+      placeholder: 'Ej. laptop que no prende, pantalla rota',
+    },
+  },
+];
+
+const PISTA_GENERAL: PistaGiro = {
+  pregunta: '¿Qué necesitas?',
+  corta: 'Necesito',
+  placeholder: 'Cuéntanos en una frase qué buscas',
+};
+
+export function pistaGiro(texto: string): PistaGiro {
+  const t = normalizar(texto);
+  return PISTAS.find((p) => p.patron.test(t))?.pista ?? PISTA_GENERAL;
+}
+
+/* ═══════════════════════════ Llamados a la acción ═══════════════════════════ */
+
+export function ctaPorCotizador(tipo: TipoCotizador, formal: boolean): string {
+  switch (tipo) {
+    case 'pasteleria':
+      return formal ? 'Solicitar cotización' : 'Cotiza tu pastel';
+    case 'producto_online':
+      return 'Cotiza tu pedido';
+    case 'servicio_empresas':
+      return 'Pide una propuesta';
+    case 'manufactura':
+      return 'Cotiza tu producción';
+    case 'hecho_a_pedido':
+      return 'Cotiza tu proyecto';
+    default:
+      return formal ? 'Solicitar cotización' : 'Pide tu cotización';
+  }
+}
+
+export function tituloCotizador(tipo: TipoCotizador): string {
+  switch (tipo) {
+    case 'pasteleria':
+      return 'Cotiza tu pastel en un minuto';
+    case 'producto_online':
+      return 'Arma tu pedido en un minuto';
+    case 'servicio_empresas':
+      return 'Cuéntanos qué necesita tu empresa';
+    case 'manufactura':
+      return 'Cotiza tu producción';
+    case 'hecho_a_pedido':
+      return 'Cotiza tu proyecto en un minuto';
+    default:
+      return 'Pide tu cotización en un minuto';
+  }
+}
+
+export function subtituloCotizador(canal: Canal, tienePrecios: boolean): string {
+  const base = 'Marca lo que necesitas';
+  if (canal === 'whatsapp') return `${base} y tu mensaje sale listo por WhatsApp.${tienePrecios ? ' Verás una referencia con nuestros precios.' : ''}`;
+  if (canal === 'correo') return `${base} y tu mensaje sale listo por correo.`;
+  return `${base} y copia tu solicitud ya escrita.`;
+}
+
+/** Frase corta de cómo pedir según el canal confirmado (para el subtítulo del héroe). */
+export function comoPedir(canal: Canal, tieneCotizador: boolean): string {
+  if (!tieneCotizador) {
+    if (canal === 'whatsapp') return 'Escríbenos por WhatsApp y te respondemos.';
+    if (canal === 'telefono') return 'Llámanos y con gusto te atendemos.';
+    if (canal === 'correo') return 'Escríbenos por correo y te respondemos.';
+    return 'Aquí te contamos qué hacemos.';
+  }
+  if (canal === 'whatsapp') return 'Elige lo que necesitas y mándanos tu solicitud por WhatsApp en un minuto.';
+  if (canal === 'correo') return 'Elige lo que necesitas y mándanos tu solicitud por correo en un minuto.';
+  if (canal === 'telefono') return 'Arma tu solicitud en un minuto o llámanos.';
+  return 'Arma tu solicitud en un minuto, sin compromiso.';
+}
+
+/* ═══════════════════════════ Razones (solo con hechos confirmados) ═══════════════════════════ */
+
+export interface HechosNegocio {
+  nombre: string;
+  giro: string;
+  ciudad: string | null;
+  direccion: string | null;
+  queVende: string;
+  publico: string | null;
+  canal: Canal;
+  calificacion: number | null;
+  totalResenas: number | null;
+  horario: string[];
+  productos: { nombre: string; descripcion?: string; precio?: string }[];
+  tienePrecios: boolean;
+  /** Todo el texto confirmado (frase, qué vende, productos…) para buscar palabras como "a mano". */
+  textoConfirmado: string;
+  paraEmpresas: boolean;
+}
+
+type Punto = LandingIA['queHacemos']['puntos'][number];
+
+export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Punto[] {
+  const puntos: Punto[] = [];
+  const t = normalizar(h.textoConfirmado);
+
+  if (h.calificacion && h.totalResenas && h.calificacion >= 4 && h.totalResenas >= 3) {
+    puntos.push({
+      titulo: 'Clientes que nos recomiendan',
+      descripcion: `${h.calificacion.toFixed(1)} de 5 estrellas con ${h.totalResenas} reseñas en Google Maps.`,
+      icono: 'estrella',
+    });
+  }
+
+  if (/a mano|artesanal/.test(t)) {
+    puntos.push({ titulo: 'Hecho a mano', descripcion: 'Cada pedido se trabaja a mano, con cuidado en los detalles.', icono: 'corazon' });
+  } else if (/a la medida|a tu medida|personaliz|a pedido/.test(t)) {
+    puntos.push({ titulo: 'A tu medida', descripcion: 'Lo hacemos según lo que nos pidas: platícanos tu idea.', icono: 'paleta' });
+  }
+
+  switch (variante) {
+    case 'manufactura':
+      puntos.push({ titulo: 'Cotización por volumen', descripcion: 'Dinos qué necesitas, cuántas piezas y para cuándo: con eso preparamos tu cotización.', icono: 'herramienta' });
+      break;
+    case 'servicios_b2b':
+      puntos.push({ titulo: 'Propuesta a tu medida', descripcion: 'Con tu objetivo, el tamaño de tu equipo y el plazo te preparamos una propuesta.', icono: 'escudo' });
+      break;
+    case 'tienda_online':
+      puntos.push({ titulo: 'Pide fácil', descripcion: 'Elige producto y cantidad; te confirmamos disponibilidad y envío por mensaje.', icono: 'caja' });
+      break;
+    case 'a_pedido':
+      if (!puntos.some((p) => p.titulo === 'A tu medida')) {
+        puntos.push({ titulo: 'Hecho a pedido', descripcion: 'Cuéntanos tu idea, medidas y cantidad, y te decimos cómo hacerlo.', icono: 'paleta' });
+      }
+      break;
+    case 'general':
+      if (/arregl|repar|manten|servic|compost/.test(t)) {
+        puntos.push({ titulo: 'Primero te decimos qué necesita', descripcion: 'Cuéntanos qué pasa y te damos tu cotización antes de empezar cualquier trabajo.', icono: 'herramienta' });
+      }
+      break;
+    default:
+      break;
+  }
+
+  if (h.paraEmpresas && variante !== 'servicios_b2b' && puntos.length < 3) {
+    puntos.push({ titulo: 'Para marcas y empresas', descripcion: `Trabajamos ${/para marcas/.test(t) ? 'para marcas' : 'con empresas'} que necesitan un proveedor confiable y claro.`, icono: 'escudo' });
+  }
+
+  if (h.canal === 'whatsapp') {
+    puntos.push({ titulo: 'Cotiza por WhatsApp', descripcion: 'Eliges tus opciones aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' });
+  } else {
+    puntos.push({ titulo: 'Tu solicitud en un minuto', descripcion: 'Marca lo que necesitas y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' });
+  }
+
+  if (h.direccion) {
+    puntos.push({ titulo: 'Visítanos', descripcion: `Estamos en ${h.direccion.replace(/\.+$/, '')}.`, icono: 'ubicacion' });
+  } else if (h.ciudad) {
+    puntos.push({ titulo: `En ${h.ciudad}`, descripcion: `Somos de ${h.ciudad}. Escríbenos para saber si llegamos a tu zona.`, icono: 'ubicacion' });
+  }
+
+  return puntos.slice(0, 4);
+}
+
+/* ═══════════════════════════ Preguntas frecuentes honestas ═══════════════════════════ */
+
+type Faq = LandingIA['preguntasFrecuentes']['items'][number];
+
+function respuestaComoPedir(canal: Canal): string {
+  switch (canal) {
+    case 'whatsapp':
+      return 'Llena el cotizador de esta página y toca «Enviar por WhatsApp»: tu mensaje sale listo con todos los detalles.';
+    case 'correo':
+      return 'Llena el cotizador de esta página y toca «Enviar por correo»: tu solicitud sale ya escrita.';
+    case 'telefono':
+      return 'Arma tu solicitud en el cotizador de esta página o llámanos directo; con gusto te atendemos.';
+    case 'redes':
+      return 'Arma tu solicitud en el cotizador de esta página, cópiala y mándanosla por mensaje en nuestras redes.';
+    default:
+      return 'Arma tu solicitud en el cotizador de esta página. En cuanto la tengas lista, cópiala para mandárnosla.';
+  }
+}
+
+export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizador: boolean): Faq[] {
+  const faqs: Faq[] = [];
+  const preguntaleles = h.canal === 'ninguno' ? 'Pregúntanos' : 'Pregúntanos por mensaje';
+
+  if (tieneCotizador) faqs.push({ pregunta: '¿Cómo pido mi cotización?', respuesta: respuestaComoPedir(h.canal) });
+
+  if (h.tienePrecios) {
+    faqs.push({ pregunta: '¿Los precios de la página son finales?', respuesta: 'Son nuestros precios de referencia. El precio final lo confirmamos contigo según lo que elijas.' });
+  } else {
+    faqs.push({ pregunta: '¿Cuánto cuesta?', respuesta: 'Depende de lo que necesites. Mándanos tu solicitud con los detalles y te damos el precio exacto, sin compromiso.' });
+  }
+
+  switch (tipo) {
+    case 'pasteleria':
+      faqs.push({ pregunta: '¿Con cuánta anticipación debo pedir?', respuesta: 'Depende del pedido y de la fecha. Escríbenos en cuanto tengas tu fecha y te confirmamos si está disponible.' });
+      faqs.push({ pregunta: '¿Puedo pedir un diseño especial?', respuesta: 'Cuéntanos tu idea o manda una foto de referencia en tu mensaje y te decimos cómo podemos hacerlo.' });
+      faqs.push({ pregunta: '¿Entregan a domicilio o en el salón?', respuesta: `${preguntaleles}: te confirmamos si entregamos en tu zona y en qué condiciones.` });
+      break;
+    case 'manufactura':
+      faqs.push({ pregunta: '¿Cuál es el pedido mínimo?', respuesta: 'Depende de la pieza y del proceso. Pon tu cantidad en el cotizador y te decimos si podemos hacerlo.' });
+      faqs.push({ pregunta: '¿Cuánto tarda la producción?', respuesta: 'Depende del volumen y del proceso. Te damos el tiempo estimado junto con tu cotización.' });
+      faqs.push({ pregunta: '¿Pueden hacer una muestra antes?', respuesta: `${preguntaleles} con los detalles de tu proyecto y te decimos si es posible y cómo se cotiza.` });
+      break;
+    case 'servicio_empresas':
+      faqs.push({ pregunta: '¿Cómo empezamos?', respuesta: 'Cuéntanos tu objetivo en el formulario. Con eso preparamos una propuesta y la revisamos contigo.' });
+      faqs.push({ pregunta: '¿Trabajan con empresas de mi tamaño?', respuesta: 'Cuéntanos de tu empresa en el formulario y te decimos con honestidad si podemos ayudarte.' });
+      break;
+    case 'producto_online':
+      faqs.push({ pregunta: '¿Hacen envíos?', respuesta: `${preguntaleles} con tu ciudad o código postal y te confirmamos costo y tiempo de envío.` });
+      faqs.push({ pregunta: '¿Cómo pago?', respuesta: 'Te explicamos las formas de pago cuando confirmemos tu pedido.' });
+      break;
+    case 'hecho_a_pedido':
+      faqs.push({ pregunta: '¿Qué necesito para cotizar?', respuesta: 'Una idea de lo que quieres, medidas aproximadas y cuántas piezas. Si tienes una foto o dibujo, mándalo en tu mensaje.' });
+      faqs.push({ pregunta: '¿Cuánto tardan?', respuesta: 'Depende del trabajo. Te damos el tiempo estimado junto con tu cotización.' });
+      break;
+    default:
+      faqs.push({ pregunta: '¿Necesito hacer cita?', respuesta: `${preguntaleles} antes para confirmar cuándo podemos atenderte.` });
+      break;
+  }
+
+  if (h.direccion) {
+    faqs.push({ pregunta: '¿Dónde están?', respuesta: `Estamos en ${h.direccion.replace(/\.+$/, '')}. En la sección de contacto puedes abrir la ubicación en el mapa.` });
+  } else if (h.ciudad) {
+    faqs.push({ pregunta: '¿En qué zona atienden?', respuesta: `Estamos en ${h.ciudad}. ${preguntaleles} con tu colonia y te confirmamos si llegamos.` });
+  }
+
+  if (h.horario.length > 0) {
+    faqs.push({ pregunta: '¿Cuál es su horario?', respuesta: h.horario.join(' · ') });
+  }
+
+  return faqs.slice(0, 6);
+}
+
+/* ═══════════════════════════ Candado contra promesas inventadas ═══════════════════════════ */
+
+const PROMESAS = [
+  /\bgratis\b/,
+  /\bgarant[ií]a/,
+  /\bcertificad/,
+  /\bpremi(o|ad)/,
+  /\bl[ií]der(es)?\b/,
+  /\bel mejor\b|\blos mejores\b|\bla mejor\b|\blas mejores\b|\bn[uú]mero 1\b|\b#1\b/,
+  /\b\d+\s*(a[nñ]os|años)\b/,
+  /\bm[aá]s de \d/,
+  /\b\d+\s*%/,
+  /\b(24|48|72)\s*(h|horas)\b/,
+  /\bmismo d[ií]a\b|\bexpress\b|\ben minutos\b/,
+  /\benv[ií]os? (a todo|nacional|gratis)/,
+  /\bfactura/,
+  /\bdescuento|\bpromoci[oó]n|\boferta especial/,
+];
+
+/**
+ * ¿El texto promete o afirma algo que no está en los datos confirmados?
+ * (precios sin lista, "gratis", garantías, años de experiencia, tiempos de entrega…)
+ */
+export function pareceInventado(texto: string | null | undefined, confirmado: string, tienePrecios: boolean): boolean {
+  if (!texto) return false;
+  const t = normalizar(texto);
+  const c = normalizar(confirmado);
+  if (!tienePrecios && /\$\s*\d|\d[\d.,]*\s*(pesos|mxn)\b/.test(t)) return true;
+  for (const patron of PROMESAS) {
+    const m = patron.exec(t);
+    if (m && !c.includes(m[0].trim())) return true;
+  }
+  return false;
+}

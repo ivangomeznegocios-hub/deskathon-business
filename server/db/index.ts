@@ -41,7 +41,9 @@ export function db(): Promise<BaseDatos> {
 }
 
 export function urlDeDatos(): string | null {
-  return process.env.DATABASE_URL || process.env.POSTGRES_URL || null;
+  // Solo vale una dirección de Postgres: si ahí quedó pegada otra cosa por error, se ignora.
+  const url = [process.env.DATABASE_URL, process.env.POSTGRES_URL].find((u) => !!u && /^postgres(ql)?:\/\//i.test(u.trim()));
+  return url ? url.trim() : null;
 }
 
 async function abrir(): Promise<BaseDatos> {

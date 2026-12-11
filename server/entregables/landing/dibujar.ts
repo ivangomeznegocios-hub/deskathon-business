@@ -60,10 +60,6 @@ export function etiquetaCortaDe(campo: { etiqueta: string; etiquetaCorta?: strin
   return limpia ? limpia.charAt(0).toUpperCase() + limpia.slice(1) : 'Detalle';
 }
 
-function capitalizar(s: string): string {
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-}
-
 function inicialesDe(nombre: string): string {
   const palabras = nombre
     .split(/\s+/)
@@ -239,9 +235,9 @@ export function dibujarLanding(
   const calificacion = contenido.resenas.calificacion && contenido.resenas.total ? contenido.resenas : null;
   const fuenteResenas = validarUrl(contenido.resenas.fuenteUrl);
 
-  const tituloOferta = contenido.variante === 'tienda_online' ? 'Catálogo' : 'Servicios';
+  const tituloOferta = tituloSeccionOferta(contenido.variante);
   const navItems: { href: string; texto: string }[] = [
-    ...(mostrarOferta ? [{ href: '#servicios', texto: tituloOferta }] : [{ href: '#que-hacemos', texto: 'Qué hacemos' }]),
+    ...(mostrarOferta ? [{ href: '#servicios', texto: tituloOferta }] : [{ href: '#que-hacemos', texto: 'Nosotros' }]),
     ...(mostrarCotizador ? [{ href: '#cotizador', texto: 'Cotizar' }] : []),
     ...(mostrarResenas ? [{ href: '#resenas', texto: 'Opiniones' }] : []),
     ...(mostrarFaq ? [{ href: '#preguntas', texto: 'Preguntas' }] : []),
@@ -386,8 +382,8 @@ export function dibujarLanding(
   const queHacemosHtml = `<section id="que-hacemos" class="seccion">
       <div class="contenedor dos-columnas">
         <div class="encabezado-sec">
-          <p class="ceja">${escaparHtml(contenido.queHacemos.titulo)}</p>
-          <h2>${escaparHtml(nombreNegocio)}</h2>
+          <p class="ceja">Nosotros</p>
+          <h2>${escaparHtml(contenido.queHacemos.titulo)}</h2>
           <p class="intro">${escaparHtml(contenido.queHacemos.introduccion)}</p>
         </div>
         ${
@@ -427,7 +423,7 @@ export function dibujarLanding(
                   <h3>${escaparHtml(item.nombre)}</h3>
                   ${item.etiqueta ? `<span class="item-etiqueta">${escaparHtml(item.etiqueta)}</span>` : ''}
                 </div>
-                <p>${escaparHtml(item.descripcion)}</p>
+                ${item.descripcion ? `<p>${escaparHtml(item.descripcion)}</p>` : ''}
                 <div class="item-pie">
                   ${item.precioConfirmado ? `<span class="item-precio">${escaparHtml(item.precioConfirmado)}</span>` : ''}
                   ${
@@ -491,9 +487,9 @@ export function dibujarLanding(
   const saludo = contenido.cotizador.prefijoMensaje.trim() || `Hola, ${nombreNegocio}. Me gustaría cotizar:`;
   const datosCotizador = {
     canal,
-    whatsapp: canal === 'whatsapp' ? whatsappNumero : null,
-    correo: canal === 'correo' ? contenido.contacto.correo : null,
-    asunto: `Cotización desde tu página · ${nombreNegocio}`,
+    /** Dirección base ya validada a la que se agrega el mensaje (solo WhatsApp o correo confirmados). */
+    destino: canal === 'whatsapp' && whatsappNumero ? validarUrl(urlWhatsapp(whatsappNumero)) : canal === 'correo' ? correoHref : null,
+    asunto: `Cotización desde la página de ${nombreNegocio}`,
     saludo,
     mostrarEstimado: Boolean(contenido.cotizador.mostrarEstimado),
     campos: contenido.cotizador.campos.map((campo) => ({
@@ -1133,8 +1129,7 @@ ${
   function actualizar(){
     var m = mensaje();
     if (previo) previo.textContent = m;
-    if (enviar && cfg.canal === 'whatsapp' && cfg.whatsapp) enviar.setAttribute('href', 'https://wa.me/' + cfg.whatsapp + '?text=' + encodeURIComponent(m));
-    if (enviar && cfg.canal === 'correo' && cfg.correo) enviar.setAttribute('href', 'mailto:' + cfg.correo + '?subject=' + encodeURIComponent(cfg.asunto || '') + '&body=' + encodeURIComponent(m));
+    if (enviar && cfg.destino) enviar.setAttribute('href', cfg.destino + (cfg.canal === 'correo' ? '?subject=' + encodeURIComponent(cfg.asunto || '') + '&body=' : '?text=') + encodeURIComponent(m));
     if (caja && monto) {
       var e = estimado();
       caja.hidden = e === null;
@@ -1284,9 +1279,17 @@ export function dibujarPagina404(tipo: 'landing' | 'liga_unica' | 'borrador' = '
 </html>`;
 }
 
-/** Nombre corto de la sección de oferta según la variante (lo usa el resumen para la Inspectora). */
+/** Nombre corto de la sección de productos o servicios según la variante (rótulo y menú). */
 export function tituloSeccionOferta(variante: VarianteLanding): string {
-  return variante === 'tienda_online' ? 'Catálogo' : 'Servicios';
+  switch (variante) {
+    case 'tienda_online':
+      return 'Catálogo';
+    case 'local_alimentos':
+    case 'manufactura':
+      return 'Productos';
+    case 'a_pedido':
+      return 'Trabajos';
+    default:
+      return 'Servicios';
+  }
 }
-
-export { capitalizar as capitalizarTexto };

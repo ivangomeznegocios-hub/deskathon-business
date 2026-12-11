@@ -120,8 +120,8 @@ export const EsquemaLandingIA = z.object({
           etiqueta: z.string().max(30).nullable().describe('Etiqueta opcional muy corta ("El más pedido") solo si los datos lo respaldan; si no, null.'),
         }),
       )
-      .min(1)
-      .max(8),
+      .max(8)
+      .describe('SOLO productos o servicios de la lista confirmada del dueño. Si no hay ninguno confirmado, lista vacía.'),
   }),
   cotizador: z.object({
     activo: z.boolean(),

@@ -616,6 +616,240 @@ export async function crearMiniaturaMarca(
   });
 }
 
+function inicialesDe(nombre: string): string {
+  const palabras = nombre.split(/\s+/).filter((p) => p && !/^(de|del|la|las|el|los|y)$/i.test(p));
+  const base = palabras.length >= 2 ? `${palabras[0][0]}${palabras[1][0]}` : nombre.replace(/\s+/g, '').slice(0, 2);
+  return base.toUpperCase();
+}
+
+/** Logo vigente del kit como PNG (data URI) para incrustarlo; null si no hay o no se pudo. */
+async function logoComoDataUri(kit: KitMarca, ancho: number): Promise<string | null> {
+  const svg = kit.logo?.svg?.trim();
+  if (!svg) return null;
+  try {
+    const png = await svgAPngSeguro(svg, ancho);
+    return aDataUri(png, 'image/png');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Miniatura de la cámara para la semana 1: las 7 publicaciones en cuadrícula sobre el color de la
+ * marca (se lee de un vistazo que ya hay una semana hecha). 192×144 PNG.
+ */
+export async function crearMiniaturaPublicaciones(
+  ctx: ContextoConstruccion,
+  nombreArchivo: string,
+  imagenes: { bytes: Uint8Array; mime: string }[],
+): Promise<ArchivoRef> {
+  const col = paletaSegura(ctx.kit);
+  const { titulos, cuerpo, fonts } = fuentesParaKit(ctx.kit);
+  const ink = textoSobre(col.primario);
+  const celda = 80;
+  const celdas = imagenes.slice(0, 7).map((img) =>
+    h(
+      'div',
+      { display: 'flex', width: `${celda}px`, height: `${celda}px`, borderRadius: '8px', overflow: 'hidden' },
+      { type: 'img', props: { src: aDataUri(img.bytes, img.mime), style: { width: `${celda}px`, height: `${celda}px`, objectFit: 'cover' } } },
+    ),
+  );
+  celdas.push(
+    h(
+      'div',
+      {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: `${celda}px`,
+        height: `${celda}px`,
+        borderRadius: '8px',
+        backgroundColor: col.fondo,
+        color: col.primario,
+      },
+      h('div', { display: 'flex', fontFamily: titulos, fontSize: '34px', fontWeight: 700, lineHeight: 1 }, String(Math.min(7, imagenes.length))),
+      h('div', { display: 'flex', fontSize: '14px', fontWeight: 700, marginTop: '4px' }, 'listas'),
+    ),
+  );
+  const arbol = h(
+    'div',
+    {
+      width: '384px',
+      height: '288px',
+      boxSizing: 'border-box',
+      display: 'flex',
+      flexDirection: 'column',
+      justifyContent: 'center',
+      gap: '14px',
+      backgroundColor: col.primario,
+      padding: '0px 20px',
+      fontFamily: cuerpo,
+    },
+    h(
+      'div',
+      { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+      h('div', { display: 'flex', fontFamily: titulos, fontSize: '24px', fontWeight: 700, color: ink }, 'Tu semana 1'),
+      h('div', { display: 'flex', width: '36px', height: '8px', borderRadius: '999px', backgroundColor: col.acento }),
+    ),
+    h('div', { display: 'flex', flexWrap: 'wrap', gap: '8px', width: `${celda * 4 + 24}px` }, ...celdas),
+  );
+  const svg = await satori(arbol as never, { width: 384, height: 288, fonts });
+  const bytes = await svgAPngSeguro(svg, 192);
+  return ctx.archivos.guardar({ nombre: nombreArchivo, mime: 'image/png', bytes, origen: 'generado' });
+}
+
+/**
+ * "Así se verá tu perfil": encabezado (logo o iniciales, nombre, descripción) y la cuadrícula con
+ * las publicaciones de la semana, la más nueva primero, como se ven en Instagram o Facebook.
+ * No muestra seguidores ni números que no sabemos. 1080×1350 PNG.
+ */
+export async function crearVistaPerfil(
+  ctx: ContextoConstruccion,
+  nombreArchivo: string,
+  imagenes: { bytes: Uint8Array; mime: string }[],
+  opciones: { red: string; bio: string; anteriores?: { bytes: Uint8Array; mime: string }[] },
+): Promise<ArchivoRef> {
+  const col = paletaSegura(ctx.kit);
+  const { titulos, cuerpo, fonts } = fuentesParaKit(ctx.kit);
+  const nombre = ctx.kit.nombre?.trim() || ctx.negocio.nombre?.trim() || 'Tu negocio';
+  const logo = await logoComoDataUri(ctx.kit, 240);
+  const inkPrim = textoSobre(col.primario);
+  const ancho = 1080;
+  const alto = 1350;
+  const margen = 44;
+  const anchoTarjeta = ancho - margen * 2;
+  const gap = 5;
+  const celda = Math.floor((anchoTarjeta - gap * 2) / 3);
+
+  const recientes = [...imagenes].reverse();
+  const anteriores = opciones.anteriores ?? [];
+  const lista: ({ bytes: Uint8Array; mime: string } | null)[] = [...recientes, ...anteriores];
+  while (lista.length < 9) lista.push(null);
+
+  const avatar = h(
+    'div',
+    {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '176px',
+      height: '176px',
+      borderRadius: '999px',
+      border: `6px solid ${col.acento}`,
+      padding: '6px',
+      backgroundColor: '#FFFFFF',
+      flexShrink: 0,
+    },
+    logo
+      ? h(
+          'div',
+          { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '152px', height: '152px', borderRadius: '999px', backgroundColor: col.fondo, overflow: 'hidden' },
+          { type: 'img', props: { src: logo, style: { width: '120px', height: '120px', objectFit: 'contain' } } },
+        )
+      : h(
+          'div',
+          {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '152px',
+            height: '152px',
+            borderRadius: '999px',
+            backgroundColor: col.primario,
+            color: inkPrim,
+            fontFamily: titulos,
+            fontSize: '64px',
+            fontWeight: 700,
+          },
+          inicialesDe(nombre),
+        ),
+  );
+
+  const boton = (texto: string, lleno: boolean) =>
+    h(
+      'div',
+      {
+        display: 'flex',
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        height: '64px',
+        borderRadius: '14px',
+        backgroundColor: lleno ? col.primario : '#EFEFF1',
+        color: lleno ? inkPrim : '#1F1B1D',
+        fontSize: '26px',
+        fontWeight: 700,
+      },
+      texto,
+    );
+
+  const celdas = lista.slice(0, 9).map((img) =>
+    img
+      ? h(
+          'div',
+          { display: 'flex', width: `${celda}px`, height: `${celda}px`, overflow: 'hidden' },
+          { type: 'img', props: { src: aDataUri(img.bytes, img.mime), style: { width: `${celda}px`, height: `${celda}px`, objectFit: 'cover' } } },
+        )
+      : h('div', { display: 'flex', width: `${celda}px`, height: `${celda}px`, backgroundColor: '#F1F1F3' }),
+  );
+
+  const arbol = h(
+    'div',
+    {
+      width: `${ancho}px`,
+      height: `${alto}px`,
+      boxSizing: 'border-box',
+      display: 'flex',
+      flexDirection: 'column',
+      backgroundColor: col.fondo,
+      padding: `${margen}px ${margen}px 0px ${margen}px`,
+      fontFamily: cuerpo,
+    },
+    h(
+      'div',
+      {
+        display: 'flex',
+        flexDirection: 'column',
+        width: `${anchoTarjeta}px`,
+        height: `${alto - margen}px`,
+        backgroundColor: '#FFFFFF',
+        borderRadius: '36px 36px 0px 0px',
+        overflow: 'hidden',
+        boxShadow: '0 10px 40px rgba(0,0,0,0.12)',
+      },
+      // Barra superior: nombre de la red
+      h(
+        'div',
+        { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '30px 40px 10px 40px' },
+        h('div', { display: 'flex', fontSize: '24px', fontWeight: 700, color: '#6B6B73', letterSpacing: '0.06em' }, opciones.red.toUpperCase()),
+        h('div', { display: 'flex', fontSize: '24px', fontWeight: 700, color: col.primario }, 'Así se verá'),
+      ),
+      // Encabezado del perfil
+      h(
+        'div',
+        { display: 'flex', alignItems: 'center', gap: '34px', padding: '18px 40px 0px 40px' },
+        avatar,
+        h(
+          'div',
+          { display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 },
+          h('div', { display: 'flex', fontFamily: titulos, fontSize: nombre.length > 22 ? '40px' : '48px', fontWeight: 700, color: '#1F1B1D', lineHeight: 1.1 }, nombre),
+          h('div', { display: 'flex', fontSize: '27px', color: '#3D3A40', lineHeight: 1.35 }, opciones.bio.length > 90 ? `${opciones.bio.slice(0, 88)}…` : opciones.bio),
+          h('div', { display: 'flex', fontSize: '24px', color: '#6B6B73' }, `${Math.min(7, imagenes.length)} publicaciones nuevas esta semana`),
+        ),
+      ),
+      h('div', { display: 'flex', gap: '14px', padding: '30px 40px 26px 40px' }, boton('Seguir', true), boton('Mensaje', false)),
+      h('div', { display: 'flex', height: '3px', backgroundColor: '#1F1B1D', width: `${celda}px`, marginLeft: `${celda + gap}px` }),
+      h('div', { display: 'flex', height: '1px', backgroundColor: '#E4E4E8', marginBottom: `${gap}px` }),
+      h('div', { display: 'flex', flexWrap: 'wrap', gap: `${gap}px`, width: `${anchoTarjeta}px` }, ...celdas),
+    ),
+  );
+
+  const svg = await satori(arbol as never, { width: ancho, height: alto, fonts });
+  const bytes = await svgAPngSeguro(svg, ancho);
+  return ctx.archivos.guardar({ nombre: nombreArchivo, mime: 'image/png', bytes, origen: 'generado' });
+}
+
 /** Componedor de foto de perfil cuadrada limpia (iniciales o logo + colores de marca). */
 export async function crearFotoPerfilMarca(ctx: ContextoConstruccion, nombreArchivo: string): Promise<ArchivoRef> {
   const col = paletaSegura(ctx.kit);

@@ -336,7 +336,7 @@ function dictamenLiga(r: Revision, d: DatosInfra): Dictamen | null {
     return {
       camara: 'infra.liga',
       semaforo: 'rojo',
-      resumen: 'Todavía no tienes perfiles con una liga que junte todo lo tuyo; cuando abras tus redes, esa liga va en tu descripción.',
+      resumen: 'No encontramos perfiles tuyos en Instagram ni en TikTok: cuando los abras, en tu descripción va una liga que junte todo lo tuyo.',
       evidencias: [ev.medicion('Revisión de tus perfiles', `Revisamos tus perfiles confirmados el ${r.fecha}: no hay Instagram ni TikTok con liga.`)],
       firmeza: 'sugerido',
     };

@@ -1,5 +1,5 @@
 # Carril C · avance
-Actualizado: 15:55
+Actualizado: 16:35
 
 ## Ya funciona
 - **Las 5 revisoras están registradas** en `server/hormigas/index.ts` (`REVISORAS`): `marca`, `redes`,
@@ -15,11 +15,16 @@ Actualizado: 15:55
 - **Lectores** (`server/herramientas/`): página, velocidad (PageSpeed), dominio (.mx por WHOIS de NIC México;
   .com y demás por RDAP), usuario, Apify (Instagram, Facebook, TikTok, Google Maps con reseñas, búsqueda en
   Google y biblioteca de anuncios de Meta). Nunca lanzan; sin llave devuelven `null` con motivo.
-- **Pruebas**: `npx vitest run server/hormigas server/herramientas` → en verde (sin red ni llaves).
+- **Pruebas**: `npx vitest run server/hormigas server/herramientas` → 44 en verde (sin red ni llaves).
   Tipos: `npm run tipos:carril -- server/hormigas server/herramientas` limpio.
 - **Flujo de captura** probado en prueba automática: perfil confirmado que no se puede leer → gris pidiendo
   captura → llega la captura (`ctx.capturas`) → se lee con visión → la cámara cierra con evidencia `captura`
   y se guarda la lectura con `comoSeLeyo: 'captura'`.
+
+- **Recorrido completo del coordinador** contra mi servidor, con un negocio real (página en Wix):
+  `npx tsx pruebas/recorrido.ts --base=http://127.0.0.1:8784 --aprobar --frase="Hago pasteles para eventos, se llama Pastelería Ideal" --enlaces=https://www.pasteleriaideal.com`
+  → llega al resumen en ~1 min, 5 ramas cerradas, 9–10 hallazgos, **0 sin evidencia**, y sin contradicciones
+  (sin Apify: lo de redes y Google queda en gris pidiendo captura; página, dominio, colores y textos sí se miden).
 
 ## En proceso
 - Afinar criterios con negocios reales en cuanto haya `APIFY_TOKEN` y `ANTHROPIC_API_KEY` (hoy vacías).
@@ -34,7 +39,7 @@ Actualizado: 15:55
   "Esta vez no alcancé a revisarlo a fondo". `visibilidad.asistentes` solo corre con IA real.
 - PageSpeed sin llave responde "cuota agotada": pedí `PAGESPEED_API_KEY` (gratuita) en `docs/pedidos.md`.
 - Pedidos abiertos en `docs/pedidos.md`: al carril B (guardar respuestas de botones y volver a revisar) y al
-  coordinador (escalonar ramas que leen con Apify; validación del arnés).
+  coordinador (validación del arnés). El escalonado de ramas con Apify ya lo hizo el coordinador (de 2 en 2).
 
 ## Decisiones (lo que otros carriles deben saber)
 
@@ -49,15 +54,26 @@ Actualizado: 15:55
 4. Red de seguridad: lo abierto se cierra con lo medido o en gris honesto.
 5. Todos los pedidos de una rama salen en **un solo mensaje** (con `pide` del principal).
 6. **Gris solo si de verdad no se pudo leer**. Si se buscó y no existe, es rojo con la búsqueda como
-   evidencia (p. ej. "no encontramos tu ficha al buscar «X» en Google Maps"). Una cámara en gris no dispara
-   su entregable (`camaraEsperaConstruccion`), así que el gris se usa con cuidado.
+   evidencia (p. ej. "no encontramos tu ficha al buscar «X» en Google Maps"). Desde las 15:45 una cámara en
+   gris también dispara su entregable (aviso del coordinador).
 
 ### Qué toma como "suyo"
 - Activos confirmados (`ctx.activos`).
 - **Enlaces que el dueño pega en el chat de esa hormiguita** (perfiles y ficha de Maps): cuentan como suyos
   en la siguiente revisión (se citan como `dato_del_dueno`).
-- Las redes que **enlaza su propia página** cuentan para "en qué redes está" y "mismo usuario" (evidencia:
-  su página). No se leen como confirmadas.
+- **Los perfiles que enlaza su propia página** (la que confirmó como suya): si de esa red no hay uno
+  confirmado, se leen como suyos (uno por red; si enlaza varios, el que más se parece a su nombre; nunca uno
+  que el dueño dijo que no es suyo; nunca cuentas de plantilla como `facebook.com/wix`). En lo que se afirma
+  se cita su página o el perfil leído. Así una página que enlaza su Instagram ya no da "no publicas en redes".
+
+### Tiempos y fallas (para no afirmar de más)
+- Cada lectura de red tiene tope; además la revisora completa tiene un tope de lectura (lo que quede menos
+  ~75 s): si algo se cuelga, lo que falte se cierra en gris y se entrega a tiempo (nunca con datos a medias).
+- **Una página "no abre" solo si contestó con un problema (404, 500…) o falló dos veces seguidas.** Si una
+  rama ya la abrió hace un rato y ahora no contesta (por ejemplo, al volver a abrirla para medir la
+  velocidad), se usa la lectura buena. Si su página no abrió, lo que depende de ella (cotizador, WhatsApp,
+  liga, "en qué redes estás", textos) queda en gris, no en rojo.
+- Infraestructura vuelve a abrir la página para medir la velocidad solo si la lectura fresca no la midió.
 
 ### Lecturas que guardo (`ctx.guardarLectura`) — formas exactas
 Todas cumplen el tipo del contrato (`server/tipos.ts`) **y traen campos extra** (opcionales para ustedes).
@@ -75,6 +91,7 @@ Lo que no se pudo leer va en `null`. Si una lectura no existe, es que no se pudo
   solo de marca (sin blancos, negros, grises, ni colores de la plataforma —azul de Wix— o de botones de
   Facebook/WhatsApp/Instagram). En Wix se usa la paleta del tema. El logo nunca es un icono genérico (.ico).
   La lectura con velocidad la hace Infraestructura; las demás ramas reusan la que esté fresca (6 h).
+  `intentos: 2` si se reintentó y aun así no abrió.
 - **`instagram` · `facebook` · `tiktok`** → `LecturaPerfilAmplia` (`server/herramientas/apify.ts`) =
   `LecturaPerfil` + `publicacionesLeidas` (**false = no se pudieron ver, no es lo mismo que "no tiene"**),
   `totalPublicaciones`, `siguiendo`, `fotoPerfilUrl`, `enlaces[]` (todas las ligas de la biografía),

@@ -50,7 +50,18 @@ export interface LecturaPaginaAmplia extends LecturaPagina {
   enlaceResenas: string | null;
   enlacesWhatsapp: string[];
   formularios: number;
-  senales: { cotiza: boolean; precios: boolean; tienda: boolean; agenda: boolean; enConstruccion: boolean; avisoPrivacidad: boolean };
+  senales: {
+    cotiza: boolean;
+    precios: boolean;
+    tienda: boolean;
+    agenda: boolean;
+    enConstruccion: boolean;
+    avisoPrivacidad: boolean;
+    /** Tiene el píxel de anuncios de Meta (Facebook/Instagram) para medir lo que traen los anuncios. */
+    pixelMeta?: boolean;
+    /** Tiene la etiqueta de conversiones de Google Ads. */
+    etiquetaGoogleAds?: boolean;
+  };
   /** Datos de negocio declarados en la página (schema.org). */
   datosNegocio: DatosNegocioPagina | null;
   /** Captura de cómo se ve en celular (de PageSpeed), si se pudo guardar. */
@@ -463,10 +474,17 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
   const imagenPrincipal = absoluta(meta('og:image') ?? meta('twitter:image'), base);
 
   // Estilos
+  // Las hojas propias del sitio primero (style.css, main.css, la del tema…); las librerías comunes no traen
+  // los colores del negocio (animaciones, carruseles, iconos, rejillas).
+  const LIBRERIAS = /fonts\.googleapis|font-?awesome|fontawesome|bootstrap(\.min)?\.css|cdnjs|jsdelivr|unpkg|dashicons|wp-includes|elementor\/assets\/lib|jquery|animate(\.min)?\.css|owl\.(carousel|theme)|slick(-theme)?(\.min)?\.css|swiper|chosen|select2|ionicons|simple-line-icons|line-awesome|themify-icons|flaticon|icofont|bootstrap-icons|meanmenu|magnific|fancybox|lightbox|flexslider|aos(\.min)?\.css|normalize|reset(\.min)?\.css|nice-select|slicknav|datepicker|intl-tel-input|toastr|sweetalert|photoswipe|lightgallery|glightbox|splide|tiny-slider|hamburgers|hover(\.min)?\.css|perfect-scrollbar|mmenu|woocommerce-(layout|smallscreen)|block-library/i;
+  const PROPIAS = /\/(style|styles|main|custom|theme|site|app|global|estilos?|principal|responsive)[\w.-]*\.css|\/wp-content\/themes\/|\/assets\/css\/(?!.*(?:min\.css))/i;
   const hojasEstilo = links
     .filter((l) => (l.rel ?? '').toLowerCase().includes('stylesheet') && l.href)
     .map((l) => absoluta(l.href, base))
-    .filter((u): u is string => !!u && !/fonts\.googleapis|font-?awesome|bootstrap(\.min)?\.css|cdnjs|jsdelivr|unpkg|dashicons|wp-includes|elementor\/assets\/lib|jquery/i.test(u));
+    .filter((u): u is string => !!u && !LIBRERIAS.test(u))
+    .map((u, i) => ({ u, orden: (PROPIAS.test(u) ? 0 : 100) + i }))
+    .sort((a, b) => a.orden - b.orden)
+    .map((x) => x.u);
   const cssEnLinea = [
     ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]),
     ...[...html.matchAll(/\sstyle\s*=\s*"([^"]*)"/gi)].map((m) => `x{${m[1]}}`),
@@ -488,6 +506,7 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
   const botones = [...html.matchAll(/<(button|a)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => htmlATexto(m[2])).join(' \n ');
   const todo = `${visible}\n${botones}`;
   const corto = visible.length < 700;
+  const sinComentarios = html.replace(/<!--[\s\S]*?-->/g, '');
   const senales: AnalisisHtml['senales'] = {
     cotiza: /cotiza|cotizaci[oó]n|presupuesto|solicita (?:tu |un )?precio|pide (?:tu |un )?precio|calcula (?:tu|el) precio/i.test(todo),
     precios: /\$\s?\d{1,3}(?:[,.]\d{3})*(?:\.\d{2})?(?!\d)|\b\d+(?:[.,]\d+)?\s?(?:mxn|pesos)\b/i.test(visible),
@@ -497,6 +516,9 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
       /this domain is for sale|este dominio est[aá] en venta|domain parking|parked free|welcome to nginx|apache2? (ubuntu|debian)? ?default page|index of \/|it works!/i.test(`${titulo ?? ''}\n${visible.slice(0, 2000)}`) ||
       (corto && /en construcci[oó]n|coming soon|pr[oó]ximamente|under construction|sitio en mantenimiento|estamos trabajando en/i.test(`${titulo ?? ''}\n${visible}`)),
     avisoPrivacidad: /aviso de privacidad/i.test(todo),
+    // Sin contar el código comentado (que no corre).
+    pixelMeta: /fbq\(\s*['"]init['"]|connect\.facebook\.net\/[\w_]+\/fbevents\.js|facebook\.com\/tr\?id=\d/i.test(sinComentarios),
+    etiquetaGoogleAds: /['"]AW-\d{6,}['"]|googleadservices\.com\/pagead\/conversion/i.test(sinComentarios),
   };
 
   // Datos de negocio
@@ -540,7 +562,7 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
     imagenPrincipal,
     icono,
     temaColor,
-    hojasEstilo: hojasEstilo.slice(0, 3),
+    hojasEstilo: hojasEstilo.slice(0, 4),
     cssEnLinea,
     tipografias: tipografiasDe(html, cssEnLinea),
     plataforma,
@@ -609,7 +631,7 @@ function vacia(url: string, motivo: string, estado: number | null = null): Lectu
     enlaceResenas: null,
     enlacesWhatsapp: [],
     formularios: 0,
-    senales: { cotiza: false, precios: false, tienda: false, agenda: false, enConstruccion: false, avisoPrivacidad: false },
+    senales: { cotiza: false, precios: false, tienda: false, agenda: false, enConstruccion: false, avisoPrivacidad: false, pixelMeta: false, etiquetaGoogleAds: false },
     datosNegocio: null,
     capturaId: null,
     medicion: null,

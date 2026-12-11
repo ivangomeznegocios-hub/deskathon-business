@@ -1,7 +1,17 @@
 # Carril B · avance
-Actualizado: 16:05
+Actualizado: 16:39
 
 ## Ya funciona
+- **16:38 · `crearIAReal()` PROBADA CONTRA LA API DE VERDAD** (llave lista desde las 16:36):
+  `npx tsx --env-file=.env.local server/ia/prueba.ts` → las 3 partes bien:
+  - Agente (revisora, Sonnet 5.5, búsqueda web): 3 búsquedas, encontró el sitio oficial, usó su herramienta
+    después de ver la fuente; 17.7 s, US$0.070. Segundo turno sobre el mismo historial: leyó 10.8k de caché,
+    1.3 s, US$0.002.
+  - Salida estructurada (constructora, Opus 5.5, esfuerzo medio): JSON válido a la primera; 4.5 s, US$0.010.
+  - Juicio con imagen (Inspectora, Opus 5.5, esfuerzo alto): sí vio la imagen, reprobó (1/10) con 5
+    correcciones concretas; 5.4 s, US$0.018.
+  - Total US$0.099. La cuenta aceptó las funciones beta (respaldo de modelo y pensamiento ligado).
+  **Carriles C, D, E y F: ya pueden probar con `--env-file=.env.local`.**
 - **15:10 · `crearIAReal()` lista** (`server/ia/real.ts`): `correrAgente`, `generarEstructurado` y `juzgar`
   completos, con las firmas de `server/ia/tipos.ts` sin cambios. Probada con un cliente falso (ciclo de
   herramientas, búsqueda/lectura web, pausas, rechazos, reintentos, salidas estructuradas, juicio con imagen):

@@ -118,6 +118,8 @@ export function ofertaDesdeFrase(frase: string, nombre: string | null, ciudad: s
     t = t.replace(new RegExp(`\\s+(en|de)\\s+${c}\\b`, 'i'), '');
   }
   t = t.replace(/^(hola[,!.\s]*)?(yo\s+|nosotros\s+)?(soy|somos)\s+(un|una)?\s*/i, '').trim();
+  // Cualquier "en <Lugar con mayúscula>" al final (la ciudad no va en la oferta).
+  t = t.replace(/\s+en\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñü.]*(\s+(de\s+|del\s+)?[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñü.]*)*\s*[.,;!]*$/, '').trim();
   const palabras = t.split(/\s+/);
   const primera = normalizar(palabras[0] ?? '');
   if (primera in VERBOS) {
@@ -197,7 +199,7 @@ function vocabulario(a: Arquetipo, oferta: string, esProduccion: boolean): Vocab
       return {
         unidad: 'servicio', tuUnidad: 'tu servicio', verbo: 'agendar', comoPedir: 'Cómo agendar tu servicio', publico: 'clientes', cliente: 'cliente',
         pasos: ['Escríbenos y cuéntanos qué necesitas', 'Te decimos qué hay que hacer antes de empezar', 'Te avisamos en cuanto esté listo'],
-        consejo: { titulo: `Antes de contratar ${oferta.length <= 28 ? oferta : 'un servicio'}`, puntos: ['Pide que te expliquen qué se va a hacer', 'Pregunta el costo antes de empezar', 'Acuerda cuándo queda listo'] },
+        consejo: { titulo: '3 cosas que siempre debes preguntar', puntos: ['Qué se le va a hacer', 'Cuánto va a costar', 'Para cuándo queda listo'] },
         proceso: { titulo: 'Así trabajamos', antes: 'Nos cuentas qué está fallando', despues: 'Te lo entregamos listo y te explicamos qué se hizo' },
         pregunta: '¿Qué te gustaría aprender a revisar tú mismo?',
       };
@@ -262,11 +264,30 @@ export function contactoDe(ctx: ContextoConstruccion): Contacto {
   return { tipo: 'mensaje', llamada: 'Mándanos mensaje', corta: 'Mándanos mensaje', url: null };
 }
 
+const PALABRA_CIUDAD = "[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñü.]*";
+const RE_CIUDAD_EN_FRASE = new RegExp(`\\b(?:en|de)\\s+(${PALABRA_CIUDAD}(?:\\s+(?:(?:de|del)\\s+(?:la\\s+|los\\s+|las\\s+)?)?${PALABRA_CIUDAD}){0,3})`);
+
+/**
+ * Solo la ciudad, aunque el dueño la haya escrito como frase ("Estamos en Puebla, en la colonia La Paz" → "Puebla";
+ * "León, Gto." → "León"). Si no se reconoce, null (mejor no poner ciudad que poner una frase rota en una imagen).
+ */
+export function ciudadLimpia(cruda: string | null | undefined): string | null {
+  const t = (cruda ?? '').trim().replace(/\s+/g, ' ');
+  if (!t) return null;
+  const palabras = t.split(' ');
+  if (palabras.length <= 4 && !/[,.;:]/.test(t) && !/^(estamos|estoy|somos|en|vivo|atiendo|atendemos)\b/i.test(t)) return t;
+  const m = RE_CIUDAD_EN_FRASE.exec(t);
+  if (m) return m[1].replace(/[.,;:]+$/, '').trim();
+  const primera = t.split(/[,;]/)[0].trim().replace(/[.]+$/, '');
+  if (primera && primera.split(' ').length <= 3 && /^[A-ZÁÉÍÓÚÑ]/.test(primera) && !/^(estamos|estoy|somos|vivo|atiendo)\b/i.test(primera)) return primera;
+  return null;
+}
+
 export function datosBase(ctx: ContextoConstruccion): DatosBase {
   const n = ctx.negocio;
   const p = n.perfil;
   const nombre = n.nombre?.trim() || ctx.kit.nombre?.trim() || 'Tu negocio';
-  const ciudad = n.ciudad?.trim() || null;
+  const ciudad = ciudadLimpia(n.ciudad);
   const productos = (p.productos ?? []).map((x) => x.nombre.trim()).filter(Boolean);
   const oferta =
     limpiarOferta(p.queVende) ??
@@ -294,6 +315,23 @@ export function datosBase(ctx: ContextoConstruccion): DatosBase {
     telefono,
     direccion: p.direccion?.trim() || null,
   };
+}
+
+/**
+ * La oferta en versión corta para títulos, cortada en un punto natural ("Pasteles de boda y de eventos
+ * hechos a la medida" → "Pasteles de boda y de eventos"), nunca con "…" a media frase si se puede evitar.
+ */
+export function ofertaBreve(base: DatosBase, max: number): string {
+  const t = base.ofertaTitulo;
+  if (t.length <= max) return t;
+  const cortes = [',', ' hechos', ' hechas', ' hecho', ' hecha', ' a la medida', ' sobre pedido', ' para ', ' con ', ' que ', ' y '];
+  for (const c of cortes) {
+    const i = t.indexOf(c);
+    if (i >= 12 && i <= max) return t.slice(0, i).trim();
+  }
+  const corte = t.slice(0, max);
+  const espacio = corte.lastIndexOf(' ');
+  return (espacio > 12 ? corte.slice(0, espacio) : corte).replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por)$/i, '').trim();
 }
 
 /** Título con mayúsculas solo al inicio, limpiando signos sobrantes. */

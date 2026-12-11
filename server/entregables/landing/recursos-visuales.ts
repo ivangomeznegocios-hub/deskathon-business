@@ -112,6 +112,37 @@ export async function generarMiniaturaLanding(
   }
 }
 
+/**
+ * Imagen para compartir la página (og:image, 1200×628 aprox.): la ven los clientes cuando el dueño
+ * manda su enlace por WhatsApp o redes. Sin la etiqueta "Tu página web" (esa es para el dueño).
+ * Si el motor falla, null: la página se comparte igual, solo sin imagen.
+ */
+export async function generarImagenCompartir(
+  contenido: ContenidoLanding,
+  kit: KitMarca,
+  nombreNegocio: string,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
+  try {
+    const compuesta = await motorPlantillas.componer({
+      formato: 'horizontal',
+      plantilla: 'auto',
+      kit,
+      etiqueta: recortar(contenido.heroe.etiqueta || nombreNegocio, 34),
+      titulo: recortar(contenido.heroe.titular, 54),
+      texto: recortar(nombreNegocio, 60),
+      llamada: recortar(contenido.heroe.ctaPrincipal, 28),
+      variante: 2,
+      salida: 'jpeg',
+    });
+    if (compuesta?.bytes && compuesta.bytes.byteLength > 0) {
+      return { bytes: compuesta.bytes, mime: compuesta.mime };
+    }
+  } catch {
+    // sin imagen para compartir
+  }
+  return null;
+}
+
 /** Miniatura para la liga única, usando `motorPlantillas` con respaldo geométrico y luego null. */
 export async function generarMiniaturaLiga(
   contenido: ContenidoLigaUnica,
