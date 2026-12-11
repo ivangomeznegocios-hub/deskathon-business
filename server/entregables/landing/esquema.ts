@@ -187,6 +187,10 @@ export interface RedLanding {
 
 export interface ContenidoLanding {
   versionEsquema: 1;
+  /** Nombre que muestra la página. Opcional (las versiones viejas no lo traen). */
+  nombre?: string;
+  /** true si el dueño aún no le pone nombre y `nombre` es provisional (lo que vende). */
+  nombreProvisional?: boolean;
   variante: VarianteLanding;
   seo: { titulo: string; descripcion: string };
   heroe: {

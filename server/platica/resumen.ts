@@ -140,6 +140,20 @@ export function porDondeEmpezar(estado: EstadoNegocio): string | null {
   return null;
 }
 
+/** Qué solución espera su visto bueno, cuál ya aprobó y cuál ya está en internet (para no decir "ya tienes" de más). */
+export function solucionesPorEstado(estado: EstadoNegocio): string {
+  const utiles = estado.entregables.filter(util);
+  const enInternet = utiles.filter(publicado);
+  const aprobadas = utiles.filter((e) => !publicado(e) && e.estado === 'aprobado');
+  const esperan = utiles.filter((e) => e.estado === 'listo' && !publicado(e));
+  const linea = (titulo: string, es: Entregable[]) => `${titulo}: ${es.length ? es.map((e) => `"${e.titulo}"${e.descargado ? ' (ya la descargó)' : ''}`).join(', ') : '(ninguna)'}`;
+  return [
+    linea('listas, esperan su visto bueno', esperan),
+    linea('ya las aprobó', aprobadas),
+    linea('ya están en internet', enInternet),
+  ].join('\n');
+}
+
 export function armarEntradaResumen(negocio: FilaNegocio, estado: EstadoNegocio, lecturas: Lecturas): string {
   const orden = ordenConEstado(estado);
   return `<negocio>
@@ -167,9 +181,10 @@ Busca a sus 3 competidores, guárdalos con su fuente y cierra con escribir_cierr
 export function cierrePorReglas(estado: EstadoNegocio): string {
   const utiles = estado.entregables.filter(util);
   const publicadas = utiles.filter(publicado);
+  // "Te dejamos listas" (no "ya tienes"): lo que no ha aprobado todavía espera su visto bueno.
   const frases = [
     utiles.length > 0
-      ? `Ya quedó lo principal: tienes ${utiles.length} ${utiles.length === 1 ? 'solución lista' : 'soluciones listas'} para usar.`
+      ? `Ya quedó lo principal: te dejamos ${utiles.length} ${utiles.length === 1 ? 'solución lista' : 'soluciones listas'}.`
       : 'Ya quedó lo principal de tu revisión: ahí ves qué está bien y qué conviene arreglar.',
   ];
   if (publicadas.length) frases.push(`Ya está en internet: ${lista(publicadas.slice(0, 3).map((e) => e.titulo))}.`);
@@ -198,6 +213,7 @@ export async function cerrarResumen(deps: Deps, trabajo: Trabajo, entorno: Entor
   const contacto = contactoAsesor();
   const fuentes = new Set<string>();
   const propios = new Set(estado.activos.map((a) => normalizarUrl(a.url)).filter(Boolean) as string[]);
+  const datosDueno = delDueno(lecturas, estado);
   let guardados = 0;
   let cerrado = false;
   const actividad = (texto: string | null) => sinEsperar(nucleo.actividad(id, 'gerenta', texto));
@@ -209,8 +225,7 @@ export async function cerrarResumen(deps: Deps, trabajo: Trabajo, entorno: Entor
     entrada: entradaCompetidor,
     async ejecutar(e: z.infer<typeof entradaCompetidor>) {
       if (guardados >= 3) throw new Error('Ya guardaste 3 competidores: ahora escribe el cierre.');
-      const modoReal = entorno.ia.modo !== 'simulada';
-      if (modoReal && !vista(e.fuenteUrl, fuentes)) throw new Error('Esa fuente no salió en tus búsquedas ni en las páginas que abriste. Usa la URL exacta donde leíste sus datos.');
+      if (!vista(e.fuenteUrl, fuentes)) throw new Error('Esa fuente no salió en tus búsquedas ni en las páginas que abriste. Usa la URL exacta donde leíste sus datos.');
       if (e.url && propios.has(normalizarUrl(e.url) ?? '')) throw new Error('Ese enlace es del propio negocio, no de un competidor.');
       if (negocio.nombre && e.nombre.trim().toLowerCase() === negocio.nombre.trim().toLowerCase()) throw new Error('Ese es el propio negocio, no un competidor.');
       for (const c of e.comparativa) {
@@ -221,7 +236,8 @@ export async function cerrarResumen(deps: Deps, trabajo: Trabajo, entorno: Entor
         nombre: e.nombre.trim(),
         url: e.url?.trim() || null,
         descripcion: e.descripcion.trim(),
-        comparativa: e.comparativa.map((c) => ({ aspecto: c.aspecto.trim(), ellos: c.ellos.trim(), tu: c.tu.trim() })),
+        // "Tú": una cifra que no medimos ni nos dio el dueño se cambia por "Sin dato".
+        comparativa: e.comparativa.map((c) => ({ aspecto: c.aspecto.trim(), ellos: c.ellos.trim(), tu: tuSinInventar(c.tu.trim(), datosDueno) })),
         fuenteUrl: e.fuenteUrl.trim(),
       });
       guardados++;
@@ -261,13 +277,10 @@ export async function cerrarResumen(deps: Deps, trabajo: Trabajo, entorno: Entor
         const frase = a.tipo === 'busqueda' ? 'Buscando a tu competencia…' : fraseDeAvance(a, { guardar_competidor: 'Comparándote con ellos…', escribir_cierre: 'Escribiendo tu resumen…' });
         if (frase && a.tipo !== 'lectura') actividad(frase);
       },
+      // Sin llave no hay búsqueda: no se inventan competidores (ni para el negocio de ejemplo) y el cierre
+      // dice solo lo que de verdad pasó (H-12).
       simulado: async (usar) => {
-        if (esDemo(negocio)) {
-          for (const c of COMPETIDORES_DEMO) {
-            await usar('guardar_competidor', { nombre: c.nombre, url: c.url, descripcion: c.descripcion, comparativa: c.comparativa, fuenteUrl: c.fuenteUrl });
-          }
-        }
-        const texto = esDemo(negocio) ? CIERRE_RESUMEN_DEMO : cierrePorReglas(estado);
+        const texto = cierrePorReglas(estado);
         await usar('escribir_cierre', { texto });
         return texto;
       },

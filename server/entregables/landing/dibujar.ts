@@ -90,7 +90,7 @@ function construirSchemaOrg(
   imagen: string | null,
 ): Record<string, unknown>[] {
   const esquemas: Record<string, unknown>[] = [];
-  const nombre = negocio.nombre ?? kit.nombre ?? 'Negocio';
+  const nombre = nombreParaPagina(contenido, kit, negocio);
   const tieneUbicacion = Boolean(contenido.contacto.direccion || ciudad);
 
   if (tieneUbicacion || contenido.contacto.telefono || contenido.contacto.redes.length > 0) {
@@ -146,6 +146,15 @@ function construirSchemaOrg(
   return esquemas;
 }
 
+/**
+ * Nombre que muestra la página: el que el dueño confirmó (aunque lo haya dicho después de armarla),
+ * luego el que se guardó con esta versión; jamás "Tu negocio" (H-26).
+ */
+export function nombreParaPagina(contenido: { nombre?: string }, kit: KitMarca, negocio: Pick<FilaNegocio, 'nombre'>): string {
+  const kitNombre = kit.nombre && kit.nombre.trim() !== 'Tu negocio' ? kit.nombre : null;
+  return (negocio.nombre || contenido.nombre || kitNombre || 'Mi negocio').trim();
+}
+
 const ICONO_PUNTO: Record<IconoBloque, NombreIcono> = {
   estrella: 'estrella',
   corazon: 'corazon',
@@ -173,7 +182,7 @@ export function dibujarLanding(
 ): string {
   const borrador = Boolean(opciones.borrador) && !opciones.autocontenido;
   const ocultas = new Set(contenido.seccionesOcultas ?? []);
-  const nombreNegocio = (negocio.nombre || kitOriginal.nombre || 'Tu negocio').trim();
+  const nombreNegocio = nombreParaPagina(contenido, kitOriginal, negocio);
   const iniciales = inicialesDe(nombreNegocio);
   const ciudad = limpiarCiudad(negocio.ciudad);
 
@@ -563,11 +572,16 @@ export function dibujarLanding(
               <p class="burbuja-texto" id="cotizador-previo" aria-live="polite">${escaparHtml(saludo.replace(/:\s*$/, '.'))}</p>
               <span class="burbuja-hora" aria-hidden="true">${icono('check', 14)}${icono('check', 14)}</span>
             </div>
-            <div class="estimado" id="cotizador-estimado" hidden>
-              <span class="estimado-nota">Referencia con los precios de la página</span>
+            ${
+              // Sin precios confirmados no hay montos: el bloque ni siquiera va en la página.
+              contenido.cotizador.mostrarEstimado
+                ? `<div class="estimado" id="cotizador-estimado" hidden>
+              <span class="estimado-nota">Referencia con nuestros precios</span>
               <span class="estimado-monto" id="cotizador-monto"></span>
               <span class="estimado-nota">El precio final se confirma contigo.</span>
-            </div>
+            </div>`
+                : ''
+            }
             ${accionesCotizador}
             ${notaDuenoCotizador}
           </aside>
@@ -1141,7 +1155,7 @@ ${
     var saludo = cfg.saludo || '';
     if (!l.length) return saludo.replace(/:\\s*$/, '.');
     var e = estimado();
-    if (e !== null) l.push('• Referencia de la página: $' + e.toLocaleString('es-MX') + ' MXN');
+    if (e !== null) l.push('• Precio de referencia: $' + e.toLocaleString('es-MX') + ' MXN');
     return saludo + '\\n' + l.join('\\n') + '\\n\\n¡Gracias!';
   }
   function actualizar(){

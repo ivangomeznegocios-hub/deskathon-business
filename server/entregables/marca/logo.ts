@@ -16,7 +16,7 @@ import { GIRO_GENERAL, giroDe, type Giro } from '../../render/giros';
 import { ICONOS, NOMBRES_ICONOS, type NombreIcono } from '../../render/iconos';
 import { svgAPng } from '../../render/svg';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import { REGLAS_MARCA_COMUNES, giroDelNegocio, nombreNegocio, nombreReal, resumenNegocioConfirmado, slugificar } from './apoyo';
+import { REGLAS_MARCA_COMUNES, giroDelNegocio, nombreNegocio, nombreReal, pedidoDelDueno, resumenNegocioConfirmado, slugificar } from './apoyo';
 import { dibujarLogo, type Disposicion } from './dibujoLogo';
 
 /** Dibujos disponibles para el logo (los mismos íconos que usa el motor de plantillas). */
@@ -489,8 +489,9 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
   let conceptos: ConceptoLogo[];
   let avisoIA: string | null = null;
 
-  // Si el dueño eligió una opción y no pidió rehacer desde cero, se reutilizan sus 3 propuestas.
-  if (ctx.opcionElegida && previo && !ctx.instruccion) {
+  // Si el dueño eligió una opción y no pidió rehacer desde cero, se reutilizan sus 3 propuestas
+  // (las notas de la revisión de calidad no cuentan como pedido del dueño).
+  if (ctx.opcionElegida && previo && !pedidoDelDueno(ctx)) {
     pregunta = previo.pregunta;
     conceptos = previo.conceptos;
   } else {

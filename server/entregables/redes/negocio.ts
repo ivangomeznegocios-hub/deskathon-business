@@ -6,7 +6,7 @@
  *
  * Nada aquí inventa datos: solo reordena lo confirmado y elige palabras según el tipo de negocio.
  */
-import type { ContextoConstruccion } from '../../tipos';
+import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { enlaceWhatsapp, formatearTelefonoMx, urlPrincipalNegocio } from './comun';
 
 export type Arquetipo = 'comida' | 'belleza' | 'salud' | 'servicio' | 'educacion' | 'a_pedido' | 'tienda' | 'empresas' | 'general';
@@ -44,7 +44,10 @@ export interface Contacto {
 }
 
 export interface DatosBase {
+  /** Nombre real, o el provisional (lo que vende) si el dueño todavía no tiene nombre. */
   nombre: string;
+  /** false si `nombre` es provisional: los textos que presentan al negocio se escriben sin nombre. */
+  tieneNombre: boolean;
   ciudad: string | null;
   /** " en Puebla" o "". */
   enCiudad: string;
@@ -96,6 +99,11 @@ const VERBOS: Record<string, string> = {
   remodelo: 'remodelación de', restauro: 'restauración de', afino: 'afinación de', tatuo: 'tatuajes', fotografio: 'fotografía de',
   vendo: '', hago: '', preparo: '', horneo: '', cocino: '', ofrezco: '', doy: '', imparto: '', produzco: '', importo: '',
   elaboro: '', creo: '', tengo: '', manejo: '', comercializo: '', surto: '', traigo: '',
+  // Lo mismo en plural y en infinitivo ("vendemos pasteles", "nos dedicamos a vender pasteles").
+  arreglamos: 'arreglo de', reparamos: 'reparación de', instalamos: 'instalación de', maquilamos: 'maquila de', rentamos: 'renta de',
+  arreglar: 'arreglo de', reparar: 'reparación de', instalar: 'instalación de', maquilar: 'maquila de', rentar: 'renta de',
+  vendemos: '', hacemos: '', preparamos: '', horneamos: '', ofrecemos: '', damos: '', tenemos: '', fabricamos: 'fabricación de',
+  vender: '', hacer: '', preparar: '', hornear: '', cocinar: '', ofrecer: '', dar: '', fabricar: 'fabricación de',
 };
 
 function quitarArticuloInicial(t: string): string {
@@ -150,7 +158,7 @@ function limpiarOferta(t: string | null | undefined): string | null {
 function textoDeGiro(ctx: ContextoConstruccion): string {
   const n = ctx.negocio;
   let base = [n.giro, n.perfil.queVende, n.frase, ...(n.perfil.productos ?? []).map((p) => p.nombre)].filter(Boolean).join(' · ');
-  const nombre = n.nombre ?? ctx.kit.nombre;
+  const nombre = nombreReal(ctx);
   if (nombre) base = base.split(nombre).join(' ');
   return normalizar(base);
 }
@@ -299,15 +307,92 @@ export function ciudadDeDireccion(direccion: string | null | undefined): string 
   return ciudadLimpia(candidata);
 }
 
+/* ───────────── Negocio todavía sin nombre ───────────── */
+
+/** "Tu negocio" / "Mi negocio" no son nombres: son lo que queda cuando el dueño todavía no le pone uno. */
+export function esNombreDeRelleno(n: string | null | undefined): boolean {
+  const t = normalizar(n ?? '');
+  return !t || /^(tu|mi|el|nuestro)\s+(negocio|empresa|marca|tienda)$/.test(t) || /^(sin nombre|todavia no( tiene)? nombre|ninguno|no se)$/.test(t);
+}
+
+/** Contextos a los que les pusimos un nombre provisional (el dueño todavía no tiene nombre). */
+const SIN_NOMBRE = new WeakSet<object>();
+
+/** El nombre que dio el dueño, o null si todavía no tiene (nunca "Tu negocio"). */
+export function nombreReal(ctx: ContextoConstruccion): string | null {
+  if (SIN_NOMBRE.has(ctx)) return null;
+  for (const n of [ctx.negocio.nombre, ctx.kit.nombre, ctx.lecturas.google?.nombre]) {
+    if (n && !esNombreDeRelleno(n)) return n.trim();
+  }
+  return null;
+}
+
+/**
+ * Nombre provisional cuando el dueño todavía no tiene nombre: lo que vende, corto ("Tamales ricos",
+ * "Arreglo de bicicletas"). Nunca se inventa un nombre de marca.
+ */
+export function nombreProvisional(ctx: ContextoConstruccion): string {
+  const n = ctx.negocio;
+  const oferta =
+    limpiarOferta(n.perfil.queVende) ?? ofertaDesdeFrase(n.frase ?? '', null, ciudadLimpia(n.ciudad)) ?? limpiarOferta(n.giro) ?? null;
+  if (!oferta) return 'Nuestro negocio';
+  const t = capitalizar(oferta);
+  if (t.length <= 30) return t;
+  const corte = t.slice(0, 30);
+  const espacio = corte.lastIndexOf(' ');
+  return (espacio > 12 ? corte.slice(0, espacio) : corte).replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por)$/i, '').trim();
+}
+
+/** true si este negocio todavía no tiene nombre (se trabaja con uno provisional). */
+export function sinNombre(ctx: ContextoConstruccion): boolean {
+  return SIN_NOMBRE.has(ctx) || nombreReal(ctx) === null;
+}
+
+export const AVISO_SIN_NOMBRE = (provisional: string) =>
+  `Todavía no le pones nombre a tu negocio, así que mientras usé «${provisional}». En cuanto me digas cómo se llama, toca "Hazlo de nuevo" y lo cambio en todo.`;
+
+/**
+ * Si el negocio no tiene nombre, devuelve una copia del contexto con un nombre provisional (lo que vende)
+ * en el negocio y en la marca, para que ninguna imagen ni texto diga "Tu negocio" como si fuera su nombre.
+ * Los textos que presentan al negocio revisan `sinNombre(ctx)` para escribir sin nombre.
+ */
+export function conNombreProvisional(ctx: ContextoConstruccion): ContextoConstruccion {
+  if (nombreReal(ctx)) return ctx;
+  const provisional = nombreProvisional(ctx);
+  const copia: ContextoConstruccion = {
+    ...ctx,
+    negocio: { ...ctx.negocio, nombre: provisional },
+    kit: { ...ctx.kit, nombre: provisional },
+  };
+  SIN_NOMBRE.add(copia);
+  return copia;
+}
+
+/**
+ * Envuelve una constructora: si el negocio no tiene nombre, trabaja con el provisional y lo dice con un
+ * aviso suave al inicio de la vista. Con nombre, la llama tal cual.
+ */
+export function conNombreSeguro(fn: Constructora): Constructora {
+  return async (ctx) => {
+    if (nombreReal(ctx)) return fn(ctx);
+    const copia = conNombreProvisional(ctx);
+    const res = await fn(copia);
+    const aviso = AVISO_SIN_NOMBRE(copia.negocio.nombre ?? nombreProvisional(ctx));
+    if (!res.vista.some((b) => b.tipo === 'aviso' && b.texto === aviso)) res.vista.unshift({ tipo: 'aviso', tono: 'info', texto: aviso });
+    return res;
+  };
+}
+
 export function datosBase(ctx: ContextoConstruccion): DatosBase {
   const n = ctx.negocio;
   const p = n.perfil;
-  const nombre = n.nombre?.trim() || ctx.kit.nombre?.trim() || 'Tu negocio';
+  const tieneNombre = !sinNombre(ctx);
+  const nombre = tieneNombre ? (nombreReal(ctx) ?? 'Nuestro negocio') : (SIN_NOMBRE.has(ctx) ? n.nombre?.trim() || nombreProvisional(ctx) : nombreProvisional(ctx));
   const ciudad = ciudadLimpia(n.ciudad) ?? ciudadDeDireccion(p.direccion) ?? ciudadDeDireccion(ctx.lecturas.google?.direccion);
   const productos = (p.productos ?? []).map((x) => x.nombre.trim()).filter(Boolean);
   const oferta =
     limpiarOferta(p.queVende) ??
-    ofertaDesdeFrase(n.frase ?? '', nombre, ciudad) ??
+    ofertaDesdeFrase(n.frase ?? '', tieneNombre ? nombre : null, ciudad) ??
     limpiarOferta(n.giro) ??
     (productos.length > 0 ? minusculaInicial(productos.slice(0, 2).join(' y ')) : null) ??
     'lo que hacemos';
@@ -317,6 +402,7 @@ export function datosBase(ctx: ContextoConstruccion): DatosBase {
   const telefono = formatearTelefonoMx(p.telefono ?? n.whatsapp ?? null);
   return {
     nombre,
+    tieneNombre,
     ciudad,
     enCiudad: ciudad ? ` en ${ciudad}` : '',
     oferta,

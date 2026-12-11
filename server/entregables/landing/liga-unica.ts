@@ -25,7 +25,7 @@ import {
   urlWhatsapp,
   validarUrl,
 } from './seguridad';
-import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
+import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto, usuarioDeEnlace } from './textos';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -283,16 +283,23 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     });
   }
 
+  const tiposVistos = new Set<string>();
   for (const a of ctx.activos) {
     if (a.confirmado !== 'si' || a.tipo === 'whatsapp') continue;
     const tipoMapeado: EnlaceLigaUnica['tipo'] = a.tipo === 'sitio' ? 'pagina' : a.tipo;
-    const lectura = ctx.lecturas[a.tipo] as { usuario?: string | null } | undefined;
+    // Una sola entrada por red social (dos páginas de Facebook confirmadas confunden al cliente).
+    const esRed = !['sitio', 'otro', 'marketplace', 'google_maps'].includes(a.tipo);
+    if (esRed && tiposVistos.has(a.tipo)) continue;
+    const lectura = ctx.lecturas[a.tipo] as { url?: string | null; usuario?: string | null } | undefined;
+    const usuario = esRed ? usuarioDeEnlace(a.url, lectura) : null;
+    const antes = enlaces.length;
     agregar({
       etiqueta: ETIQUETA_TIPO[tipoMapeado] ?? a.titulo ?? 'Enlace',
-      descripcion: lectura?.usuario ? `@${lectura.usuario.replace(/^@/, '')}` : a.titulo ?? null,
+      descripcion: usuario ? `@${usuario}` : a.titulo ?? null,
       url: a.url,
       tipo: tipoMapeado,
     });
+    if (esRed && enlaces.length > antes) tiposVistos.add(a.tipo);
   }
 
   if (ctx.lecturas.google?.url) {

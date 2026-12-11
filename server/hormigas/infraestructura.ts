@@ -6,7 +6,7 @@ import type { Revisora } from '../tipos';
 import { hayApify, type LecturaPerfilAmplia } from '../herramientas/apify';
 import { dominioRegistrable, revisarDominio, type EstadoDominio } from '../herramientas/dominio';
 import { esSubdominioGratis, type LecturaPaginaAmplia } from '../herramientas/pagina';
-import { conTope, rastro } from '../herramientas/red';
+import { conTope, rastro, traer } from '../herramientas/red';
 import { fechaLarga, sinAcentos, telefonoMx, telefonosEnTexto, formatoTelefono } from '../herramientas/texto';
 import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarRed, asegurarSitio, completarPerfil, perfilParaModelo, sitioParaModelo } from './lecturas';
@@ -28,6 +28,8 @@ interface DatosInfra {
   capturas: CapturaLeida[];
   /** Hubo redes confirmadas que no se pudieron leer. */
   redesSinLeer: string[];
+  /** A dónde lleva de verdad la liga de cada perfil (siguiendo redirecciones): liga → dirección final. */
+  destinos: Record<string, string>;
 }
 
 const datos = new WeakMap<Revision, DatosInfra>();
@@ -55,7 +57,7 @@ function esWhatsapp(u: string): boolean {
 }
 
 async function leer(r: Revision): Promise<void> {
-  const d: DatosInfra = { sitio: null, sitioUrl: null, instagram: null, tiktok: null, facebook: null, dominio: null, hostSitio: null, dominioPropio: null, candidatos: [], capturas: [], redesSinLeer: [] };
+  const d: DatosInfra = { sitio: null, sitioUrl: null, instagram: null, tiktok: null, facebook: null, dominio: null, hostSitio: null, dominioPropio: null, candidatos: [], capturas: [], redesSinLeer: [], destinos: {} };
   datos.set(r, d);
   const previas = r.ctx.lecturas;
   // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
@@ -85,6 +87,20 @@ async function leer(r: Revision): Promise<void> {
     }
   })();
   d.hostSitio = host;
+  // La liga de sus perfiles: si es de otro dominio, se sigue para ver a dónde lleva (p. ej. .com.mx que manda a su .com).
+  const ligas = [d.instagram, d.tiktok]
+    .map((p) => (p?.enlaces ?? [])[0] ?? p?.enlace ?? null)
+    .filter((u): u is string => !!u && /^https?:\/\//i.test(u) && !esLigaDeEnlaces(u) && !esWhatsapp(u));
+  await Promise.all(
+    [...new Set(ligas)].slice(0, 2).map(async (u) => {
+      const x = await traer(u, { tiempoMs: 10_000, maxBytes: 150_000 });
+      if (x.ok && x.estado < 400 && x.url !== u) {
+        d.destinos[u] = x.url;
+        r.leida(x.url, null);
+        r.nota(`La liga ${u} lleva a ${x.url}.`);
+      }
+    }),
+  );
   // Una dirección prestada (wixsite, negocio.site…) no es su dominio: ni se consulta su registro.
   d.dominioPropio = host && !esSubdominioGratis(host) ? dominioRegistrable(host) : null;
   if (r.tiene('infra.dominio') || r.tiene('infra.pagina')) {
@@ -364,20 +380,30 @@ function dictamenLiga(r: Revision, d: DatosInfra): Dictamen | null {
   }
   const x = conLiga[0];
   const liga = (x.enlaces ?? [])[0] ?? (x.enlace as string);
+  const destino = d.destinos[liga] ?? liga;
   const sitioPropio = d.sitio?.abre && (() => {
     try {
-      return new URL(liga).hostname.replace(/^www\./, '') === new URL(d.sitio.urlFinal ?? d.sitio.url).hostname.replace(/^www\./, '');
+      return new URL(destino).hostname.replace(/^www\./, '') === new URL(d.sitio.urlFinal ?? d.sitio.url).hostname.replace(/^www\./, '');
     } catch {
       return false;
     }
   })();
+  // El perfil muestra la liga; a dónde lleva se mide aparte (lo que el perfil no dice no se le atribuye).
+  const evidencias = [
+    ev.enlace(nombre(x), x.url, `Liga del perfil: ${liga}.`),
+    ...(destino !== liga ? [ev.medicion('Seguimos la liga', `El ${r.fecha} abrimos ${liga}: lleva a ${destino}.`, destino)] : []),
+  ];
   const varias = (x.enlaces ?? []).length > 1;
   if (esLigaDeEnlaces(liga) || sitioPropio || varias) {
     return {
       camara: 'infra.liga',
       semaforo: sinLiga.length ? 'amarillo' : 'verde',
-      resumen: sinLiga.length ? `Tu ${nombre(x)} tiene una liga que junta lo tuyo, pero tu ${sinLiga.map(nombre).join(' y ')} no.` : `Tu ${nombre(x)} tiene una liga que lleva a lo tuyo.`,
-      evidencias: [ev.enlace(nombre(x), x.url, `Liga del perfil: ${liga}.`)],
+      resumen: sinLiga.length
+        ? `Tu ${nombre(x)} tiene una liga que junta lo tuyo, pero tu ${sinLiga.map(nombre).join(' y ')} no.`
+        : sitioPropio
+          ? `Tu ${nombre(x)} tiene una liga que lleva a tu página.`
+          : `Tu ${nombre(x)} tiene una liga que lleva a lo tuyo.`,
+      evidencias,
       firmeza: 'sugerido',
     };
   }
@@ -385,7 +411,7 @@ function dictamenLiga(r: Revision, d: DatosInfra): Dictamen | null {
     camara: 'infra.liga',
     semaforo: 'amarillo',
     resumen: esWhatsapp(liga) ? `La liga de tu ${nombre(x)} solo lleva a WhatsApp; conviene una que junte tu página, tu WhatsApp y tus redes.` : `Tu ${nombre(x)} tiene una sola liga; conviene una que junte todo lo tuyo.`,
-    evidencias: [ev.enlace(nombre(x), x.url, `Liga del perfil: ${liga}.`)],
+    evidencias,
     firmeza: 'sugerido',
   };
 }
@@ -498,6 +524,9 @@ async function agente(r: Revision) {
     { tipo: 'texto' as const, texto: `Página:\n${JSON.stringify(sitioParaModelo(d.sitio))}` },
     { tipo: 'texto' as const, texto: `Instagram:\n${JSON.stringify(perfilParaModelo(d.instagram))}\nTikTok:\n${JSON.stringify(perfilParaModelo(d.tiktok))}\nFacebook:\n${JSON.stringify(perfilParaModelo(d.facebook))}` },
     { tipo: 'texto' as const, texto: `Dominio:\n${JSON.stringify({ propio: d.dominio, conSuNombre: d.candidatos })}` },
+    ...(Object.keys(d.destinos).length
+      ? [{ tipo: 'texto' as const, texto: `A dónde llevan de verdad las ligas de sus perfiles (siguiendo redirecciones): ${Object.entries(d.destinos).map(([a, b]) => `${a} → ${b}`).join('; ')}. Si llega a su página, la liga sí lleva a su página.` }]
+      : []),
     ...(await parteImagen(r, d.sitio?.capturaId, 'Así se ve su página en celular')),
     ...(await capturasParaModelo(r, d.capturas)),
   ];

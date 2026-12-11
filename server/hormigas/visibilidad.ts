@@ -635,7 +635,7 @@ function criterios(r: Revision, d: DatosVisibilidad): string {
   return `- visibilidad.ficha: completa = categoría, teléfono, dirección, horario, enlace, descripción y al menos 10 fotos, y reclamada por el dueño. Acepta la sugerencia salvo que los datos digan otra cosa.
 - visibilidad.resenas: ya está medida (calificación, cuántas y cuáles siguen sin respuesta).
 - visibilidad.pedir_resenas: ¿hay un enlace o QR directo para dejar reseña? Acepta la sugerencia.
-- visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. Si un teléfono o una dirección son distintos, rojo y crea la alerta datos_distintos. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
+- visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. Si un teléfono o una dirección chocan con lo que dio el dueño (su WhatsApp, o lo que él dijo), rojo y crea la alerta datos_distintos. Si solo difieren lugares públicos entre sí (Google contra Facebook, por ejemplo), puede ser otra sucursal: amarillo, sin alerta, y dilo así. Lo que se completó desde Google, su página o sus redes no es dato del dueño. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
 ${busco}
 - visibilidad.asistentes: ya está medida con una pregunta real a un asistente; no la cambies.`;
 }

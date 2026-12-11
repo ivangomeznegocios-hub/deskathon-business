@@ -12,6 +12,7 @@ import {
   guardarMiniaturaMarca,
   nombreNegocio,
   nombreReal,
+  pedidoDelDueno,
   queHaceNegocio,
   resumenNegocioConfirmado,
   slugificar,
@@ -64,7 +65,7 @@ function textosSimulados(ctx: ContextoConstruccion): PropuestaTextos {
   const ciudad = ctx.negocio.ciudad?.trim();
   const queHace = queHaceNegocio(ctx);
   const enCiudad = ciudad ? ` en ${ciudad}` : '';
-  const instr = (ctx.instruccion ?? '').toLowerCase();
+  const instr = pedidoDelDueno(ctx);
   const masSerio = /serio|formal|ejecutiv|profesional/.test(instr);
   const masCorto = /corto|breve|directo/.test(instr);
   const otro = Boolean(ctx.anterior) && !masSerio && !masCorto;

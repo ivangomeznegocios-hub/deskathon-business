@@ -49,12 +49,16 @@ import {
   type HechosNegocio,
   type PistaGiro,
   avisoDelComentario,
+  usuarioDeEnlace,
+  queVendeComoNombre,
 } from './textos';
 
 /* ═══════════════════════════ Datos confirmados del negocio ═══════════════════════════ */
 
 interface DatosConfirmados {
   nombre: string;
+  /** El dueño aún no le pone nombre: `nombre` es lo que vende, de forma provisional. */
+  nombreProvisional: boolean;
   slug: string;
   giro: string;
   ciudad: string | null;
@@ -105,11 +109,6 @@ function parsearPrecioNumero(texto: string | undefined | null): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function extraerUsuarioDeLectura(ctx: ContextoConstruccion, tipo: Activo['tipo']): string | null {
-  const lectura = ctx.lecturas[tipo] as { usuario?: string | null } | undefined;
-  return lectura?.usuario ?? null;
-}
-
 function extraerTextosMarcaOtros(ctx: ContextoConstruccion): string | null {
   const otro = ctx.otros.find((o) => o.tipo === 'textos_marca' && o.contenido);
   if (!otro) return null;
@@ -126,11 +125,17 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
   const google = lecturas.google;
   const sitio = lecturas.sitio;
 
-  const nombre = (negocio.nombre || kit.nombre || google?.nombre || 'Tu negocio').trim();
-  const slug = slugSeguro(negocio.slug || nombre, 'mi-negocio');
   const giro = (negocio.giro || google?.categoria || 'Negocio local').trim();
   const ciudad = limpiarCiudad(negocio.ciudad);
   const queVendeCrudo = (perfil.queVende || negocio.frase || google?.descripcion || giro).trim();
+  const kitConNombre = kit.nombre && kit.nombre.trim() !== 'Tu negocio' ? kit.nombre : null;
+  const nombreConfirmado = (negocio.nombre || kitConNombre || google?.nombre || '').trim();
+  // Sin nombre (H-26): nunca "Tu negocio". Se usa lo que vende como nombre provisional y se le pide el nombre.
+  const nombreProvisional = nombreConfirmado
+    ? null
+    : recortarFrase(queVendeComoNombre(limpiarFrase(queVendeCrudo) || giro), 40).replace(/…$/, '') || 'Mi negocio';
+  const nombre = nombreConfirmado || (nombreProvisional as string);
+  const slug = slugSeguro(negocio.slug || nombre, 'mi-negocio');
   const queVende = limpiarFrase(queVendeCrudo, nombre) || giro;
   const publico = perfil.publico?.trim() || null;
 
@@ -192,15 +197,26 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
   }
 
   // Redes confirmadas por el dueño
+  // Una sola entrada por red: si el dueño confirmó dos páginas de Facebook, se muestra la que se leyó
+  // (o la primera), para que en Contacto no salga "Facebook" dos veces.
   const redes: RedLanding[] = [];
   const urlsVistas = new Set<string>();
-  for (const a of activos) {
-    if (a.confirmado !== 'si') continue;
-    if (a.tipo === 'whatsapp' || a.tipo === 'google_maps') continue;
+  const confirmadas = activos.filter((a) => a.confirmado === 'si' && a.tipo !== 'whatsapp' && a.tipo !== 'google_maps');
+  const leidaPrimero = (a: Activo) => {
+    const l = lecturas[a.tipo] as { url?: string | null; usuario?: string | null } | undefined;
+    return l?.usuario && usuarioDeEnlace(a.url, l) === l.usuario.replace(/^@/, '') ? 0 : 1;
+  };
+  const ordenadas = confirmadas
+    .map((a, i) => ({ a, i, grupo: confirmadas.findIndex((b) => b.tipo === a.tipo) }))
+    .sort((x, y) => x.grupo - y.grupo || leidaPrimero(x.a) - leidaPrimero(y.a) || x.i - y.i)
+    .map((x) => x.a);
+  for (const a of ordenadas) {
     const urlSegura = validarUrl(a.url);
     if (!urlSegura || urlsVistas.has(urlSegura)) continue;
+    if (a.tipo !== 'sitio' && a.tipo !== 'otro' && redes.some((r) => r.tipo === a.tipo)) continue;
     urlsVistas.add(urlSegura);
-    redes.push({ tipo: a.tipo, nombre: NOMBRES_RED[a.tipo] ?? 'Enlace', url: urlSegura, usuario: extraerUsuarioDeLectura(ctx, a.tipo) });
+    const lectura = lecturas[a.tipo] as { url?: string | null; usuario?: string | null } | undefined;
+    redes.push({ tipo: a.tipo, nombre: NOMBRES_RED[a.tipo] ?? 'Enlace', url: urlSegura, usuario: usuarioDeEnlace(urlSegura, lectura) });
   }
 
   // Reseñas REALES de Google Maps (nunca inventadas; prioriza las positivas reales >= 4 estrellas)
@@ -236,6 +252,7 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
 
   return {
     nombre,
+    nombreProvisional: nombreProvisional !== null,
     slug,
     giro,
     ciudad,
@@ -594,7 +611,9 @@ function construirSimuladoLanding(
 
   const intro: string[] = [];
   intro.push(
-    queVendeNos !== datos.queVende
+    datos.nombreProvisional
+      ? `${capitalizar(queVendeNos.replace(/\.+$/, ''))}.`
+      : queVendeNos !== datos.queVende
       ? `En ${datos.nombre} ${minusculaInicial(queVendeNos.replace(/\.+$/, ''))}.`
       : `En ${datos.nombre} ofrecemos ${minusculaInicial(datos.queVende.replace(/\.+$/, ''))}.`,
   );
@@ -618,7 +637,8 @@ function construirSimuladoLanding(
   if (quitarCotizador) seccionesOcultas.push('cotizador');
 
   const contacto = contactoPorTipo(tipoCotizador, datos);
-  const queVendeSeo = capitalizar(datos.queVende.replace(/\.+$/, ''));
+  // En Google y al compartir la liga no se lee "Vendo…" en primera persona (H-09).
+  const queVendeSeo = queVendeComoNombre(datos.queVende);
 
   return {
     variante,
@@ -637,7 +657,7 @@ function construirSimuladoLanding(
       ctaSecundario: datos.whatsapp && !quitarCotizador ? 'Escribir por WhatsApp' : null,
     },
     queHacemos: {
-      titulo: datos.nombre.length > 26 ? (formal ? 'Quiénes somos' : '¿Por qué elegirnos?') : formal ? `Sobre ${datos.nombre}` : `¿Por qué ${datos.nombre}?`,
+      titulo: datos.nombreProvisional || datos.nombre.length > 26 ? (formal ? 'Quiénes somos' : '¿Por qué elegirnos?') : formal ? `Sobre ${datos.nombre}` : `¿Por qué ${datos.nombre}?`,
       introduccion: recortarFrase(intro.join(' '), 258),
       puntos,
     },
@@ -763,6 +783,8 @@ function aplicarCandadosYEnsamblar(
 
   return {
     versionEsquema: 1,
+    nombre: datos.nombre,
+    ...(datos.nombreProvisional ? { nombreProvisional: true } : {}),
     variante: ia.variante,
     seo: {
       titulo: seguro(ia.seo.titulo, respaldo.seo.titulo),
@@ -843,6 +865,14 @@ function armarPreguntasMejora(
   datos: DatosConfirmados,
 ): { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null }[] {
   const preguntas: { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null }[] = [];
+
+  if (datos.nombreProvisional) {
+    preguntas.push({
+      texto: `Como tu negocio todavía no tiene nombre, en la página puse «${datos.nombre}». ¿Cómo quieres que se llame? Con eso la ajusto.`,
+      botones: [{ valor: 'despues', texto: 'Lo decido después' }],
+      pide: { tipo: 'dato', texto: 'El nombre de tu negocio' },
+    });
+  }
 
   if (!datos.whatsapp) {
     preguntas.push({
@@ -973,6 +1003,9 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const resumenConfirmado = {
     negocio: {
       nombre: datos.nombre,
+      ...(datos.nombreProvisional
+        ? { avisoNombre: 'El negocio TODAVÍA NO TIENE NOMBRE: el «nombre» es provisional (lo que vende). No lo trates como marca ni lo repitas como si fuera el nombre; habla de lo que vende.' }
+        : {}),
       fraseDelDueno: ctx.negocio.frase,
       giro: datos.giro,
       tipo: ctx.negocio.tipo,
@@ -1097,6 +1130,13 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const vista: BloqueVista[] = [
     { tipo: 'sitio', titulo: 'Tu página', url: `/s/borrador/${ctx.entregableId}${ctx.version > 1 ? `?v=${ctx.version}` : ''}`, alto: 620 },
   ];
+  if (datos.nombreProvisional) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: `Tu negocio todavía no tiene nombre, así que la página dice «${datos.nombre}». En cuanto me digas cómo se llama, la ajusto.`,
+    });
+  }
   if (datos.canal === 'ninguno') {
     vista.push({
       tipo: 'aviso',

@@ -240,7 +240,7 @@ function TarjetaVerificacion({ t }: { t: Tarjeta }) {
           {t.descripcion && <p className="verificacion__descripcion">{t.descripcion}</p>}
         </div>
       </div>
-      <button type="button" className="verificacion__enlace" onClick={() => plataforma.abrirEnlace(t.url)} title={t.url}>
+      <button type="button" className="verificacion__enlace" onClick={() => plataforma.abrirEnlace(t.url)} title={urlCorta(t.url, 200)}>
         <span className="verificacion__enlace-texto">{urlCorta(t.url, 40)}</span>
         <IconoExterno tamano={14} />
       </button>

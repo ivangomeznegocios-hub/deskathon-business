@@ -64,6 +64,26 @@ export function queHaceNegocio(ctx: ContextoConstruccion): string | null {
   return g.clave !== 'general' ? g.etiqueta : null;
 }
 
+/**
+ * La columna junta en `ctx.instruccion` lo que pidió el dueño y, en la vuelta de corrección, las notas de la
+ * Inspectora (empiezan con "Correcciones de la revisión de calidad"). Aquí se separan: lo del dueño manda; las
+ * notas de calidad se aplican solo si mejoran (la Inspectora puede tomar por confirmada una marca provisional).
+ */
+const INICIO_CORRECCIONES = /Correcciones de la revisi[oó]n de calidad[^:\n]*:?/i;
+
+export function partesInstruccion(instruccion: string | null | undefined): { delDueno: string | null; deCalidad: string | null } {
+  const t = (instruccion ?? '').trim();
+  if (!t) return { delDueno: null, deCalidad: null };
+  const m = INICIO_CORRECCIONES.exec(t);
+  if (!m) return { delDueno: t, deCalidad: null };
+  return { delDueno: t.slice(0, m.index).trim() || null, deCalidad: t.slice(m.index + m[0].length).trim() || null };
+}
+
+/** Solo lo que pidió el dueño (sin las notas de la revisión de calidad), en minúsculas. */
+export function pedidoDelDueno(ctx: ContextoConstruccion): string {
+  return (partesInstruccion(ctx.instruccion).delDueno ?? '').toLowerCase();
+}
+
 /** Resume SOLO datos confirmados para pasárselos a `ctx.ia.generarEstructurado`. */
 export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   const n = ctx.negocio;
@@ -127,8 +147,19 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
     );
   }
 
-  if (ctx.instruccion) {
-    lineas.push(`AJUSTE PEDIDO POR EL DUEÑO (prioridad máxima): ${ctx.instruccion}`);
+  const { delDueno, deCalidad } = partesInstruccion(ctx.instruccion);
+  if (delDueno) {
+    lineas.push(`AJUSTE PEDIDO POR EL DUEÑO (prioridad máxima): ${delDueno}`);
+  }
+  if (deCalidad) {
+    lineas.push(
+      `NOTAS DE LA REVISIÓN DE CALIDAD (aplícalas si mejoran la propuesta y no contradicen al dueño ni los datos confirmados):\n${deCalidad}`,
+    );
+    if (ctx.kit.origen === 'neutra') {
+      lineas.push(
+        `OJO: el negocio todavía NO tiene colores ni letras propios. Los de arranque del sistema (${ctx.kit.colores.primario} con ${ctx.kit.tipografias.titulos}) son provisionales: si una nota pide usar "los colores o letras confirmados de la marca", no la sigas.`,
+      );
+    }
   }
   if (ctx.anterior) {
     lineas.push(

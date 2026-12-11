@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ciudadDeFrase, claveDePeticion, esParaDespues, interpretar, normalizarWhatsapp, revisarTexto, temaParaAsesor } from './reglas';
+import type { FilaNegocio } from '../tipos';
+import { ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, normalizarWhatsapp, revisarTexto, temaParaAsesor } from './reglas';
 
 describe('reglas de la plática', () => {
   it('lee la ciudad de la frase solo si es una conocida', () => {
@@ -32,6 +33,20 @@ describe('reglas de la plática', () => {
     expect(claveDePeticion({ tipo: 'archivo', texto: 'Tu logo' })).toBe('logo');
     expect(claveDePeticion({ tipo: 'captura', texto: 'Otra cosa' })).toBeNull();
     expect(claveDePeticion(null)).toBeNull();
+  });
+
+  it('H-25: si no sabemos dónde atiende, el llamado no afirma "Vendes en línea" ni "local"', () => {
+    const base = { id: 'n', slug: null, nombre: 'Tamales Doña Mary', frase: 'Vendo tamales ricos', giro: 'Tamales', ciudad: null, whatsapp: '522221234567', etapa: 'platica', creadoEn: '', perfil: {} };
+    const sinTipo = decisionesPorReglas({ ...base, tipo: null, cliente: null } as unknown as FilaNegocio, []);
+    const visibilidad = sinTipo.find((d) => d.hormiga === 'visibilidad')!;
+    expect(visibilidad.activar).toBe(true);
+    expect(visibilidad.motivo).not.toMatch(/en l[ií]nea|local|atiendes/i);
+    for (const d of sinTipo) expect(d.motivo, d.hormiga).not.toMatch(/vendes en l[ií]nea|negocio local/i);
+    const enLinea = decisionesPorReglas({ ...base, tipo: 'en_linea', cliente: 'personas' } as unknown as FilaNegocio, []);
+    expect(enLinea.find((d) => d.hormiga === 'visibilidad')?.motivo).toContain('Vendes en línea');
+    // "Empresas" sin saber si es en línea: no se apaga Visibilidad con un motivo inventado.
+    const empresas = decisionesPorReglas({ ...base, tipo: null, cliente: 'empresas' } as unknown as FilaNegocio, []);
+    expect(empresas.find((d) => d.hormiga === 'visibilidad')?.motivo).not.toMatch(/en l[ií]nea/i);
   });
 
   it('WhatsApp, tono y temas para el asesor', () => {

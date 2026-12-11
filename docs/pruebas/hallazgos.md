@@ -15,9 +15,11 @@ la API con un guion).
 - 3.ª pasada con **IA real** (17:18–17:33, código de las 17:16): una taquería real y pública del Centro de la CDMX
   ("Tenemos una taquería en el Centro de la Ciudad de México, se llama Los Cocuyos"). **No se publicó nada.**
   Costo de IA de toda la pasada: **US$3.22** (71 llamadas). Lecturas reales: Instagram, Facebook y Google Maps.
+- Re-pruebas con el código de las 17:40 (IA simulada, 17:41–17:46): negocio sin nombre, anuncios, paquete,
+  recordatorio, orden de ataque y captura en una cámara gris.
 
-**Resumen (17:45): 0 GRAVES abiertos · 6 MEDIOS abiertos (H-10, H-12 y H-37 solo pasan sin llave) · 13 DETALLES abiertos · 17 arreglados**
-(arreglados: H-01, H-02, H-03, H-04, H-06, H-07, H-08, H-09, H-11, H-17, H-18, H-22, H-23, H-28, H-29, H-30, H-32)
+**Resumen (17:55): 0 GRAVES abiertos · 4 MEDIOS abiertos (H-12 y H-37 solo pasan sin llave) · 12 DETALLES abiertos · 20 arreglados**
+(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-17, H-18, H-22, H-23, H-25, H-28, H-29, H-30, H-32)
 
 ---
 
@@ -44,6 +46,8 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 ## MEDIOS
 
 ### H-25 · [MEDIO] Si el dueño deja para después "¿Dónde atiendes?", la Gerenta afirma "Vendes en línea" y Redes afirma lo contrario
+**Arreglado 17:51.** Con el código de las 17:48, el motivo de Visibilidad dice "Vamos a ver que te encuentren cuando te
+buscan en Google y en los asistentes de IA." y no queda ningún "Vendes en línea" ni "negocio local" (`tmp/H/estado8.json`).
 - Dónde: llamado ("Tu equipo de hoy") y ficha "Las redes que te convienen". Visto en panel 1100 × 720 y re-probado con
   el código de las 17:06 (`tmp/H/estado6.json`).
 - Pasos: 1. "Vendo tamales ricos". 2. "Solo uso WhatsApp". 3. "Después" a "¿Dónde atiendes?" y a "¿A quién le vendes?".
@@ -55,6 +59,7 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 - De quién es: **B** (motivo sin afirmar el tipo) + **C** (texto de Redes sin afirmar el tipo cuando no se sabe).
 - Re-prueba 17:41 (código de las 17:40): **lo de Redes ya quedó** ("…que a un negocio como el tuyo le ayuda mucho");
   el motivo de la Gerenta sigue diciendo "Vendes en línea" (`server/platica/reglas.ts:544`, sin cambios desde las 17:01).
+- Re-prueba 17:51 (código de las 17:48): arreglado (ver arriba).
 
 ### H-26 · [MEDIO] Negocio sin nombre: todo sale a nombre de "Tu negocio" (logo, semana 1, página, registro, búsquedas)
 - Dónde: todos los entregables. Re-probado con el código de las 17:06 (`tmp/H/estado6.json`).
@@ -73,7 +78,15 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 - Re-prueba 17:41 (código de las 17:40), `tmp/H/estado7.json`: **el logo ya no se dibuja** ("Tu logo lleva el nombre de
   tu negocio. En cuanto me lo digas, te dibujo tres propuestas") y Google ya pide buscar "tamales ricos". Siguen 33
   textos con "Tu negocio" y archivos `…-tu-negocio`: semana 1 ("¡Hola! Somos Tu negocio."), perfiles (6), búsquedas (4),
-  registro (3), manual, plantillas, página (`pagina-tu-negocio.html`) y liga única.
+  registro (3), manual, plantillas, página (`pagina-tu-negocio.html`), liga única, los 2 anuncios (firmados "TU NEGOCIO",
+  `tmp/H/arch7/anuncio-01.png`), el ZIP `mi-negocio-deskant.zip` y el recordatorio ("cómo va Tu negocio").
+- Re-prueba 17:51 (código de las 17:48), `tmp/H/estado8.json`: igual que a las 17:41. "Tu negocio" en 26 textos (perfiles 6,
+  semana 1 5, búsquedas 4, asistentes 2, historias 2, paleta 2, textos de marca, recomendación de redes, registro y
+  manual); la página dice "¿Por qué Tu negocio? En Tu negocio ofrecemos tamales ricos." con iniciales "TN"
+  (`tmp/H/landing8.html`) y la liga única "Tu negocio · Enlaces oficiales" con botón a `/s/tu-negocio`
+  (`tmp/H/liga8.html`). Además el resumen dice "te dejamos 16 soluciones listas" contando el logo, que sin nombre es
+  solo un aviso sin archivos. Entre las 17:50 y las 17:53 Redes, Página y Marca están cambiando justo esto
+  (`nombreProvisional` en `server/entregables/redes/negocio.ts`): lo vuelvo a probar cuando terminen.
 
 ### H-36 · [MEDIO] Con IA real, la lectura de Google Maps falla y las 3 cámaras de Google quedan en gris
 - Dónde: Visibilidad, taquería real (pasada con IA real, 17:19).
@@ -88,6 +101,8 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 - De quién es: **C**.
 
 ### H-37 · [MEDIO · solo sin llave] Un negocio de tamales sale con eslogan y textos de tacos
+- Re-prueba 17:51 (código de las 17:48): sigue igual y ahora también sale en la liga única ("Tu negocio · “Tacos con
+  sabor de barrio”", `tmp/H/liga8.html`): 9 textos con "tacos" en marca, tipografías, semana 1 y perfiles.
 - Dónde: Marca → "Eslogan, descripciones y voz", tipografías, semana 1. Re-prueba 17:41, IA simulada, "Vendo tamales ricos".
 - Esperaba: textos sobre tamales, o genéricos de comida.
 - Pasó: eslogan **"Tacos con sabor de barrio"**, bio "Tacos con sabor de barrio. Tamales ricos.", descripción "Tamales ricos.
@@ -96,7 +111,8 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 - Causa: `server/render/giros.ts:110` mete en el grupo "taqueria" a tamal, torta, pozole, gordita, quesadilla, fonda,
   elote y birria, y `server/entregables/marca/voz.ts:70` le da a ese grupo esloganes y oficio solo de tacos. Pasa sin
   llave y, si con llave la IA no alcanza, cuando caiga a las reglas.
-- Evidencia: `tmp/H/estado7.json` (entregables `textos_marca`, `paleta`, `semana1`).
+- Evidencia: `tmp/H/estado7.json` (entregables `textos_marca`, `paleta`, `semana1`). En los anuncios el ícono de fondo
+  también es un taco (`tmp/H/arch7/anuncio-01.png`).
 - De quién es: **E** (esloganes del grupo que hablen de "antojitos" o usen lo que vende).
 
 ### H-03 · [MEDIO] Al recargar durante la plática (celular) el cajón queda cerrado y no hay píldora: no se ve la conversación
@@ -108,7 +124,10 @@ la pregunta y sus 3 botones (`tmp/H/p17-tras-recarga-390.png`).
 - Pasó: solo se ve el hormiguero en la superficie y la Gerenta en el dock con "?". Sin píldora guía ni plática.
 - Evidencia: `tmp/H/p1-platica-390.png`. De quién es: **A2** (lo tomó A3).
 
-### H-10 · [MEDIO · solo sin llave] Mandas la captura (o una foto) que te pidieron, la hormiguita dice "Dame un momento" y nunca vuelve; la ficha la sigue pidiendo
+### H-10 · [MEDIO] Mandas la captura (o una foto) que te pidieron, la hormiguita dice "Dame un momento" y nunca vuelve; la ficha la sigue pidiendo
+**Arreglado 17:46** también sin llave: subí la misma imagen a "Colores y tipografías" y Marca contestó en 5 s "Recibí tu
+captura, pero esta vez no alcancé a leer lo que necesitaba. Si puedes, inténtalo otra vez… Si hoy no puedes, no pasa
+nada: lo dejamos para después."; la etiqueta ya no se queda pegada (`tmp/H/captura.mjs`).
 - Dónde: ficha "Plantillas de publicación e historia" (Marca), 390 × 844; igual con una foto por el clip del mini-chat.
 - Pasos: 1. Abrir una cámara en gris que pide captura. 2. "Subir captura" con una imagen. 3. Esperar 1 min.
 - Esperaba: que la hormiguita conteste qué vio (o que no la pudo leer y qué hacer) y que la petición se cierre.
@@ -121,7 +140,7 @@ la pregunta y sus 3 botones (`tmp/H/p17-tras-recarga-390.png`).
   la segunda vuelta). Sin llave nunca puede leerla.
 - **Con IA real (17:26) sí funciona:** subí una imagen que no era la ficha a "Tu ficha de Google" y Visibilidad contestó
   en 9 s: "Creo que se adjuntó otra imagen: me llegó un fondo de colores y no se ve tu ficha de Google Maps. ¿Me mandas
-  otra vez la captura de tu ficha, o mejor su enlace? Si hoy no puedes, no pasa nada…". Queda abierto solo sin llave.
+  otra vez la captura de tu ficha, o mejor su enlace? Si hoy no puedes, no pasa nada…".
 
 ### H-11 · [MEDIO] Fichas de Infraestructura en celular: la insignia "Esperando tu visto bueno" se sale de la pantalla
 **Arreglado 17:13.** El escaneo de las 24 cámaras a 390 × 844 ya no encuentra nada fuera de pantalla; el regreso es solo
@@ -197,6 +216,7 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
   "…a nuestro Instagram ." lleva un espacio antes del punto. Evidencia: `tmp/H/landing-real1.html`. De quién es: D.
 
 ### H-05 · [DETALLE] Anuncio 1: recuadro rosa vacío en la mitad de abajo de la imagen
+**Arreglado 17:45:** sin fotos del dueño, el anuncio 1 sale completo, sin marco vacío (`tmp/H/arch7/anuncio-01.png`).
 - `anuncio-01.jpg`: el marco donde iría la foto queda vacío (no hay fotos del dueño). Evidencia:
   `tmp/H/arch/anuncio-01.jpg`. De quién es: F.
 
@@ -308,5 +328,10 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
   falta de memoria antes de liberar el mío viejo.
 
 ## Falta probar
-- H-05 (anuncio con recuadro vacío): F2 dice que ya no usa el marco de foto sin fotos; falta verlo con Publicidad activada.
-- H-10 con el código nuevo y con IA real.
+- Publicar con IA real: prohibido con un negocio real (sí se probó publicar sin llave con el negocio de ejemplo).
+- H-19 ("Falta" junto a "Publicado"): hay que volver a publicar para verlo con la interfaz nueva.
+- H-20 (pantalla en blanco si falla una ficha): habría que forzar una falla; no lo hice.
+- H-24 ("Activarla" sin señal): en la pasada real ninguna hormiguita quedó fuera.
+- H-31 (liga en el recordatorio): solo se ve en la web publicada con https.
+- H-13 (alerta de dominio ocupado): en la pasada real el dominio estaba libre.
+- El panel dentro de Deska de verdad: lo cubre el carril G con su recorrido; yo solo probé el tamaño 1100 × 720.

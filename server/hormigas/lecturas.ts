@@ -474,7 +474,22 @@ export function perfilParaModelo(l: LecturaPerfilAmplia | null): unknown {
 export function sitioParaModelo(l: LecturaPaginaAmplia | null): unknown {
   if (!l) return null;
   const { textoPrincipal, medicion, ...resto } = l;
-  return { ...resto, textoPrincipal: textoPrincipal?.slice(0, 1200) ?? null, medicion };
+  // Lo que el código no detectó no quiere decir que no exista (en Wix, por ejemplo, el logo no viene marcado).
+  const noDetectado = '(no lo detectamos con código: puede que sí exista; no digas que no lo tiene)';
+  return {
+    ...resto,
+    ...(l.abre
+      ? {
+          logoUrl: l.logoUrl ?? noDetectado,
+          icono: l.icono ?? noDetectado,
+          imagenPrincipal: l.imagenPrincipal ?? noDetectado,
+          h1: l.h1.length ? l.h1 : noDetectado,
+          descripcion: l.descripcion ?? '(la página no trae la descripción que muestra Google)',
+        }
+      : {}),
+    textoPrincipal: textoPrincipal?.slice(0, 1200) ?? null,
+    medicion,
+  };
 }
 
 /** Para el modelo: la ficha sin ruido (reseñas recortadas). */

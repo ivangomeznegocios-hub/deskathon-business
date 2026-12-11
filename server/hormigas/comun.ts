@@ -17,6 +17,7 @@ import type { FuenteWeb, HerramientaIA, OpcionesAgente, ParteIA } from '../ia/ti
 import { normalizarUrl } from '../nucleo/evidencia';
 import type { ContextoRevision, EvidenciaNueva, HallazgoNuevo, Lecturas, PerfilNegocio } from '../tipos';
 import { conTope, fechaCorta } from '../herramientas/red';
+import { sinAcentos, telefonoMx } from '../herramientas/texto';
 
 /* ═══════════════════════════ Dictamen ═══════════════════════════ */
 
@@ -318,7 +319,7 @@ export const REGLAS_COMUNES = `Reglas que no se rompen:
    · captura → el archivo_id de una captura que mandó el dueño.
 5. Semáforo: verde = bien · amarillo = existe pero flojo · rojo = falta o hay riesgo · gris = no se pudo leer (usa pedir_captura con una petición concreta y amable).
 6. Para cada cámara pendiente: guarda 1 o 2 hallazgos (resumen de 1 o 2 frases que el dueño entienda, de tú) y ciérrala con cerrar_camara. Si ya hay una sugerencia medida con código y estás de acuerdo, usa aceptar_sugerencia (es lo más rápido). Nunca cierres en verde, amarillo o rojo sin un hallazgo guardado.
-7. Sé justo y amable: di también lo que está bien, sin regaños. "No encontramos…" solo vale si de verdad se buscó: di qué se buscó y dónde.
+7. Sé justo y amable: di también lo que está bien, sin regaños. "No encontramos…" solo vale si de verdad se buscó: di qué se buscó y dónde. Un dato en null, vacío o "no lo detectamos" quiere decir que no lo pudimos ver, no que no exista: nunca digas "no tiene" o "no muestra" de algo que no se pudo leer.
 8. Trabaja rápido: usa decir_avance con frases de 3 a 5 palabras ("Comparando tus colores…"), no repitas búsquedas y termina cuando todas las cámaras estén cerradas.`;
 
 export interface OpcionesAgenteRevisor {
@@ -465,6 +466,7 @@ ${o.criterios}`;
   const encabezado = `Negocio: ${negocio.nombre ?? '(sin nombre)'} · Giro: ${negocio.giro ?? 'sin dato'} · Ciudad: ${negocio.ciudad ?? 'sin dato'} · Tipo: ${negocio.tipo ?? 'sin dato'} · Le vende a: ${negocio.cliente ?? 'sin dato'}
 Frase del dueño: "${negocio.frase}"
 Lo que sabemos del dueño (confirmado): ${JSON.stringify(datosDelDueno(r))}
+Completado con lo leído en su ficha, su página o sus redes (NO lo dijo el dueño: cita su fuente, nunca como dato_del_dueno): ${JSON.stringify(completadoConLecturas(r))}
 
 Cámaras pendientes (todas deben quedar cerradas):
 ${textoCamaras(r)}
@@ -515,14 +517,50 @@ function recortar(t: string, n: number): string {
 }
 
 /** Lo confirmado del dueño que le sirve al modelo (sin campos vacíos). */
+/**
+ * ¿Este dato del perfil salió de una lectura (Google, su página o sus redes)? Las revisoras llenan los huecos del
+ * perfil con lo leído: eso no lo dijo el dueño y no se cita como "dato del dueño".
+ */
+function vieneDeLecturas(r: Revision, campo: 'telefono' | 'direccion' | 'horario' | 'correo', valor: string): boolean {
+  const limpio = (x: string) => sinAcentos(x).replace(/[^a-z0-9]/g, '');
+  const v = campo === 'telefono' ? telefonoMx(valor) : limpio(valor);
+  if (!v) return false;
+  const lec = r.ctx.lecturas as Record<string, Record<string, unknown> | undefined>;
+  const valores: string[] = [];
+  for (const l of [lec.google, lec.sitio, lec.facebook, lec.instagram, lec.tiktok]) {
+    if (!l) continue;
+    const dn = (l.datosNegocio ?? null) as Record<string, unknown> | null;
+    for (const x of [l[campo], dn?.[campo], ...(campo === 'telefono' ? ((l.telefonos as string[] | undefined) ?? []) : []), ...(campo === 'correo' ? ((l.correos as string[] | undefined) ?? []) : [])]) {
+      if (typeof x === 'string' && x.trim()) valores.push(x);
+      if (Array.isArray(x)) valores.push(x.join(' '));
+    }
+  }
+  return valores.some((x) => (campo === 'telefono' ? telefonoMx(x) === v : limpio(x) === v || (v.length > 12 && limpio(x).includes(v))));
+}
+
 export function datosDelDueno(r: Revision): Record<string, unknown> {
   const p = r.ctx.negocio.perfil;
+  const delDueno = (campo: 'telefono' | 'direccion' | 'horario' | 'correo') => {
+    const v = p[campo];
+    return v && !vieneDeLecturas(r, campo, v) ? v : undefined;
+  };
   const d: Record<string, unknown> = {
-    queVende: p.queVende, publico: p.publico, direccion: p.direccion, horario: p.horario, telefono: p.telefono, correo: p.correo,
+    queVende: p.queVende, publico: p.publico, direccion: delDueno('direccion'), horario: delDueno('horario'), telefono: delDueno('telefono'), correo: delDueno('correo'),
     whatsapp: r.ctx.negocio.whatsapp, marcaRegistrada: p.marcaRegistrada, redesQueUsa: p.redesQueUsa, atiendeEnZona: p.atiendeEnZona,
     productos: p.productos?.slice(0, 8), notas: p.notas,
   };
   return Object.fromEntries(Object.entries(d).filter(([, v]) => v != null && !(Array.isArray(v) && v.length === 0)));
+}
+
+/** Lo que se completó en su perfil con lo leído (para el modelo: se cita su fuente, no como dato del dueño). */
+export function completadoConLecturas(r: Revision): Record<string, string> {
+  const p = r.ctx.negocio.perfil;
+  const res: Record<string, string> = {};
+  for (const campo of ['telefono', 'direccion', 'horario', 'correo'] as const) {
+    const v = p[campo];
+    if (v && vieneDeLecturas(r, campo, v)) res[campo] = v;
+  }
+  return res;
 }
 
 /** Texto de la plática del dueño con esta hormiguita (últimos mensajes). */

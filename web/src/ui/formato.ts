@@ -19,12 +19,25 @@ export function pesoLegible(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
 }
 
-/** Dirección corta y legible: sin "https://", sin "www." y sin la diagonal final. */
+/**
+ * Dirección corta y legible: sin "https://", sin "www.", sin lo que va después de "?" o "#"
+ * (son datos para la computadora, no para leer: "?api=1&query=…") y sin la diagonal final.
+ * Las letras con acento se muestran como letras ("Panader%C3%ADa" → "Panadería").
+ * Solo cambia el texto que se ve: el enlace sigue abriendo la dirección completa.
+ */
 export function urlCorta(url: string, maximo = 42): string {
-  const limpia = url
+  const original = url.trim();
+  let limpia = original
     .replace(/^https?:\/\//i, '')
     .replace(/^www\./i, '')
-    .replace(/\/$/, '');
+    .replace(/[?#].*$/s, '')
+    .replace(/\/+$/, '');
+  try {
+    limpia = decodeURI(limpia);
+  } catch {
+    // Si trae un "%" suelto, se queda como venía.
+  }
+  if (!limpia) limpia = original.replace(/^https?:\/\//i, '');
   return limpia.length > maximo ? `${limpia.slice(0, maximo - 1)}…` : limpia;
 }
 

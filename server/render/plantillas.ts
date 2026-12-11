@@ -207,8 +207,7 @@ function plantillaTipografia(c: Contexto): NodoSatori {
   const iconoBlanco = { a: '#FFFFFF', b: '#FFFFFF', mono: '#FFFFFF' };
 
   if (v === 0) {
-    const lado = minWH * (c.ancho ? 0.95 : 0.66);
-    deco.push(iconoGiro(c, 0, lado, iconoBlanco, { position: 'absolute', right: -lado * 0.14, bottom: -lado * 0.12, opacity: 0.11 }) ?? anillo(c.W - lado * 0.7, c.H - lado * 0.7, lado, 'rgba(255,255,255,0.14)', lado * 0.08));
+    // El dibujo grande del giro se coloca después de medir el texto (abajo): nunca debe tocar una letra.
   } else if (v === 1) {
     const d = minWH * (c.ancho ? 0.9 : 0.62);
     deco.push(circulo(c.W - d * 0.72, -d * 0.3, d, sup.detalle));
@@ -246,6 +245,34 @@ function plantillaTipografia(c: Contexto): NodoSatori {
     etiqueta: 'raya',
     maxLineasCuerpo: c.ancho ? 2 : 4,
   });
+
+  let alinear: 'center' | 'flex-start' = 'center';
+  if (v === 0) {
+    // Dibujo grande del giro en la esquina de abajo, medido contra el texto ya acomodado: a la derecha del texto en
+    // formatos anchos; debajo del botón en los demás (si centrado no cabe, el texto sube y el dibujo usa el espacio).
+    const separa = M.gap * 1.2;
+    const maxLado = minWH * (c.ancho ? 0.95 : 0.66);
+    const areaTop = c.m.arriba + (portada ? fir.alto + M.gap : 0);
+    const areaH = altoCaja - fir.alto - (portada ? M.gap : 0);
+    const holgura = Math.max(0, areaH - bloque.alto);
+    let lado: number;
+    if (c.ancho) {
+      lado = Math.min(maxLado, (c.W - (c.m.izq + anchoTexto) - separa) / 0.86);
+    } else {
+      const ladoCentrado = (c.H - (areaTop + holgura / 2 + bloque.alto) - separa) / 0.88;
+      if (ladoCentrado >= minWH * 0.5) lado = Math.min(maxLado, ladoCentrado);
+      else {
+        alinear = 'flex-start';
+        lado = Math.min(maxLado, (c.H - (areaTop + bloque.alto) - separa) / 0.88);
+      }
+    }
+    lado = Math.max(minWH * 0.3, lado);
+    deco.push(
+      iconoGiro(c, 0, lado, iconoBlanco, { position: 'absolute', right: -lado * 0.14, bottom: -lado * 0.12, opacity: 0.11 }) ??
+        anillo(c.W - lado * 0.7, c.H - lado * 0.7, lado, 'rgba(255,255,255,0.14)', lado * 0.08),
+    );
+  }
+
   return raiz(
     c,
     sup.fondo,
@@ -253,7 +280,7 @@ function plantillaTipografia(c: Contexto): NodoSatori {
     abs(
       { left: c.m.izq, top: c.m.arriba, width: c.W - c.m.izq - c.m.der, height: altoCaja, flexDirection: 'column', justifyContent: portada ? 'flex-start' : 'space-between' },
       portada ? div({ marginBottom: M.gap }, fir.nodo) : null,
-      div({ flexGrow: 1, flexDirection: 'column', justifyContent: 'center' }, bloque.nodo),
+      div({ flexGrow: 1, flexDirection: 'column', justifyContent: alinear }, bloque.nodo),
       portada ? null : fir.nodo,
     ),
   );

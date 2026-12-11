@@ -115,7 +115,8 @@ export function superficie(p: Paleta, tono: Tono): Superficie {
       tono,
       fondo,
       tinta,
-      apoyo: tintaEsBlanca ? 'rgba(255,255,255,0.86)' : legibleSobre(mezclarHex(tinta, fondo, 0.15), fondo, 4.5),
+      // Blanco suavizado solo si sobra contraste; si el primario va justo, el párrafo va en blanco pleno.
+      apoyo: tintaEsBlanca ? (contraste('#FFFFFF', fondo) >= 7 ? 'rgba(255,255,255,0.86)' : '#FFFFFF') : legibleSobre(mezclarHex(tinta, fondo, 0.15), fondo, 4.5),
       enfasis: acentoOk ? p.acento : tinta,
       detalle: tintaEsBlanca ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
       boton: { bg: botonBg, fg: textoSobre(botonBg, [p.primarioBloque, p.tinta, '#FFFFFF'], 4.5) },

@@ -29,6 +29,8 @@ import {
   guardarMiniaturaMarca,
   nombreNegocio,
   nombreReal,
+  partesInstruccion,
+  pedidoDelDueno,
   resumenNegocioConfirmado,
 } from './apoyo';
 import { vozDeGiro } from './voz';
@@ -90,7 +92,7 @@ function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
   const nombre = nombreReal(ctx);
   const giro = giroDelNegocio(ctx);
   const voz = vozDeGiro(giro);
-  const instr = (ctx.instruccion ?? '').toLowerCase();
+  const instr = pedidoDelDueno(ctx);
   const g = giro.paleta;
   const paleta: Record<'primario' | 'secundario' | 'acento' | 'fondo' | 'texto', ColorNombrado> = {
     primario: { ...g.primario },
@@ -170,6 +172,79 @@ function sanearPropuesta(dato: PropuestaPaleta, respaldo: PropuestaPaleta): Prop
     estiloVisual: texto(dato.estiloVisual, 3, 60, respaldo.estiloVisual),
     porque: texto(dato.porque, 15, 320, respaldo.porque),
   };
+}
+
+/** Botón de la muestra según los canales que de verdad existen (sin WhatsApp no se promete WhatsApp). */
+function llamadaMuestra(ctx: ContextoConstruccion): string {
+  if (ctx.negocio.whatsapp) return 'Escríbenos hoy';
+  if (ctx.negocio.perfil?.direccion && ctx.negocio.tipo !== 'en_linea') return 'Visítanos';
+  return 'Conócenos';
+}
+
+/** La propuesta que quedó guardada en `contenido` (la primera vuelta, cuando llega la de corrección). */
+function propuestaGuardada(contenido: unknown): PropuestaPaleta | null {
+  if (!contenido || typeof contenido !== 'object') return null;
+  const c = contenido as { colores?: unknown; tipografias?: unknown; estiloVisual?: unknown; porque?: unknown };
+  if (!Array.isArray(c.colores)) return null;
+  const lista = c.colores as { rol?: unknown; nombre?: unknown; hex?: unknown; uso?: unknown }[];
+  const de = (rol: string): ColorNombrado | null => {
+    const x = lista.find((y) => y && y.rol === rol);
+    const hex = normalizarHex(typeof x?.hex === 'string' ? x.hex : '', '');
+    return x && hex ? { nombre: String(x.nombre ?? ''), hex, uso: String(x.uso ?? '') } : null;
+  };
+  const [primario, secundario, acento, fondo, texto] = ['primario', 'secundario', 'acento', 'fondo', 'texto'].map(de);
+  const t = (c.tipografias ?? {}) as { titulos?: unknown; cuerpo?: unknown; muestraTitulo?: unknown; muestraCuerpo?: unknown };
+  if (!primario || !secundario || !acento || !fondo || !texto || typeof t.titulos !== 'string' || typeof t.cuerpo !== 'string') return null;
+  return {
+    primario,
+    secundario,
+    acento,
+    fondo,
+    texto,
+    tipografias: {
+      titulos: t.titulos,
+      cuerpo: t.cuerpo,
+      muestraTitulo: typeof t.muestraTitulo === 'string' ? t.muestraTitulo : '',
+      muestraCuerpo: typeof t.muestraCuerpo === 'string' ? t.muestraCuerpo : '',
+    },
+    estiloVisual: typeof c.estiloVisual === 'string' ? c.estiloVisual : '',
+    porque: typeof c.porque === 'string' ? c.porque : '',
+  };
+}
+
+const mismoHex = (a: string, b: string) => normalizarHex(a, '') !== '' && normalizarHex(a, '') === normalizarHex(b, '');
+
+/** ¿La propuesta repite los colores principales de la marca vigente (2 de primario, secundario y acento)? */
+function repiteColoresDelKit(p: PropuestaPaleta, kit: KitMarca): boolean {
+  return [mismoHex(p.primario.hex, kit.colores.primario), mismoHex(p.secundario.hex, kit.colores.secundario), mismoHex(p.acento.hex, kit.colores.acento)].filter(Boolean).length >= 2;
+}
+
+/**
+ * La Inspectora compara la paleta contra la marca vigente, que es justo la que esta paleta reemplaza (la neutra del
+ * sistema o la versión anterior) y a veces pide "volver a los colores confirmados". Si la vuelta de corrección
+ * regresó a esos colores o letras y la primera vuelta no los traía, se conserva lo de la primera vuelta.
+ * Si la marca vigente viene de lo que ya usa el negocio (detectada), se respeta lo que proponga.
+ */
+function sinRegresarAlKit(dato: PropuestaPaleta, ctx: ContextoConstruccion): PropuestaPaleta {
+  const { deCalidad } = partesInstruccion(ctx.instruccion);
+  if (!deCalidad || ctx.kit.origen === 'detectada') return dato;
+  const primera = propuestaGuardada(ctx.anterior?.contenido);
+  if (!primera) return dato;
+  let out = dato;
+  if (repiteColoresDelKit(dato, ctx.kit) && !repiteColoresDelKit(primera, ctx.kit)) {
+    out = { ...out, primario: primera.primario, secundario: primera.secundario, acento: primera.acento, fondo: primera.fondo, texto: primera.texto, porque: primera.porque || out.porque };
+  }
+  const k = ctx.kit.tipografias;
+  const regresoLetras = mismaFamilia(out.tipografias.titulos, k.titulos) && mismaFamilia(out.tipografias.cuerpo, k.cuerpo);
+  const primeraDistinta = !mismaFamilia(primera.tipografias.titulos, k.titulos) || !mismaFamilia(primera.tipografias.cuerpo, k.cuerpo);
+  if (regresoLetras && primeraDistinta) {
+    out = { ...out, tipografias: { ...out.tipografias, titulos: primera.tipografias.titulos, cuerpo: primera.tipografias.cuerpo } };
+  }
+  return out;
+}
+
+function mismaFamilia(a: string, b: string): boolean {
+  return resolverFuente(a, a).familia === resolverFuente(b, b).familia;
 }
 
 function recortarFrase(t: string, max: number): string {
@@ -363,11 +438,16 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     'Propón una paleta de 5 colores (#RRGGBB) con nombres memorables en español y su uso, más 2 tipografías del catálogo.',
     `Catálogo para TÍTULOS (nombre exacto): ${FAMILIAS_CATALOGO.join(', ')}.`,
     `Catálogo para TEXTOS (nombre exacto): ${FAMILIAS_CUERPO.join(', ')}.`,
-    'La paleta debe tener carácter y sentirse de ESTE giro: evita la combinación genérica de azul marino con gris salvo que el negocio lo pida. Primario con color de verdad (no gris), secundario oscuro y firme, acento que contraste con el primario, fondo claro y limpio, texto casi negro con buen contraste.',
+    'La paleta debe tener carácter y sentirse de ESTE giro: evita la combinación genérica de azul marino con gris salvo que el negocio lo pida. Primario con color de verdad (no gris), secundario oscuro y firme pero con su propio tono (azul, verde, vino, café…: que no se confunda con el texto casi negro), acento que contraste con el primario, fondo claro y limpio, texto casi negro con buen contraste. Dos tipografías distintas que combinen: una con personalidad para títulos y otra muy legible para textos.',
     `Referencia para el giro "${giro.etiqueta}" (puedes mejorarla, no copiarla a ciegas): primario ${ref.primario.nombre} ${ref.primario.hex}, secundario ${ref.secundario.nombre} ${ref.secundario.hex}, acento ${ref.acento.nombre} ${ref.acento.hex}, fondo ${ref.fondo.hex}, texto ${ref.texto.hex}; letras ${giro.tipografias.titulos} + ${giro.tipografias.cuerpo}.`,
     'Si se detectaron colores en su página o en su marca actual, respeta el color principal que ya usan y arma la paleta a su alrededor.',
     'muestraTitulo: el eslogan si ya existe, o una frase corta que diría el negocio (sin inventar datos).',
-  ].join('\n\n');
+    partesInstruccion(ctx.instruccion).deCalidad && ctx.kit.origen !== 'detectada'
+      ? 'Si una nota de la revisión de calidad pide volver a "los colores o letras confirmados de la marca", no la sigas: esa marca es la provisional que esta paleta reemplaza. Parte de tu propuesta anterior y aplica las demás notas (contraste, nombres, usos).'
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const respaldo = propuestaSimulada(ctx);
   let dato: PropuestaPaleta;
@@ -383,7 +463,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
       etiqueta: 'construir:paleta',
       simulado: respaldo,
     });
-    dato = sanearPropuesta(r.dato, respaldo);
+    dato = sinRegresarAlKit(sanearPropuesta(r.dato, respaldo), ctx);
   } catch {
     dato = respaldo;
     sinIA = true;
@@ -400,7 +480,14 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
   });
 
   const infoTitulos = resolverFuente(dato.tipografias.titulos, giro.tipografias.titulos);
-  const infoCuerpo = resolverFuenteCuerpo(dato.tipografias.cuerpo);
+  let infoCuerpo = resolverFuenteCuerpo(dato.tipografias.cuerpo);
+  // Dos letras distintas: si se repitió la misma, el texto toma la del giro (o una sin patines muy legible).
+  if (infoCuerpo.familia === infoTitulos.familia && !/una sola (letra|tipograf)|misma (letra|tipograf)/.test(pedidoDelDueno(ctx))) {
+    const otra = [giro.tipografias.cuerpo, respaldo.tipografias.cuerpo, 'Inter', 'Plus Jakarta Sans']
+      .map((f) => resolverFuenteCuerpo(f))
+      .find((f) => f.familia !== infoTitulos.familia);
+    if (otra) infoCuerpo = otra;
+  }
 
   const nombre = nombreNegocio(ctx);
   const listaColores = [
@@ -439,7 +526,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
       etiqueta: 'Tu nueva imagen',
       titulo: dato.tipografias.muestraTitulo,
       texto: dato.tipografias.muestraCuerpo,
-      llamada: 'Escríbenos hoy',
+      llamada: llamadaMuestra(ctx),
       variante: 0,
       salida: 'png',
     }),

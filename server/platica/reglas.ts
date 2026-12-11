@@ -538,10 +538,13 @@ export function decisionesPorReglas(negocio: FilaNegocio, activos: Activo[]): De
       activar: true,
       motivo: `Atiendes${negocio.ciudad ? ` en ${negocio.ciudad}` : ' en tu zona'}: que te encuentren en Google Maps y con buenas reseñas es clave.`,
     });
-  } else if (negocio.cliente === 'empresas') {
+  } else if (negocio.cliente === 'empresas' && negocio.tipo === 'en_linea') {
     decisiones.push({ hormiga: 'visibilidad', activar: false, motivo: 'Hoy no llamamos a Visibilidad: atiendes a empresas en línea y la ficha de Google no te mueve tanto.' });
-  } else {
+  } else if (negocio.tipo === 'en_linea') {
     decisiones.push({ hormiga: 'visibilidad', activar: true, motivo: 'Vendes en línea: vamos a ver que aparezcas cuando te buscan en Google y en los asistentes de IA.' });
+  } else {
+    // No sabemos si atiende en un local o solo en línea (lo dejó para después): no se afirma ninguna de las dos (H-25).
+    decisiones.push({ hormiga: 'visibilidad', activar: true, motivo: 'Vamos a ver que te encuentren cuando te buscan en Google y en los asistentes de IA.' });
   }
   decisiones.push({
     hormiga: 'infraestructura',

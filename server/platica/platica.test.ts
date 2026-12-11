@@ -3,7 +3,7 @@
  */
 import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Entregable } from '../../shared/contrato';
+import type { Entregable, EstadoNegocio } from '../../shared/contrato';
 import { KIT_DEMO } from '../arnes';
 import type { Bloque } from '../ia/apoyo';
 import { crearIARealCon, type ClienteIA } from '../ia/real';
@@ -13,7 +13,7 @@ import type { ContextoConstruccion, EntornoTrabajo, ResultadoConstruccion, Traba
 import { turnoHormiga } from './hormiga';
 import { RUBRICAS, inspeccionar, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
-import { cerrarResumen } from './resumen';
+import { cerrarResumen, cierrePorReglas, solucionesPorEstado, tuSinInventar } from './resumen';
 
 beforeAll(() => {
   process.env.IA_SILENCIO = '1';
@@ -281,16 +281,40 @@ describe('Inspectora', () => {
 /* ───────────── Resumen ───────────── */
 
 describe('cierre del resumen', () => {
-  it('sin llave: competidores de ejemplo y cierre con contacto del asesor', async () => {
+  it('sin llave (H-12): no inventa competidores, ni para el negocio de ejemplo, y cierra con contacto del asesor', async () => {
     process.env.ASESOR_URL = 'https://puntoempresarios.club/asesor';
     const m = crearMemoria();
     const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
     await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(iaSimulada));
     const estado = await m.nucleo.leerEstado(id);
-    expect(estado.competidores).toHaveLength(3);
-    expect(estado.cierre?.texto.length).toBeGreaterThan(20);
+    expect(estado.competidores).toHaveLength(0);
+    expect(estado.cierre?.texto).toContain('Ya quedó lo principal');
+    expect(estado.cierre?.texto).not.toMatch(/example\.com|1,240|47 días/);
     expect(estado.cierre?.contactoAsesor?.url).toBe('https://puntoempresarios.club/asesor');
     delete process.env.ASESOR_URL;
+  });
+
+  it('"Tú" sin cifras inventadas y soluciones separadas por su estado (H-34)', () => {
+    const datos = 'instagram: 1240 seguidores · última publicación 2026-10-25 (hace 47 días)\nficha de Google: 4.6 ★ (38 reseñas)';
+    expect(tuSinInventar('1,240 seguidores', datos)).toBe('1,240 seguidores');
+    expect(tuSinInventar('4.6 ★ (38 reseñas)', datos)).toBe('4.6 ★ (38 reseñas)');
+    expect(tuSinInventar('Hace 47 días', datos)).toBe('Hace 47 días');
+    expect(tuSinInventar('3,500 seguidores', datos)).toBe('Sin dato');
+    expect(tuSinInventar('En camino', '')).toBe('En camino');
+    const base = { vista: [], archivos: [], miniaturaUrl: null, publicadoUrl: null, descargado: false, versiones: [], actualizadoEn: '', version: 1 };
+    const estado = {
+      entregables: [
+        { ...base, id: 'e1', camaraId: 'c1', hormiga: 'infraestructura', tipo: 'landing', titulo: 'Tu página', estado: 'listo', salidas: { descargar: false, conectar: 'publicar' } },
+        { ...base, id: 'e2', camaraId: 'c2', hormiga: 'marca', tipo: 'logo', titulo: 'Tu logo', estado: 'aprobado', salidas: { descargar: true, conectar: 'no' } },
+      ],
+      camaras: [],
+    } as unknown as EstadoNegocio;
+    const s = solucionesPorEstado(estado);
+    expect(s).toContain('esperan su visto bueno: "Tu página"');
+    expect(s).toContain('ya las aprobó: "Tu logo"');
+    expect(s).toContain('ya están en internet: (ninguna)');
+    expect(cierrePorReglas(estado)).toContain('te dejamos 2 soluciones listas');
+    expect(cierrePorReglas(estado)).not.toContain('tienes');
   });
 
   it('con IA: solo guarda competidores con fuente leída y cierra', async () => {

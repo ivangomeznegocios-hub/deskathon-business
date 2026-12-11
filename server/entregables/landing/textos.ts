@@ -25,6 +25,38 @@ export function limpiarCiudad(ciudad: string | null | undefined): string | null 
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+const RUTAS_NO_USUARIO = /^(profile\.php|pages|pg|people|groups|p|reel|reels|watch|channel|c|user|in|company|share|sharer|hashtag|explore|stories|maps|place)$/i;
+
+/**
+ * Usuario visible de un enlace de red ("https://www.instagram.com/dulce.lupita/" → "dulce.lupita").
+ * Si se leyó ese mismo perfil, se usa el usuario leído; si el enlace es de otra página, se toma del enlace,
+ * para no poner el usuario de un perfil junto al enlace de otro.
+ */
+export function usuarioDeEnlace(url: string, lectura?: { url?: string | null; usuario?: string | null } | null): string | null {
+  const ruta = (u: string | null | undefined): string | null => {
+    if (!u) return null;
+    try {
+      const x = new URL(u);
+      return `${x.hostname.replace(/^(www|m|mobile)\./, '')}${x.pathname.replace(/\/+$/, '')}`.toLowerCase();
+    } catch {
+      return null;
+    }
+  };
+  if (lectura?.usuario && lectura.url && ruta(lectura.url) === ruta(url)) return lectura.usuario.replace(/^@/, '');
+  try {
+    const x = new URL(url);
+    const partes = x.pathname.split('/').filter(Boolean);
+    const primera = partes[0] ?? '';
+    if (!primera || RUTAS_NO_USUARIO.test(primera)) return null;
+    const limpio = decodeURIComponent(primera).replace(/^@/, '');
+    // Páginas de Facebook con número al final ("Taqueria-Los-cocuyos-1543322369260267"): no es un usuario.
+    if (!/^[\p{L}\p{N}._]{2,40}$/u.test(limpio)) return null;
+    return limpio;
+  } catch {
+    return null;
+  }
+}
+
 /** Ícono de pestaña con las iniciales del negocio (SVG en línea, sin pedir nada a otro sitio). */
 export function faviconDe(iniciales: string, fondo: string, texto: string): string {
   const letras = iniciales.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || 'N';
@@ -125,6 +157,62 @@ export function aNosotros(texto: string): string {
   resto = resto.replace(/\bmis\b/g, 'nuestros').replace(/\bmi\b/g, 'nuestro');
   const conMayuscula = m[1].charAt(0) === m[1].charAt(0).toUpperCase();
   return `${conMayuscula ? capitalizar(plural) : plural}${resto}`;
+}
+
+/** Verbo del dueño → cómo se nombra lo que vende ("" = se quita el verbo: "Vendo pasteles" → "Pasteles"). */
+const NOMBRES_DE_VERBO: Record<string, string> = {
+  vendo: '',
+  hago: '',
+  preparo: '',
+  horneo: '',
+  cocino: '',
+  ofrezco: '',
+  doy: '',
+  tengo: '',
+  arreglo: 'Arreglo de',
+  reparo: 'Reparación de',
+  maquilo: 'Maquila de',
+  fabrico: 'Fabricación de',
+  produzco: 'Producción de',
+  diseño: 'Diseño de',
+  diseno: 'Diseño de',
+  instalo: 'Instalación de',
+  pinto: 'Pintura de',
+  limpio: 'Limpieza de',
+  distribuyo: 'Distribución de',
+  importo: 'Importación de',
+  rento: 'Renta de',
+  organizo: 'Organización de',
+  decoro: 'Decoración de',
+  bordo: 'Bordado de',
+  estampo: 'Estampado de',
+  imprimo: 'Impresión de',
+  construyo: 'Construcción de',
+  confecciono: 'Confección de',
+  imparto: 'Clases de',
+  enseño: 'Clases de',
+  corto: 'Corte de',
+  cuido: 'Cuidado de',
+};
+
+/**
+ * Lo que vende, dicho como nombre y no en primera persona, para el título de la pestaña y de Google:
+ * "Vendo pasteles para bodas" → "Pasteles para bodas"; "Arreglo bicicletas en Puebla" → "Arreglo de bicicletas en Puebla".
+ */
+export function queVendeComoNombre(texto: string): string {
+  const t = texto.replace(/\s+/g, ' ').trim().replace(/[.;:]+$/, '');
+  const m = /^(\S+)\s+(.+)$/.exec(t);
+  if (!m) return capitalizar(t);
+  const verbo = m[1].toLowerCase();
+  const nombre = NOMBRES_DE_VERBO[verbo];
+  if (nombre === undefined) return capitalizar(VERBOS[verbo] ? aNosotros(t) : t);
+  let resto = m[2].replace(/\bmis\b/gi, 'nuestros').replace(/\bmi\b/gi, 'nuestro');
+  if (nombre) {
+    // "Arreglo de las bicis" se lee bien; "Reparación de de autos" no.
+    resto = resto.replace(/^de\s+/i, '');
+    return `${nombre} ${resto}`;
+  }
+  return capitalizar(resto.replace(/^(?:unos|unas)\s+/i, ''));
 }
 
 /* ═══════════════════════════ Pistas por giro (solo ejemplos, nunca afirmaciones) ═══════════════════════════ */
