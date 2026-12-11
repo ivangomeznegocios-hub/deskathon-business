@@ -230,7 +230,8 @@ const NO_LUGAR = new Set([
   'publica', 'vendo', 'hago', 'tengo', 'estamos', 'estoy', 'somos', 'soy', 'es', 'son', 'hay', 'quiero', 'puedo', 'vivo',
   'trabajo', 'verga', 'chingada', 'chingado', 'chingar', 'madre', 'madres', 'puta', 'puto', 'putos', 'pendejo', 'pendeja',
   'mierda', 'culo', 'wey', 'guey', 'cabron', 'pinche', 'joder', 'mames', 'chingas', 'idiota', 'estupido', 'estupida',
-  'tonto', 'tonta', 'sabe', 'tal', 'vez', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'google', 'maps',
+  'tonto', 'tonta', 'sabe', 'tal', 'vez', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'google', 'maps', 'prueba', 'test',
+  'asdf', 'caca', 'pito', 'nose', 'nombre', 'ninguno', 'cualquiera', 'equis', 'otro', 'otra', 'igual', 'bien', 'mal',
 ]);
 
 /** Al principio de una respuesta: "Pues estamos en…", "Mi negocio está en la ciudad de…". */
@@ -250,7 +251,21 @@ function lugarDesconocido(texto: string): string | null {
   if (planas.some((p) => NO_LUGAR.has(p)) || textoSospechoso(candidato)) return null;
   if (!planas.some((p) => p.length >= 3 && !CONECTORES.has(p))) return null;
   if (CONECTORES.has(planas[0])) return null;
-  return lugarParecido(planas.join(' ')) ?? tituloPropio(candidato);
+  const parecido = lugarParecido(planas.join(' '));
+  if (parecido) return parecido;
+  return pareceNombreDeLugar(planas.join('')) ? tituloPropio(candidato) : null;
+}
+
+/**
+ * ¿Se lee como nombre de lugar? Descarta tecleos al azar ("asdf", "qwerty", "mmmm"). Acepta nombres en náhuatl:
+ * más de dos consonantes seguidas solo con "tl", "tz", "x" o "ch" (Ixtlahuaca, Tzintzuntzan).
+ */
+function pareceNombreDeLugar(letras: string): boolean {
+  if (letras.length < 4 || /\d/.test(letras)) return false;
+  const vocales = (letras.match(/[aeiou]/g) ?? []).length;
+  if (vocales / letras.length < 0.25) return false;
+  for (const grupo of letras.match(/[^aeiou]{3,}/g) ?? []) if (grupo.length > 4 || !/tl|tz|x|ch|ll|rr/.test(grupo)) return false;
+  return !/(.)\1\1/.test(letras);
 }
 
 /** Una falta de dedo en una ciudad de la lista ("Queretaro", "Puebal", "Gudalajara") → la de la lista, si solo hay una. */
@@ -310,7 +325,7 @@ export function direccionDeTexto(texto: string, ciudad: string | null): string |
   const calle = RE_CALLE.exec(texto);
   if (calle && /\d/.test(calle[1])) {
     const d = calle[1]
-      .replace(/(?:\s+y|,)\s+(?:abrimos|abro|estamos|atendemos|atiendo|tenemos|vendemos|hacemos|somos|ah[ií]|de\s+\d|horario|tel|whats|mi\s+n[uú]mero)\b.*$/i, '')
+      .replace(/(?:\s+y|,)\s+(?:abrimos|abro|estamos|atendemos|atiendo|tenemos|vendemos|hacemos|somos|ah[ií]|de\s+\d|horario|tel|whats|mi\s+n[uú]mero)(?![a-záéíóúñü]).*$/i, '')
       .replace(/[\s,]+$/, '')
       .trim();
     const limpio = textoLimpio(d, 150);
@@ -349,7 +364,7 @@ const NO_NOMBRE = new Set([
 
 /** Palabras donde se corta el nombre: "Dulce Lupita y estamos en Puebla" → "Dulce Lupita". */
 const CORTE_NOMBRE =
-  /\s+(?:(?:y|e)\s+(?:estamos|somos|vendemos|vendo|hacemos|hago|tenemos|tengo|atendemos|atiendo|nos|me|lo|la|est[aá]|es|son|ofrecemos|ofrezco|damos|doy|trabajamos|trabajo|preparamos|preparo|estoy|tambi[eé]n|ya|ahora|ahorita)|que\s+(?:est[aá]|es|se|vende|hace|queda)|porque|pero|aunque|donde|cuando|ubicad[oa]s?|desde\s+hace|en\s+(?:la|el|mi|l[ií]nea|internet|redes|instagram|facebook|tiktok|whats\s?app|toda|todo|varios|varias))\b.*$/i;
+  /\s+(?:(?:y|e)\s+(?:estamos|somos|vendemos|vendo|hacemos|hago|tenemos|tengo|atendemos|atiendo|nos|me|lo|la|est[aá]|es|son|ofrecemos|ofrezco|damos|doy|trabajamos|trabajo|preparamos|preparo|estoy|tambi[eé]n|ya|ahora|ahorita)|que\s+(?:est[aá]|es|se|vende|hace|queda)|porque|pero|aunque|donde|cuando|ubicad[oa]s?|desde\s+hace|en\s+(?:la|el|mi|l[ií]nea|internet|redes|instagram|facebook|tiktok|whats\s?app|toda|todo|varios|varias))(?![a-záéíóúñü]).*$/i;
 
 /** Corta el texto antes de "en Puebla", "de Monterrey", "desde Mérida". */
 function cortarEnLugar(texto: string): string {
@@ -410,7 +425,7 @@ export function nombreDeFrase(frase: string): string | null {
   return null;
 }
 
-const SIN_NOMBRE = /\b(?:no\s+(?:tiene|tengo|tenemos)(?:\s+(?:un\s+)?nombre)?|todav[ií]a\s+no|a[uú]n\s+no|sin\s+nombre|ninguno|no\s+s[eé]|no\s+lo\s+s[eé]|no\s+le\s+(?:he|hemos)\s+puesto)\b/i;
+const SIN_NOMBRE = /\b(?:no\s+(?:tiene|tengo|tenemos)(?:\s+(?:un\s+)?nombre)?|todav[ií]a\s+no|a[uú]n\s+no|sin\s+nombre|ninguno|no\s+s[eé]|no\s+lo\s+s[eé]|no\s+le\s+(?:he|hemos)\s+puesto)(?![a-záéíóúñü])/i;
 
 /** Respuesta a "¿Cómo se llama tu negocio?": "Se llama Dulce Lupita", "Dulce Lupita", "dulce lupita". */
 export function nombreDeRespuesta(respuesta: string): string | null {
@@ -470,7 +485,7 @@ const CORTE_GIRO = [
   /,?\s+(?:y\s+)?(?:que\s+)?se\s+llama(?:n|ba)?\b/i,
   /,?\s+(?:llamad[oa]s?|de\s+nombre|con\s+el\s+nombre)\b/i,
   /,?\s+(?:y\s+)?(?:estamos|estoy|somos|soy|tenemos|tengo|atendemos|atiendo|trabajamos|trabajo|vivimos|vivo|nos\s+ubicamos|ubicad[oa]s?|me\s+llamo|mi\s+nombre|mi\s+negocio|el\s+negocio)\b/i,
-  /,\s+(?:en|desde|por|con|para|pero|aunque|porque|ya\s+que|y|e|o|tambi[eé]n|cerca|junto|todo|todos|todas|aqu[ií]|ac[aá]|all[aá]|me|nos|mi|su|el|la)\b/i,
+  /,\s+(?:en|desde|por|con|para|pero|aunque|porque|ya\s+que|y|e|o|tambi[eé]n|cerca|junto|todo|todos|todas|aqu[ií]|ac[aá]|all[aá]|me|nos|mi|su|el|la)(?![a-záéíóúñü])/i,
   /[.!?;:\n()]|\s[-–—]\s/,
   /\s+(?:en|desde)\s+(?:la\s+ciudad|el\s+estado|el\s+municipio|el\s+centro|mi\s+casa|casa)\b/i,
 ];

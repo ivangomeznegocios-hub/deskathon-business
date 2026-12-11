@@ -32,5 +32,14 @@ describe('revisión mensual (.ics)', () => {
     expect(ics).toContain('SUMMARY:Revisión mensual de Dulce Lupita con DeskANT');
     expect(ics).toContain('TRIGGER:-PT30M');
     expect(ics).not.toMatch(/\r\n(?! )[^\r]{76,}/);
+    expect(ics).not.toContain('URL:');
+  });
+
+  it('en la web publicada trae la liga privada para volver al negocio (H-31)', () => {
+    const liga = 'https://deskant.example/?n=abc123';
+    const ics = calendarioRevision({ negocio: 'Dulce Lupita', hoy: new Date(Date.UTC(2026, 11, 11, 15, 0)), unico: 'abc', direccion: liga });
+    expect(ics).toContain(`URL:${liga}`);
+    expect(ics.replace(/\r\n /g, '')).toContain(`liga privada\\, no la compartas): ${liga}`);
+    expect(ics).not.toMatch(/\r\n(?! )[^\r]{76,}/);
   });
 });

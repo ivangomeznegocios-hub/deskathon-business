@@ -58,14 +58,15 @@ describe('Kit de marca · Constructoras (carril E)', () => {
     kit = mezclarKit(kit, resTextos.kit);
   }, 60_000);
 
-  it('logo v1 ofrece 3 conceptos (incluyendo "Tu logo, afinado") y v2 entrega color, blanco e ícono en SVG a trazos y PNG', async () => {
+  it('logo v1 ofrece 3 conceptos (el primero respeta su logo actual) y v2 entrega color, blanco e ícono en SVG a trazos y PNG', async () => {
     resLogoV1 = await CONSTRUCTORAS_MARCA.logo!(arnes.contextoConstruccion('logo', { kit }));
     const bloqueOpciones = resLogoV1.vista.find((b) => b.tipo === 'opciones');
     expect(bloqueOpciones).toBeDefined();
     if (bloqueOpciones?.tipo === 'opciones') {
       expect(bloqueOpciones.opciones.length).toBe(3);
       expect(bloqueOpciones.elegida).toBeNull();
-      expect(bloqueOpciones.opciones[0].titulo.toLowerCase()).toContain('afinado');
+      // La cámara del logo del ejemplo está en amarillo: la primera propuesta respeta lo que ya tiene.
+      expect(bloqueOpciones.opciones[0].titulo.toLowerCase()).toMatch(/afinado|m[aá]s limpio/);
     }
 
     resLogoV2 = await CONSTRUCTORAS_MARCA.logo!(

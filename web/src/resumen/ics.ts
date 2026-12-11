@@ -1,6 +1,7 @@
 /**
  * "Programar revisión mensual": un evento de calendario (.ics) que se arma en el navegador.
- * Sin datos privados (ni el id del negocio): solo el nombre del negocio y un recordatorio.
+ * Lleva el nombre del negocio, un recordatorio y, en la web publicada, la liga privada para volver a él
+ * (H-31: desde otro celular el dueño no tenía cómo regresar). Nada más del negocio.
  * Funciones puras: ics.test.ts.
  */
 
@@ -64,7 +65,7 @@ interface DatosRevision {
   hoy?: Date;
   /** Para el UID; cualquier texto único. */
   unico?: string;
-  /** Dónde volver a entrar (opcional, solo si es una dirección pública). */
+  /** Liga para volver a entrar a este negocio (opcional: solo en la web publicada). */
   direccion?: string | null;
 }
 
@@ -75,7 +76,7 @@ export function calendarioRevision({ negocio, hoy = new Date(), unico, direccion
   const descripcion = [
     `Toca revisar cómo va ${nombre} en internet.`,
     'Abre DeskANT y toca "Resumen" para ver tu calificación y lo que conviene hacer este mes.',
-    ...(direccion ? [direccion] : []),
+    ...(direccion ? [`Tu negocio (liga privada, no la compartas): ${direccion}`] : []),
     'DeskANT de Punto Empresarios Club.',
   ].join('\n');
   const lineas = [
@@ -92,6 +93,7 @@ export function calendarioRevision({ negocio, hoy = new Date(), unico, direccion
     'RRULE:FREQ=MONTHLY;COUNT=12',
     `SUMMARY:${escaparIcs(`Revisión mensual de ${nombre} con DeskANT`)}`,
     `DESCRIPTION:${escaparIcs(descripcion)}`,
+    ...(direccion ? [`URL:${direccion}`] : []),
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
     'TRIGGER:-PT30M',

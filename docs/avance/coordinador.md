@@ -1,5 +1,5 @@
 # Coordinador · avance
-Actualizado: 16:05
+Actualizado: 17:45
 
 ## Ya funciona (probado)
 - **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,
@@ -75,3 +75,25 @@ marca y la semana 1, que son imprescindibles. Ahora (`shared/reglas.ts`):
 - `PUERTO_API=87xx npx tsx server/dev.ts` + `PUERTO_API=87xx PUERTO_WEB=51xx npm run dev:web` y abrir
   `http://127.0.0.1:51xx/` **sin** `?simulado`. Con la IA simulada las revisoras del carril C dejan muchas
   cámaras en gris con petición: sirve para probar capturas, "Después" y soluciones sobre gris.
+
+## Producción (viernes 17:45)
+
+- **Dirección pública: https://deskant.vercel.app** (proyecto `deskant` en Vercel, equipo `ivangomezveras-projects`).
+  `GET /api/salud` contesta `ia: real`, `datos: postgres` y las 5 revisoras, 21 constructoras y 4 piezas de
+  plática cargadas. La otra dirección (`deskant-ivangomezveras-projects.vercel.app`) pide sesión de Vercel: no se usa.
+- **Publicar (solo el coordinador):** `npm run build:vercel && npx vercel@48 deploy --prebuilt --prod --yes`.
+  Variables en Vercel (producción): `ANTHROPIC_API_KEY`, `APIFY_TOKEN`, `SECRETO_INTERNO`, `DATABASE_URL`.
+- **Base de datos: Neon "instantánea", sin cuenta.** Se creó con `npx neon-new` porque aceptar las condiciones
+  de la integración de Neon en Vercel exige clics en el navegador. **Caduca el lunes 14 de diciembre ~17:40 si
+  nadie la reclama.** El enlace para reclamarla (y la dirección) están en `tmp/coordinador/respaldo-base-de-datos.env`
+  (fuera de git). Pendiente: reclamarla con una cuenta de Neon del dueño, o pasar a la integración de Vercel.
+- **Panel:** `VITE_API=https://deskant.vercel.app npm run build:panel && npm run validar:panel` → `panel/` listo
+  (HormigIA 1.0.0, validado). Falta cargarlo en la app de Deska (lo hace el dueño; pasos en `docs/panel.md`).
+- **Nadie corra recorridos contra producción** salvo el coordinador y H: ahí la IA es de verdad y cuesta.
+- **Cuidado con la CLI de Vercel:** `vercel link` (y `vercel env pull`) **sobrescriben `.env.local`**. Pasó a las
+  17:31 y borró las llaves; se recuperaron de la memoria de un proceso vivo. `.env.local` quedó de solo lectura y
+  hay respaldo en `tmp/coordinador/respaldo-llaves.env`. Los comandos de Vercel que tocan variables se corren
+  desde `tmp/coordinador/vercel-cwd/`.
+- Carriles a las 17:45: C, H (Club) · A3, E2 (Equipo) · B3 (Club, releva a B2) · D2 y F2 siguen en OpenCode con la
+  API de Anthropic (T-22 y T-23), porque las cuentas Igv y Claude Code se quedaron sin sesión hasta las 19:10.
+  P terminó (ver `docs/pruebas/produccion.md`).

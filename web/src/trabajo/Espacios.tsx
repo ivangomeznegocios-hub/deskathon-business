@@ -2,7 +2,7 @@
  * Espacios de trabajo: el de la Gerenta (plática principal + llamado del equipo) y el de cada
  * hormiguita (sus cámaras con estado y semáforo + su mini-chat).
  */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ELENCO, TEXTO_ESTADO_HORMIGA, type Camara, type ClaveRama } from '../../../shared/contrato';
 import { camarasDe } from '../../../shared/reductor';
 import { acciones, useEstado, useVista, vista } from '../estado';
@@ -11,6 +11,8 @@ import { RetratoHormiga } from '../hormiguero';
 import { Platica } from '../platica/Platica';
 import { Redactor } from '../platica/Redactor';
 import { IconoSiguiente } from '../ui/iconos';
+import { useEnCurso } from '../ui/enCurso';
+import { useLlegadas } from '../ui/llegadas';
 import { FormaSemaforo, InsigniaCamara } from '../ui/Insignias';
 import { Trabajando } from '../ui/Trabajando';
 import { Equipo } from './Equipo';
@@ -21,6 +23,7 @@ import { CabezaPanel, Panel } from './Panel';
 export function EspacioGerenta({ amplio }: { amplio: boolean }) {
   const estado = useEstado();
   const v = useVista();
+  const { llego } = useLlegadas(estado);
   if (!estado) return null;
 
   const etapa = estado.negocio.etapa;
@@ -46,7 +49,12 @@ export function EspacioGerenta({ amplio }: { amplio: boolean }) {
       pie={<Redactor hilo="gerenta" invitacion={etapa === 'platica' ? 'Escríbele a la Gerenta o pega un enlace…' : 'Pregúntale lo que quieras a la Gerenta…'} />}
     >
       {!enLlamado && hayDecididas && <Equipo amplio={amplio} compacto />}
-      <Platica hilo="gerenta" despues={enLlamado && hayDecididas ? <Equipo amplio={amplio} /> : null} />
+      <Platica
+        hilo="gerenta"
+        despues={enLlamado && hayDecididas ? <Equipo amplio={amplio} /> : null}
+        // La tarjeta del llamado crece con cada llegada: la plática la sigue (si el dueño no está leyendo arriba).
+        firmaDespues={enLlamado ? `${etapa}|${estado.hormigas.filter((h) => h.activada === false || (h.activada === true && llego(h.clave))).length}` : ''}
+      />
     </Panel>
   );
 }
@@ -123,16 +131,18 @@ function NotaDescartada({ clave, motivo }: { clave: ClaveRama; motivo: string | 
 }
 
 function BotonActivar({ clave }: { clave: ClaveRama }) {
-  const [llamando, setLlamando] = useState(false);
+  // Sigue en "Llamándola…" hasta que llega (esta nota desaparece sola); no se vuelve a ofrecer antes (H-24).
+  const [enCurso, setEnCurso] = useEnCurso();
+  const llamando = enCurso === clave;
   return (
     <button
       type="button"
       className="boton boton--suave"
       disabled={llamando}
-      onClick={async () => {
-        setLlamando(true);
-        await acciones.activarHormiga(clave);
-        setLlamando(false);
+      aria-busy={llamando || undefined}
+      onClick={() => {
+        setEnCurso(clave);
+        void acciones.activarHormiga(clave);
       }}
     >
       {llamando ? 'Llamándola…' : 'Activarla'}

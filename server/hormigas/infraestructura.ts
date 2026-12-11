@@ -5,10 +5,10 @@
 import type { Revisora } from '../tipos';
 import { hayApify, type LecturaPerfilAmplia } from '../herramientas/apify';
 import { dominioRegistrable, revisarDominio, type EstadoDominio } from '../herramientas/dominio';
-import type { LecturaPaginaAmplia } from '../herramientas/pagina';
+import { esSubdominioGratis, type LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope, rastro } from '../herramientas/red';
 import { fechaLarga, sinAcentos, telefonoMx, telefonosEnTexto, formatoTelefono } from '../herramientas/texto';
-import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarRed, asegurarSitio, completarPerfil, perfilParaModelo, sitioParaModelo } from './lecturas';
 import { capturasParaModelo, leerCapturas, type CapturaLeida } from './capturas';
 
@@ -20,6 +20,9 @@ interface DatosInfra {
   facebook: LecturaPerfilAmplia | null;
   /** Dominio propio del sitio (si tiene). */
   dominio: EstadoDominio | null;
+  /** Dirección de su página: el dominio (si no es prestado), aunque el registro no conteste. */
+  hostSitio: string | null;
+  dominioPropio: string | null;
   /** Si no tiene: cómo están los dominios con su nombre. */
   candidatos: EstadoDominio[];
   capturas: CapturaLeida[];
@@ -52,7 +55,7 @@ function esWhatsapp(u: string): boolean {
 }
 
 async function leer(r: Revision): Promise<void> {
-  const d: DatosInfra = { sitio: null, sitioUrl: null, instagram: null, tiktok: null, facebook: null, dominio: null, candidatos: [], capturas: [], redesSinLeer: [] };
+  const d: DatosInfra = { sitio: null, sitioUrl: null, instagram: null, tiktok: null, facebook: null, dominio: null, hostSitio: null, dominioPropio: null, candidatos: [], capturas: [], redesSinLeer: [] };
   datos.set(r, d);
   const previas = r.ctx.lecturas;
   // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
@@ -81,18 +84,21 @@ async function leer(r: Revision): Promise<void> {
       return null;
     }
   })();
+  d.hostSitio = host;
+  // Una dirección prestada (wixsite, negocio.site…) no es su dominio: ni se consulta su registro.
+  d.dominioPropio = host && !esSubdominioGratis(host) ? dominioRegistrable(host) : null;
   if (r.tiene('infra.dominio') || r.tiene('infra.pagina')) {
     // Con tope: si el registro no contesta, el dominio queda sin confirmar (nunca se inventa).
     const tope = Math.max(8_000, Math.min(30_000, r.ctx.quedaMs() - 120_000));
-    if (host && !d.sitio?.subdominioGratis) {
-      const dom = dominioRegistrable(host);
+    if (host && !esSubdominioGratis(host)) {
+      const dom = d.dominioPropio;
       if (dom) {
         await r.avance('Buscando tu dominio…');
         d.dominio = await seguro(r, 'Dominio', () => conTope(revisarDominio(dom), tope, null), null);
         if (!d.dominio) r.nota(`Dominio ${dom}: el registro no contestó a tiempo.`);
       }
     } else {
-      const slug = slugNombre(r.ctx.negocio.nombre);
+      const slug = slugNombre(nombreReal(r));
       if (slug) {
         await r.avance('Buscando dominios libres…');
         const revisados = await seguro(r, 'Dominios', () => conTope(Promise.all([`${slug}.com.mx`, `${slug}.mx`, `${slug}.com`].map((x) => revisarDominio(x))), tope, null), null);
@@ -415,14 +421,37 @@ function dictamenDominio(r: Revision, d: DatosInfra): Dictamen | null {
       firmeza: 'firme',
     };
   }
-  if (d.sitio?.abre && d.sitio.subdominioGratis) {
-    const host = new URL(d.sitio.urlFinal ?? d.sitio.url).hostname;
+  if (d.hostSitio && esSubdominioGratis(d.hostSitio)) {
+    const host = d.hostSitio;
     return {
       camara: 'infra.dominio',
       semaforo: 'amarillo',
       resumen: `Tu página vive en una dirección prestada (${host}); con un dominio propio te ves más formal y es tuyo.`,
-      evidencias: [ev.enlace('Tu página', d.sitio.urlFinal ?? d.sitio.url, `Dirección: ${host}.`)],
+      evidencias: [
+        d.sitio?.abre ? ev.enlace('Tu página', d.sitio.urlFinal ?? d.sitio.url, `Dirección: ${host}.`) : ev.medicion('Tu enlace', `El enlace de tu página es de ${host}, una dirección prestada.`),
+      ],
       firmeza: 'firme',
+    };
+  }
+  if (d.dominioPropio) {
+    // Su página está en un dominio propio, pero el registro no contestó: lo que se ve se dice; lo demás no se inventa.
+    if (d.sitio?.abre) {
+      return {
+        camara: 'infra.dominio',
+        semaforo: 'verde',
+        resumen: `Tu página está en tu propio dominio: ${d.dominioPropio}.`,
+        detalle: 'Esta vez el registro de dominios no contestó y no pude ver hasta cuándo está pagado: revísalo en la cuenta donde pagas el dominio.',
+        evidencias: [ev.enlace('Tu página', d.sitio.urlFinal ?? d.sitio.url, `Dirección: ${d.hostSitio}.`)],
+        firmeza: 'firme',
+      };
+    }
+    return {
+      camara: 'infra.dominio',
+      semaforo: 'gris',
+      resumen: `No pude confirmar tu dominio (${d.dominioPropio}) esta vez.`,
+      evidencias: [],
+      firmeza: 'firme',
+      necesita: { tipo: 'dato', texto: '¿Con qué empresa pagas tu dominio (por ejemplo GoDaddy, Akky o Wix)?' },
     };
   }
   const libres = d.candidatos.filter((c) => c.estado === 'parece_libre');
@@ -433,7 +462,7 @@ function dictamenDominio(r: Revision, d: DatosInfra): Dictamen | null {
   return {
     camara: 'infra.dominio',
     semaforo: 'rojo',
-    resumen: `Todavía no tienes dominio propio.${libres.length ? ` Buena noticia: ${libres[0].dominio} parece libre.` : ''}`,
+    resumen: `No encontramos un dominio propio tuyo.${libres.length ? ` Buena noticia: ${libres[0].dominio} parece libre.` : ''}`,
     detalle: ocupados.length ? `Ojo: ${ocupados.map((c) => c.dominio).join(', ')} ya ${ocupados.length > 1 ? 'están registrados' : 'está registrado'} por alguien.` : undefined,
     evidencias: [ev.medicion('Consulta de dominios', cita, d.candidatos.find((c) => c.fuenteUrl)?.fuenteUrl ?? null)],
     firmeza: 'firme',

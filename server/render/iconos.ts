@@ -529,3 +529,15 @@ export function iconoSvg(nombre: NombreIcono, colores: { a: string; b: string; m
 export function iconoDocumento(nombre: NombreIcono, colores: { a: string; b: string; mono?: string | null }, lado = 240): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${lado}" height="${lado}" viewBox="0 0 120 120">${iconoSvg(nombre, colores)}</svg>`;
 }
+
+/**
+ * Ícono sin máscaras: el dibujo en un color y los cortes pintados encima con otro (el del fondo donde
+ * va). Sirve para insignias de color sólido y para armar máscaras de recorte (dibujo negro, cortes blancos).
+ */
+export function iconoSilueta(nombre: NombreIcono, colorDibujo: string, colorCortes: string, colorB?: string): string {
+  const def: DefIcono = ICONOS[nombre] ?? ICONOS.destello;
+  const cuerpo = def.dibujo.replace(/\{A\}/g, colorDibujo).replace(/\{B\}/g, colorB ?? colorDibujo);
+  const cortes = (def.cortes ?? '').replace(/#000\b/g, colorCortes);
+  return `<g>${cuerpo}${cortes}</g>`;
+}
+

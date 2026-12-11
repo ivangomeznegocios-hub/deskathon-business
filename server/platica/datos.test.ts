@@ -289,3 +289,19 @@ describe('giro: la persona no es el giro', () => {
     expect(giroDeFrase('Somos una familia que vende tamales')).toBeNull();
   });
 });
+
+describe('ciudades fuera de la lista', () => {
+  it('acepta nombres de lugar reales y descarta tecleos al azar', () => {
+    expect(ciudadDeTexto('Tzintzuntzan')).toBe('Tzintzuntzan');
+    expect(ciudadDeTexto('ixtlahuaca')).toBe('Ixtlahuaca');
+    for (const t of ['asdf', 'Asdf', 'qwerty', 'mmmm', 'xd', 'Prueba', 'aaaa']) expect(ciudadDeTexto(t), t).toBeNull();
+  });
+});
+
+describe('cortes con palabras acentuadas', () => {
+  it('corta el nombre en "y está" y el giro en ", también"', () => {
+    expect(nombreDeFrase('Se llama Dulce Lupita y está en Puebla')).toBe('Dulce Lupita');
+    expect(giroDeFrase('Vendo pasteles para bodas, también hago gelatinas')?.giro).toBe('Pasteles para bodas');
+    expect(nombreDeRespuesta('no sé')).toBeNull();
+  });
+});

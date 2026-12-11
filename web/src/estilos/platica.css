@@ -298,7 +298,6 @@
   font-weight: 700;
   font-size: 14px;
   max-width: 100%;
-  overflow-wrap: anywhere;
 }
 .verificacion__pregunta {
   margin: 0;
@@ -526,4 +525,15 @@
   background: #fff5f4;
   color: #7f1d1d;
   font-size: 15px;
+}
+
+/* H-23 · El enlace va en un solo renglón; si no cabe, termina en "…" (nunca partido a media palabra). */
+.verificacion__enlace-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.verificacion__enlace > svg {
+  flex: none;
 }

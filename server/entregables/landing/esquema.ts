@@ -92,7 +92,7 @@ export const EsquemaLandingIA = z.object({
       .max(220)
       .describe('Una o dos frases: para quién es y qué hacer (p. ej. cotizar por WhatsApp). Sin repetir el título.'),
     ctaPrincipal: z.string().min(2).max(40).describe('Botón principal, 2 a 4 palabras: "Cotiza tu pastel".'),
-    ctaSecundario: z.string().max(40).nullable().describe('Botón secundario, 2 a 4 palabras, o null.'),
+    ctaSecundario: z.string().max(40).nullable().describe('Botón secundario que SIEMPRE abre WhatsApp: «Escríbenos por WhatsApp». null si no hay WhatsApp confirmado.'),
   }),
   queHacemos: z.object({
     titulo: z.string().min(2).max(60),

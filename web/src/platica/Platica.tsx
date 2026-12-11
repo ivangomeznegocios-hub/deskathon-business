@@ -34,11 +34,13 @@ interface Props {
   compacta?: boolean;
   /** Algo que va después de los mensajes (p. ej. el llamado del equipo). */
   despues?: ReactNode;
+  /** Cambia cuando crece lo de `despues` (cada llegada del llamado): la plática lo sigue hasta abajo. */
+  firmaDespues?: string;
 }
 
 const ULTIMOS = 4;
 
-export function Platica({ hilo, camaraId = null, compacta = false, despues }: Props) {
+export function Platica({ hilo, camaraId = null, compacta = false, despues, firmaDespues = '' }: Props) {
   const estado = useEstado();
   const pendientes = usePendientes();
   const [verTodo, setVerTodo] = useState(false);
@@ -52,7 +54,7 @@ export function Platica({ hilo, camaraId = null, compacta = false, despues }: Pr
   const recortar = compacta && !verTodo && mensajes.length > ULTIMOS;
   const visibles = recortar ? mensajes.slice(-ULTIMOS) : mensajes;
 
-  useSeguirAlFinal(fin, `${mensajes.length}|${enviando.length}|${actividad ?? ''}|${ultimo?.tarjetas.map((t) => t.estado).join('')}`, ultimo?.autor === 'dueno' || enviando.length > 0);
+  useSeguirAlFinal(fin, `${mensajes.length}|${enviando.length}|${actividad ?? ''}|${ultimo?.tarjetas.map((t) => t.estado).join('')}|${firmaDespues}`, ultimo?.autor === 'dueno' || enviando.length > 0);
 
   if (!estado) return null;
   const nombre = ELENCO[hilo].nombre;
@@ -238,8 +240,8 @@ function TarjetaVerificacion({ t }: { t: Tarjeta }) {
           {t.descripcion && <p className="verificacion__descripcion">{t.descripcion}</p>}
         </div>
       </div>
-      <button type="button" className="verificacion__enlace" onClick={() => plataforma.abrirEnlace(t.url)}>
-        {urlCorta(t.url, 40)}
+      <button type="button" className="verificacion__enlace" onClick={() => plataforma.abrirEnlace(t.url)} title={t.url}>
+        <span className="verificacion__enlace-texto">{urlCorta(t.url, 40)}</span>
         <IconoExterno tamano={14} />
       </button>
       {pendiente ? (

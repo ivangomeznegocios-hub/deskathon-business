@@ -49,6 +49,13 @@
   color: var(--texto-2);
   font-size: 14px;
 }
+.ficha__version--igual {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  color: #78350f;
+  font-weight: 600;
+}
 
 /* ───────────── Qué encontramos ───────────── */
 

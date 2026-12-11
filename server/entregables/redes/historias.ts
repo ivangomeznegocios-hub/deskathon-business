@@ -13,150 +13,134 @@ import {
   construirResumenDatos,
   enlaceWhatsapp,
   guardarArchivoTexto,
-  minusculaConMarcas,
   nombreNegocio,
   redesElegidasDelNegocio,
-  truncar,
 } from './comun';
-import { componerImagenMarca, crearMiniaturaMarca, obtenerArteSeguro } from './imagenes';
+import { componerImagenMarca, crearMiniaturaMarca } from './imagenes';
+import { type DatosBase, datosBase, ofertaBreve } from './negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaHistoriasGuiones = z.object({
   historias: z
     .array(
       z.object({
-        orden: z.string().min(3).max(40),
-        etiquetaImagen: z.string().min(2).max(26),
-        tituloImagen: z.string().min(4).max(56),
-        subtituloImagen: z.string().min(6).max(110),
-        llamadaImagen: z.string().min(3).max(38),
-        stickerSugerido: z.string().min(6).max(120),
-        textoAcompanamiento: z.string().min(10).max(280),
+        orden: z.string().describe('Por ejemplo "Historia 1 · Encuesta".'),
+        etiquetaImagen: z.string().describe('1 a 3 palabras.'),
+        tituloImagen: z.string().describe('Máximo 48 caracteres.'),
+        subtituloImagen: z.string().describe('Máximo 95 caracteres. En la historia 2 van 3 pasos así: "1. … 2. … 3. …" (máximo 150 caracteres).'),
+        llamadaImagen: z.string().describe('2 a 4 palabras.'),
+        stickerSugerido: z.string().describe('Qué sticker poner y con qué texto.'),
+        textoAcompanamiento: z.string().describe('Cómo usarla, una o dos frases.'),
       }),
     )
-    .length(3),
+    .describe('Exactamente 3: encuesta, así trabajas, invitación.'),
   guiones: z
     .array(
       z.object({
-        titulo: z.string().min(4).max(80),
-        duracion: z.string().min(3).max(30),
-        objetivo: z.string().min(8).max(160),
-        escenas: z
-          .array(
-            z.object({
-              momento: z.string().min(2).max(36),
-              seVe: z.string().min(8).max(220),
-              seDice: z.string().min(8).max(260),
-            }),
-          )
-          .min(3)
-          .max(5),
+        titulo: z.string(),
+        duracion: z.string().describe('Por ejemplo "25 a 30 segundos".'),
+        objetivo: z.string(),
+        escenas: z.array(z.object({ momento: z.string(), seVe: z.string(), seDice: z.string() })).describe('3 a 5 escenas.'),
       }),
     )
-    .length(2),
-  consejoGrabacion: z.string().min(15).max(260),
+    .describe('Exactamente 2 guiones.'),
+  consejoGrabacion: z.string(),
 });
 
 type DatoHistorias = z.infer<typeof EsquemaHistoriasGuiones>;
 
+function encuestaDe(base: DatosBase): { titulo: string; sticker: string } {
+  if (base.productos.length >= 2) {
+    return { titulo: base.arquetipo === 'comida' ? '¿Qué se te antoja más?' : '¿Cuál te gusta más?', sticker: `Encuesta: "${recortarFrase(base.productos[0], 24)}" / "${recortarFrase(base.productos[1], 24)}"` };
+  }
+  switch (base.arquetipo) {
+    case 'servicio':
+      return { titulo: '¿Esperas a que algo falle para arreglarlo?', sticker: 'Encuesta: "Sí, siempre 😅" / "Reviso antes"' };
+    case 'comida':
+    case 'a_pedido':
+      return { titulo: '¿Para qué ocasión nos pedirías?', sticker: 'Encuesta: "Cumpleaños" / "Otra fiesta"' };
+    case 'belleza':
+      return { titulo: '¿Cada cuánto te consientes?', sticker: 'Encuesta: "Cada mes" / "En ocasiones"' };
+    case 'salud':
+      return { titulo: '¿Cuándo fue tu última revisión?', sticker: 'Encuesta: "Este año" / "Ya ni me acuerdo"' };
+    case 'educacion':
+      return { titulo: '¿Qué te gustaría aprender?', sticker: 'Cajita de preguntas: "Cuéntanos qué te gustaría aprender"' };
+    case 'empresas':
+      return { titulo: '¿Qué cuidas más en un proveedor?', sticker: 'Encuesta: "Tiempos de entrega" / "Calidad"' };
+    case 'tienda':
+      return { titulo: '¿Qué estás buscando?', sticker: 'Cajita de preguntas: "¿Qué te gustaría encontrar?"' };
+    default:
+      return { titulo: '¿Ya nos conocías?', sticker: 'Encuesta: "Sí" / "Apenas"' };
+  }
+}
+
 function construirSimulado(ctx: ContextoConstruccion): DatoHistorias {
-  const nombre = nombreNegocio(ctx);
-  const ciudad = ctx.negocio.ciudad?.trim();
-  const enCiudad = ciudad ? ` en ${ciudad}` : '';
-  const productos = ctx.negocio.perfil.productos ?? [];
-  const p1 = productos[0]?.nombre ?? ctx.negocio.perfil.queVende ?? ctx.negocio.giro ?? 'nuestro servicio';
-  const p2 = productos[1]?.nombre ?? p1;
+  const base = datosBase(ctx);
+  const v = base.vocab;
   const contacto = enlaceWhatsapp(ctx) ? 'Escríbenos por WhatsApp' : 'Mándanos mensaje directo';
+  const contactoMin = contacto.charAt(0).toLowerCase() + contacto.slice(1);
+  const encuesta = encuestaDe(base);
+  const queBuscan = (base.productos[0] ?? ofertaBreve(base, 28)).toLowerCase();
+  const minus = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+  const aperturaConsejo = /^\d/.test(v.consejo.titulo)
+    ? `Te comparto ${minus(v.consejo.titulo)}. Guárdalo para cuando lo necesites.`
+    : `${v.consejo.titulo}, toma nota. Guárdalo para cuando lo necesites.`;
 
   return {
     historias: [
       {
-        orden: 'Historia 1 · Encuesta rápida',
+        orden: 'Historia 1 · Encuesta',
         etiquetaImagen: 'Encuesta',
-        tituloImagen: truncar(`¿Cuál prefieres para ${p1.toLowerCase()}?`, 48),
-        subtituloImagen: 'Vota aquí abajo y te mostramos opciones reales esta semana.',
-        llamadaImagen: 'Toca tu favorito',
-        stickerSugerido: `Sticker de encuesta: "Clásico" / "Personalizado"`,
-        textoAcompanamiento: `Pon el sticker de encuesta en el centro abajo para que la gente toque sin esfuerzo.`,
+        tituloImagen: encuesta.titulo,
+        subtituloImagen: 'Responde en la encuesta de abajo',
+        llamadaImagen: 'Vota aquí',
+        stickerSugerido: encuesta.sticker,
+        textoAcompanamiento: 'Pon el sticker abajo al centro, donde se toca fácil. Al otro día comparte el resultado.',
       },
       {
-        orden: 'Historia 2 · Detrás de cámaras',
-        etiquetaImagen: 'En proceso',
-        tituloImagen: 'Así trabajamos cada pedido',
-        subtituloImagen: truncar(`Cuidamos cada detalle de ${p2.toLowerCase()} hecho a tu medida.`, 96),
-        llamadaImagen: 'Pregúntanos tus dudas',
-        stickerSugerido: 'Sticker de cajita de preguntas: "¿Qué duda tienes sobre cómo pedir?"',
-        textoAcompanamiento: `Ideal para subir después de tomar una foto rápida de tu lugar de trabajo o de un pedido en preparación.`,
+        orden: 'Historia 2 · Así trabajamos',
+        etiquetaImagen: 'Paso a paso',
+        tituloImagen: v.proceso.titulo,
+        subtituloImagen: `1. ${v.proceso.antes} 2. ${v.pasos[1]} 3. ${v.proceso.despues}`,
+        llamadaImagen: 'Pregúntanos',
+        stickerSugerido: 'Cajita de preguntas: "¿Qué te gustaría saber de cómo trabajamos?"',
+        textoAcompanamiento: 'Contesta en otra historia las preguntas que te lleguen: así la gente ve que sí respondes.',
       },
       {
-        orden: 'Historia 3 · Invitación directa',
-        etiquetaImagen: 'Cotiza fácil',
-        tituloImagen: truncar(`¿Buscas ${p1.toLowerCase()}${enCiudad}?`, 48),
-        subtituloImagen: `En ${nombre} te atendemos directo y armamos tu cotización sin compromiso.`,
-        llamadaImagen: contacto,
-        stickerSugerido: enlaceWhatsapp(ctx)
-          ? 'Sticker de enlace apuntando directo a tu WhatsApp'
-          : 'Sticker de "Envíame mensaje" o enlace a tu página',
-        textoAcompanamiento: `Cierra la secuencia de 3 historias invitando a escribirte en un toque.`,
+        orden: 'Historia 3 · Invitación',
+        etiquetaImagen: 'Escríbenos',
+        tituloImagen: recortarFrase(`¿Buscas ${queBuscan}${base.enCiudad}?`, 48),
+        subtituloImagen: `${contacto} y cuéntanos qué necesitas.`,
+        llamadaImagen: base.contacto.corta,
+        stickerSugerido: enlaceWhatsapp(ctx) ? 'Sticker de enlace a tu WhatsApp' : 'Cajita de preguntas: "¿Qué necesitas? Te contestamos por mensaje"',
+        textoAcompanamiento: 'Cierra las 3 historias invitando a escribirte en un toque.',
       },
     ],
     guiones: [
       {
-        titulo: `Cómo nace un pedido en ${nombre}`,
+        titulo: `Así trabajamos en ${base.nombre}`,
         duracion: '25 a 30 segundos',
-        objetivo: 'Mostrar tu trabajo real en pocos segundos para generar confianza inmediata.',
+        objetivo: 'Que la gente vea tu trabajo real y te tenga confianza.',
         escenas: [
-          {
-            momento: '0–4 seg (Gancho)',
-            seVe: `Toma cercana con tu celular del resultado final de ${p1.toLowerCase()}, bien iluminado junto a una ventana.`,
-            seDice: `¿Alguna vez te has preguntado cuánto cuidado lleva hacer ${p1.toLowerCase()} a tu medida? Te enseño rápido.`,
-          },
-          {
-            momento: '5–15 seg (Proceso)',
-            seVe: 'Dos o tres clips cortos de 3 segundos mostrando tus manos preparando o revisando los detalles.',
-            seDice: `En ${nombre} empezamos escuchando exactamente lo que buscas. Cuidamos cada paso para que quede tal como lo imaginaste.`,
-          },
-          {
-            momento: '16–24 seg (Resultado)',
-            seVe: 'Plano abierto del trabajo listo, girando despacio la cámara.',
-            seDice: `Así queda terminado, listo para entregarse${enCiudad}.`,
-          },
-          {
-            momento: '25–30 seg (Cierre)',
-            seVe: 'Tú sonriendo a la cámara o sosteniendo el trabajo terminado.',
-            seDice: `Si necesitas uno así, ${minusculaConMarcas(contacto)} y lo platicamos sin compromiso.`,
-          },
+          { momento: '0–3 seg', seVe: 'Tú saludando a la cámara en tu lugar de trabajo.', seDice: `¡Hola! Así trabajamos en ${base.nombre}.` },
+          { momento: '4–12 seg', seVe: 'Clips cortos de cómo empiezas: escuchar, revisar o preparar.', seDice: `Primero, ${minus(v.proceso.antes)}.` },
+          { momento: '13–22 seg', seVe: 'Tus manos trabajando, de cerca y con buena luz.', seDice: `Después, ${minus(v.pasos[1])}, y nos ponemos manos a la obra.` },
+          { momento: '23–30 seg', seVe: 'El resultado terminado y tú señalando hacia abajo.', seDice: `${v.proceso.despues}. ${base.esEmpresas ? '¿Platicamos?' : '¿Te late?'} ${contacto}.` },
         ],
       },
       {
-        titulo: `3 cosas que conviene saber antes de pedir ${p1.toLowerCase()}`,
-        duracion: '30 a 40 segundos',
-        objetivo: 'Responder las dudas más frecuentes para que te escriban clientes mejor informados.',
+        titulo: v.consejo.titulo,
+        duracion: '20 a 30 segundos',
+        objetivo: 'Dar un consejo útil para que te guarden y te recomienden.',
         escenas: [
-          {
-            momento: '0–5 seg (Gancho)',
-            seVe: 'Tú frente a la cámara en tu espacio de trabajo, con luz natural de frente.',
-            seDice: `Si vas a encargar ${p1.toLowerCase()}${enCiudad}, checa estas tres cosas antes de pedir para que te salga increíble.`,
-          },
-          {
-            momento: '6–16 seg (Punto 1 y 2)',
-            seVe: 'Muestras una foto o ejemplo real mientras cuentas con los dedos.',
-            seDice: 'Uno: dinos con tiempo cuándo lo necesitas para trabajar sin prisas. Dos: ten a la mano una idea o referencia de lo que te gusta.',
-          },
-          {
-            momento: '17–28 seg (Punto 3)',
-            seVe: 'Toma de detalle de tu trabajo o catálogo.',
-            seDice: `Tres: pregúntanos sin pena qué opción se ajusta mejor a tu idea; en ${nombre} te orientamos paso a paso.`,
-          },
-          {
-            momento: '29–35 seg (Cierre)',
-            seVe: 'Tú despidiéndote con una sonrisa y señalando hacia abajo donde va el texto.',
-            seDice: `Guarda este video para cuando lo necesites y ${minusculaConMarcas(contacto)} para cotizar el tuyo.`,
-          },
+          { momento: '0–3 seg', seVe: 'Tú a cuadro, con luz de frente.', seDice: aperturaConsejo },
+          { momento: '4–20 seg', seVe: 'Cuentas con los dedos mientras hablas.', seDice: `Uno: ${minus(v.consejo.puntos[0])}. Dos: ${minus(v.consejo.puntos[1])}. Tres: ${minus(v.consejo.puntos[2])}.` },
+          { momento: '21–28 seg', seVe: 'Tú despidiéndote con una sonrisa.', seDice: `Y si te queda alguna duda, ${contactoMin}.` },
         ],
       },
     ],
     consejoGrabacion:
-      'Graba en vertical con la cámara trasera de tu celular cerca de una ventana con luz de día. No necesitas micrófono profesional: habla claro, despacio y en un lugar sin ruido de fondo.',
+      'Graba en vertical con la cámara de atrás de tu celular, cerca de una ventana con luz de día. No necesitas micrófono: habla claro, despacio y en un lugar sin ruido.',
   };
 }
 
@@ -180,50 +164,83 @@ ${REGLAS_COMUNES_F}`;
 
   const entrada = construirResumenDatos(ctx, 'Crea las 3 historias y los 2 guiones fáciles de grabar.');
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaHistoriasGuiones,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 20_000),
+    esfuerzo: 'low',
+    maxTokens: 6000,
     etiqueta: 'construir:historias_guiones',
-    simulado: () => construirSimulado(ctx),
+    reservaMs: 35_000,
+    maxMs: 100_000,
+    respaldo: () => respaldo,
   });
+  const t = (x: string | undefined, max: number, alt: string, min = 2) => {
+    const v = limpiarTexto(x ?? '');
+    return v.length >= min ? recortarFrase(v, max) : alt;
+  };
+  const historiasIA = Array.isArray(ia.dato.historias) ? ia.dato.historias : [];
+  const guionesIA = Array.isArray(ia.dato.guiones) ? ia.dato.guiones : [];
+  const dato: DatoHistorias = {
+    historias: respaldo.historias.map((r, i) => {
+      const h = historiasIA[i];
+      if (!h) return r;
+      return {
+        orden: t(h.orden, 40, r.orden),
+        etiquetaImagen: t(h.etiquetaImagen, 22, r.etiquetaImagen),
+        tituloImagen: t(h.tituloImagen, 52, r.tituloImagen, 4),
+        subtituloImagen:
+          i === 1
+            ? /^1[.)]\s.+\s2[.)]\s.+\s3[.)]\s/.test(limpiarTexto(h.subtituloImagen ?? '')) && limpiarTexto(h.subtituloImagen ?? '').length <= 170
+              ? limpiarTexto(h.subtituloImagen ?? '')
+              : r.subtituloImagen
+            : t(h.subtituloImagen, 110, r.subtituloImagen, 4),
+        llamadaImagen: t(h.llamadaImagen, 26, r.llamadaImagen),
+        stickerSugerido: t(h.stickerSugerido, 140, r.stickerSugerido, 6),
+        textoAcompanamiento: t(h.textoAcompanamiento, 280, r.textoAcompanamiento, 10),
+      };
+    }),
+    guiones: respaldo.guiones.map((r, i) => {
+      const g = guionesIA[i];
+      const escenas = (Array.isArray(g?.escenas) ? g.escenas : [])
+        .map((e) => ({ momento: t(e.momento, 36, ''), seVe: t(e.seVe, 220, '', 6), seDice: t(e.seDice, 280, '', 6) }))
+        .filter((e) => e.momento && e.seVe && e.seDice)
+        .slice(0, 5);
+      if (!g || escenas.length < 3) return r;
+      return { titulo: t(g.titulo, 80, r.titulo, 4), duracion: t(g.duracion, 30, r.duracion), objetivo: t(g.objetivo, 160, r.objetivo, 8), escenas };
+    }),
+    consejoGrabacion: t(ia.dato.consejoGrabacion, 280, respaldo.consejoGrabacion, 15),
+  };
 
   await ctx.avance('Diseñando tus 3 historias verticales…', 0.55);
 
-  const fotosReales = await cargarFotosReales(ctx, 3);
-  const giroArte = ctx.negocio.giro || ctx.negocio.perfil.queVende || '';
-  let usoAmbientacion = false;
+  // Fotos reales solo donde lucen: la encuesta (1) y la invitación (3). La 2 es una lista de pasos.
+  // Sin fotos del negocio no se usa arte genérico: el diseño de marca basta.
+  const fotosReales = await cargarFotosReales(ctx, 2);
+  const fotoDe = [fotosReales[0] ?? null, null, fotosReales[1] ?? null];
+  const disenos: Array<{ plantilla: string; variante: number }> = [
+    { plantilla: fotoDe[0] ? 'foto_franja' : 'tipografia', variante: 1 },
+    { plantilla: 'tip', variante: 2 },
+    { plantilla: 'promocion', variante: 1 },
+  ];
+  const usoAmbientacion = false;
 
   const imagenesHistorias = await Promise.all(
     dato.historias.map(async (hist, i) => {
-      let foto: Uint8Array | null = null;
-      let fotoMime: string | undefined;
-
-      if (fotosReales[i]) {
-        foto = fotosReales[i].bytes;
-        fotoMime = fotosReales[i].mime;
-      } else if (giroArte && i === 1) {
-        const arte = await obtenerArteSeguro(giroArte, i + 2);
-        if (arte) {
-          foto = arte.bytes;
-          fotoMime = arte.mime;
-          usoAmbientacion = true;
-        }
-      }
-
+      const foto = fotoDe[i];
       const img = await componerImagenMarca({
         formato: 'historia',
-        plantilla: i === 2 ? 'promocion' : i === 0 ? 'tip' : 'auto',
+        plantilla: disenos[i].plantilla as Parameters<typeof componerImagenMarca>[0]['plantilla'],
         kit: ctx.kit,
         titulo: hist.tituloImagen,
         texto: hist.subtituloImagen,
         etiqueta: hist.etiquetaImagen,
         llamada: hist.llamadaImagen,
-        foto,
-        fotoMime,
-        variante: i + 1,
+        foto: foto?.bytes ?? null,
+        fotoMime: foto?.mime,
+        variante: disenos[i].variante,
         salida: foto ? 'jpeg' : 'png',
       });
 
@@ -282,11 +299,12 @@ ${REGLAS_COMUNES_F}`;
   const archivos: ArchivoRef[] = [...imagenesHistorias.map((r) => r.arch), archivoTxt];
 
   const vista: BloqueVista[] = [];
-  if (usoAmbientacion) {
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  if (fotosReales.length === 0) {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
-      texto: 'Estas imágenes son de ambientación; cámbialas por fotos tuyas cuando quieras: súbelas aquí en el chat.',
+      texto: 'Las armé con tus colores. Si me pasas fotos de tu trabajo, la encuesta y la invitación se ven todavía mejor con ellas.',
     });
   }
 
@@ -315,7 +333,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tus historias y guiones',
-    contenido: { ...dato, usoAmbientacion },
+    contenido: { ...dato, usoAmbientacion, deIA: ia.deIA },
     vista,
     archivos,
     miniatura,

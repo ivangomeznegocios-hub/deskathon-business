@@ -8,7 +8,7 @@ import { kitNeutro } from '../../nucleo/kit';
 import type { FilaNegocio } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
 import { fechaResena } from './dibujar';
-import { aNosotros, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
+import { aNosotros, avisoDelComentario, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
 
 const BICI: Partial<FilaNegocio> = {
   slug: 'bici-clinica',
@@ -67,6 +67,15 @@ describe('Textos honestos a partir de la frase del dueño (H-09)', () => {
     expect(pareceInventado('Más de 10 años de experiencia', '', false)).toBe(true);
     expect(pareceInventado('Desde $500', '', false)).toBe(true);
     expect(pareceInventado('Pasteles de 1 a 4 pisos', 'pasteles de 1 a 4 pisos', false)).toBe(false);
+  });
+
+  it('si el dueño pidió cambios y no se pudieron reescribir los textos, se lo dice (H-16)', () => {
+    expect(avisoDelComentario('más formal y quita la sección de preguntas', false)).toBe(
+      'De tu comentario apliqué quitar las preguntas frecuentes. Si pediste algo más en los textos, pídemelo de nuevo en un rato.',
+    );
+    expect(avisoDelComentario('que el título hable de bodas', false)).toMatch(/quedó casi igual/);
+    expect(avisoDelComentario('que el título hable de bodas', true)).toBeNull();
+    expect(avisoDelComentario(null, false)).toBeNull();
   });
 
   it('muestra la fecha de una reseña en palabras', () => {

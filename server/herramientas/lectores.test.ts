@@ -4,7 +4,7 @@
  */
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fichaCoincide, mapearFacebook, mapearFicha, mapearInstagram, mapearTiktok, usuarioDeUrl, leerPerfil, leerFichaGoogle } from './apify';
 import { zlibSync } from 'fflate';
 import { coloresDeCss, coloresDeImagen, contraste, decodificarPng, esColorDeMarca, medidasDeImagen, nombreColor } from './colores';
@@ -222,6 +222,39 @@ describe('red', () => {
       expect(no.motivo).toContain('404');
     } finally {
       servidor.close();
+    }
+  });
+
+  it('nunca se queda esperando: corta a tiempo aunque el servidor se quede callado a medias', async () => {
+    const servidor = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.write('<html><body>empieza'); // …y nunca termina.
+    });
+    await new Promise<void>((r) => servidor.listen(0, '127.0.0.1', r));
+    const { port } = servidor.address() as AddressInfo;
+    try {
+      const t0 = Date.now();
+      const r = await traer(`http://127.0.0.1:${port}/`, { tiempoMs: 300, permitirInternas: true });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.motivo).toBe('tiempo');
+      expect(Date.now() - t0).toBeLessThan(2_800);
+    } finally {
+      servidor.closeAllConnections();
+      servidor.close();
+    }
+  });
+
+  it('tope duro: contesta "no respondió a tiempo" aunque la conexión ignore la señal de corte', async () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    try {
+      const t0 = Date.now();
+      const r = await traer('http://127.0.0.1:1/', { tiempoMs: 100, permitirInternas: true });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.motivo).toBe('tiempo');
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1_900);
+      expect(Date.now() - t0).toBeLessThan(4_000);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

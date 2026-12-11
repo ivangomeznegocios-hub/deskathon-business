@@ -25,7 +25,7 @@ import {
   urlWhatsapp,
   validarUrl,
 } from './seguridad';
-import { aNosotros, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
+import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -215,6 +215,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
   };
 
   let ia: LigaUnicaIA = simulado;
+  let textosReescritos = false;
   if (ctx.quedaMs() > 30_000) {
     try {
       const r = await ctx.ia.generarEstructurado({
@@ -243,6 +244,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
         simulado,
       });
       ia = r.dato;
+      textosReescritos = r.uso.modelo !== 'simulado';
     } catch (err) {
       ctx.bitacora('La IA no terminó los textos de la liga única; se usan los datos confirmados', { error: String(err).slice(0, 300) });
     }
@@ -360,6 +362,8 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
       texto: `Reúne ${n === 1 ? 'tu enlace confirmado' : `tus ${n} enlaces confirmados`} en un solo lugar, para ponerlo en la biografía de tus redes. Nada se publica sin tu confirmación.`,
     },
   ];
+  const avisoComentario = avisoDelComentario(ctx.instruccion, textosReescritos);
+  if (avisoComentario) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoComentario });
   if (archivoQr) {
     vista.push({
       tipo: 'qr',

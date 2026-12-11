@@ -1,7 +1,7 @@
 # Carril H · avance
-Actualizado: 16:50
+Actualizado: 17:45
 
-**Graves abiertos: 1 · Medios: 2 · Detalles: 5 · Última pasada completa: — (1.ª pasada en celular en curso)**
+**Graves abiertos: 0 · Medios: 6 (3 de ellos solo sin llave) · Detalles: 13 · Arreglados: 17 · Última pasada completa: 17:24–17:39 (IA real: celular y panel) · 17:00 (IA simulada: celular y panel)**
 
 ## Tareas de segunda vuelta abiertas por H (16:10, viernes 11)
 - **T-15** · D2 · Landing, segunda vuelta — cuenta Igv · claude-opus-5-5 · max
@@ -11,25 +11,38 @@ Actualizado: 16:50
 Las tres abrieron a la primera en la cuenta pedida (no hizo falta usar "Club"). Corren en segundo plano y
 reportan por sus bitácoras (`docs/avance/D2.md`, `E2.md`, `F2.md`).
 
-## Ya funciona (visto con mis ojos)
-- Inicio en 390 × 844: título, subtítulo, campo, ejemplos de un toque, "Empezar".
-- Plática con la Gerenta: 3 tarjetas "¿es tu negocio?" (sí, sí, no), respuesta por escrito, botones rápidos,
-  "Dejar para después" en WhatsApp. Llamado con motivos, "Hoy no entran" con su porqué y "Activarla" (Publicidad
-  entra con "La activaste tú"). "Bajar al hormiguero ↓".
-- Hormiguero en celular con cámaras, globitos "¿Me ayudas?", píldora guía y dock con 6 hormiguitas.
-- Ficha "Colores y tipografías" en celular: encabezado, qué encontramos, petición de captura, paleta copiable,
-  tipografías, acciones y mini-plática.
-- 20 entregables con 67 archivos: todos bajan del servidor (200, firmas PNG/JPG/PDF/HTML/TXT correctas).
+## Ya funciona (visto con mis ojos; detalle en `docs/pruebas/hallazgos.md`)
+- Celular 390 × 844 (IA simulada): inicio, plática, llamado, hormiguero, fichas, logo (elegir, Me gusta, Descárgalo,
+  Después y Retomar), landing (vista previa, confirmación, publicar, página pública con menú y cotizador), mini-chat
+  (asesor y foto), resumen (antes → ahora, orden de ataque, asesor), paquete ZIP (51 archivos), revisión mensual
+  (`.ics`), recarga al final (vuelve al resumen sin repetir animaciones), modo tranquilo (todo quieto, nada invisible).
+- Panel 1100 × 720 (IA simulada): inicio, plática, llamado y las 20 fichas; casos raros (vacío, doble toque,
+  3 palabras, "Solo uso WhatsApp", todo "Después", mensaje vacío).
+- IA real (17:18–17:39): taquería real del Centro de la CDMX, **sin publicar**. US$3.22 en 71 llamadas; 3 lecturas
+  de Apify (Instagram, Facebook y Maps, que falló). Plática con búsqueda real y tarjetas, 22 hallazgos con evidencia,
+  nada inventado, mini-chat (color y asesor), "Hazlo de nuevo", captura equivocada bien contestada, resumen con
+  competidores reales. Escaneo de las 25 fichas en celular y en panel sin nada fuera de pantalla.
+- Re-pruebas con el código nuevo (17:04–17:41): arreglados H-01, H-02, H-03, H-04, H-06, H-07, H-08, H-09, H-11,
+  H-17, H-18, H-22, H-23, H-28, H-29, H-30 y H-32; H-25 y H-26 a medias.
 
 ## En proceso
-- Fichas una por una (opciones de logo, Me gusta, Hazlo de nuevo, Después/Retomar, Descárgalo, copiar), mini-chat,
-  landing y publicar, resumen y paquete, recarga, modo tranquilo. Luego panel 1100 × 720 y casos raros.
+- Re-probar lo abierto según lo que vayan cerrando los carriles (en `docs/pedidos.md` solo B2 y A3 han contestado).
 
 ## Falta / bloqueado
-- IA real: `ANTHROPIC_API_KEY` sigue vacía (16:50). Todo con IA simulada.
-- El navegador de Deska no da capturas ("no disponible") y su modo celular deja el ancho en 980: uso un marco de
-  390 × 844 dentro de la página y tomo las capturas con Chrome sin ventana (`tmp/H/foto.mjs`). La pestaña de Deska se
-  reporta oculta: dentro del marco fuerzo `visibilityState = 'visible'` para que la app siga preguntando al servidor.
+- Mi primer servidor (16:10) corrió sin `watch`: la 1.ª pasada fue con el código de las 16:10. Desde las 17:02 lo
+  reinicio antes de cada re-prueba para tomar el código nuevo.
+- Memoria de la máquina: ~450–1,000 MB libres. Dos arranques de mi servidor murieron por falta de memoria; corro una
+  sola cosa pesada a la vez y cierro Chrome sin ventana al terminar cada prueba.
+- El navegador de Deska no da capturas y su modo celular deja el ancho en 980: uso un marco de 390 × 844 y capturas
+  con Chrome sin ventana (`tmp/H/foto.mjs`).
+- Sin probar: publicar con IA real (prohibido con un negocio real), H-19 (requiere publicar), H-20 (que falle una
+  ficha a propósito), H-24 (no hubo hormiguita excluida en la pasada real).
+- Corrección: entre las 17:35 y las 17:41 escribí horas adelantadas (17:47–18:05) en el reporte; ya quedaron con la
+  hora real de cada evidencia. Las dos líneas mías en `docs/pedidos.md` marcadas "17:20" y "17:40" se escribieron
+  hacia las 17:13 y 17:34.
 
 ## Decisiones
 - Puertos 8789 (servidor) y 5189 (interfaz). Temporales en `tmp/H/`.
+- `tmp/H/platicar.mjs` contesta la plática por la API con un guion (sirve para re-probar rápido sin navegador);
+  `tmp/H/rehacer.mjs` y `tmp/H/minichat.mjs` prueban "Hazlo de nuevo" y el mini-chat.
+- Para no caer en el modo de ejemplo (`esDemo`), las re-pruebas usan "Pastelería Doña Chela" y no "Dulce Lupita".

@@ -18,25 +18,21 @@ import {
   urlPrincipalNegocio,
 } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
+import { datosBase } from '../redes/negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
 
 const EsquemaCorrecciones = z.object({
-  resumen: z.string().min(15).max(380),
-  filas: z.array(
-    z.object({
-      dato: z.string().min(2).max(40),
-      dondeEstaDistinto: z.string().min(4).max(260),
-      comoDebeQuedar: z.string().min(4).max(220),
-    }),
-  ),
-  pasos: z
+  resumen: z.string().describe('1 o 2 frases, máximo 300 caracteres.'),
+  filas: z
     .array(
       z.object({
-        titulo: z.string().min(4).max(100),
-        detalle: z.string().min(6).max(240),
+        dato: z.string().describe('Nombre, Teléfono, Dirección, Horario o Enlace.'),
+        dondeEstaDistinto: z.string().describe('Qué dice cada lugar, máximo 220 caracteres.'),
+        comoDebeQuedar: z.string().describe('Cómo debe quedar, sin inventar datos. Máximo 180 caracteres.'),
       }),
     )
-    .min(1)
-    .max(5),
+    .describe('Solo diferencias o faltantes reales.'),
+  pasos: z.array(z.object({ titulo: z.string(), detalle: z.string() })).describe('1 a 4 pasos en orden.'),
 });
 
 type DatoCorrecciones = z.infer<typeof EsquemaCorrecciones>;
@@ -169,11 +165,15 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
   for (const o of obs) {
     if (o.distinto) {
       const detalle = o.valores.map((v) => `${v.fuente}: ${v.valor}`).join(' · ');
+      const delDueno = o.valores.find((v) => /confirmad|nos dijiste|tú/i.test(v.fuente));
+      const distintos = delDueno ? o.valores.filter((v) => v.valor.replace(/\D/g, '') !== delDueno.valor.replace(/\D/g, '')).map((v) => v.fuente) : [];
       const sugerido =
         o.dato === 'Nombre'
           ? nombre
           : o.dato === 'Teléfono / WhatsApp'
-            ? 'El número oficial que tú nos confirmes (igual en todos lados)'
+            ? delDueno
+              ? `${delDueno.valor} (el que nos confirmaste)${distintos.length > 0 ? `: cámbialo en ${distintos.join(' y ')}` : ''}`
+              : 'Pendiente: dime cuál es el bueno y lo pones igual en todos lados'
             : o.valores[0]?.valor ?? 'El dato oficial que nos confirmes';
       filas.push({ dato: o.dato, dondeEstaDistinto: detalle, comoDebeQuedar: sugerido });
     } else if (o.faltantes.length > 0) {
@@ -219,7 +219,7 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
   }
 
   return {
-    resumen: `Encontramos ${filas.length} punto(s) donde los datos de ${nombre} están distintos o incompletos entre tus canales. Alinearlos evita que un cliente marque a un número equivocado o piense que estás cerrado.`,
+    resumen: `Encontré ${filas.length === 1 ? 'un dato' : `${filas.length} datos`} de ${nombre} que ${filas.length === 1 ? 'está distinto o incompleto' : 'están distintos o incompletos'} entre tus canales. Dejarlos iguales evita que un cliente marque a un número equivocado o piense que estás cerrado.`,
     filas,
     pasos: [
       {
@@ -242,12 +242,19 @@ export const construirTablaCorrecciones: Constructora = async (ctx) => {
 
   // Caso sin lecturas públicas ni hallazgos de discrepancia
   if (!analisis.hayLecturas && ctx.hallazgos.length === 0) {
+    const base = datosBase(ctx);
+    const tel = formatearTelefonoMx(ctx.negocio.perfil.telefono || ctx.negocio.whatsapp || null);
+    const enlace = urlPrincipalNegocio(ctx);
     const filasBase: [string, string, string][] = [
-      ['Nombre del negocio', 'Sin perfiles públicos leídos todavía', nombre],
-      ['Teléfono / WhatsApp', 'Por unificar al abrir tus perfiles', ctx.negocio.whatsapp || ctx.negocio.perfil.telefono || 'El número oficial que nos confirmes'],
-      ['Dirección / zona', 'Por unificar al abrir tus perfiles', ctx.negocio.perfil.direccion || ctx.negocio.ciudad || 'Tu dirección o zona confirmada'],
-      ['Horario', 'Por definir', ctx.negocio.perfil.horario || 'El horario oficial que nos confirmes'],
-      ['Enlace principal', 'Por agregar en tus biografías', urlPrincipalNegocio(ctx)?.url || 'El enlace de tu página o WhatsApp'],
+      ['Nombre del negocio', 'Todavía no hay perfiles que comparar', nombre],
+      ['Teléfono / WhatsApp', tel ? 'Confirmado por ti' : 'Falta', tel || 'Pendiente: el número que quieras que vea la gente'],
+      [
+        'Dirección / zona',
+        base.direccion ? 'Confirmada por ti' : 'Falta',
+        base.direccion || (base.ciudad ? `${base.ciudad} (falta la dirección exacta o tu zona de servicio)` : 'Pendiente: tu dirección o la zona donde atiendes'),
+      ],
+      ['Horario', base.horario ? 'Confirmado por ti' : 'Falta', base.horario || 'Pendiente: tus días y horas de atención'],
+      ['Enlace principal', enlace ? 'Listo' : 'Falta', enlace?.url || 'Cuando tengas tu página, ese enlace va en todas tus biografías'],
     ];
 
     const txt = [
@@ -276,7 +283,7 @@ export const construirTablaCorrecciones: Constructora = async (ctx) => {
           tipo: 'aviso',
           tono: 'info',
           texto:
-            'Todavía no pudimos leer perfiles públicos ni tu ficha de Google para comparar tus datos. Aquí te dejamos tu tabla base para que pongas exactamente lo mismo en cada lugar.',
+            'No encontré perfiles ni ficha de Google para comparar tus datos. Te dejo tu hoja de datos oficiales: cuando abras tus perfiles, copia exactamente lo mismo en cada uno.',
         },
         {
           tipo: 'tabla',
@@ -325,15 +332,31 @@ ${REGLAS_COMUNES_F}`;
     `COMPARACIÓN REAL DETECTADA ENTRE TUS CANALES:\n${resumenComparacion}`,
   );
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx, analisis.observaciones);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaCorrecciones,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 15_000),
+    esfuerzo: 'low',
+    maxTokens: 4000,
     etiqueta: 'construir:tabla_correcciones',
-    simulado: () => construirSimulado(ctx, analisis.observaciones),
+    reservaMs: 20_000,
+    maxMs: 80_000,
+    respaldo: () => respaldo,
   });
+  const filasIA = (Array.isArray(ia.dato.filas) ? ia.dato.filas : [])
+    .map((f) => ({ dato: limpiarTexto(f.dato), dondeEstaDistinto: recortarFrase(limpiarTexto(f.dondeEstaDistinto), 260), comoDebeQuedar: recortarFrase(limpiarTexto(f.comoDebeQuedar), 220) }))
+    .filter((f) => f.dato.length >= 2 && f.dato.length <= 40 && f.dondeEstaDistinto.length >= 4 && f.comoDebeQuedar.length >= 4);
+  const pasosIA = (Array.isArray(ia.dato.pasos) ? ia.dato.pasos : [])
+    .map((p) => ({ titulo: recortarFrase(limpiarTexto(p.titulo), 100), detalle: recortarFrase(limpiarTexto(p.detalle), 240) }))
+    .filter((p) => p.titulo.length >= 4 && p.detalle.length >= 6)
+    .slice(0, 5);
+  const dato: DatoCorrecciones = {
+    resumen: limpiarTexto(ia.dato.resumen).length >= 15 ? recortarFrase(limpiarTexto(ia.dato.resumen), 380) : respaldo.resumen,
+    filas: filasIA.length > 0 ? filasIA : respaldo.filas,
+    pasos: pasosIA.length > 0 ? pasosIA : respaldo.pasos,
+  };
 
   await ctx.avance('Armando tu tabla de correcciones…', 0.8);
 
@@ -362,7 +385,9 @@ ${REGLAS_COMUNES_F}`;
     ),
   ]);
 
-  const vista: BloqueVista[] = [
+  const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push(
     {
       tipo: 'aviso',
       tono: analisis.hayDiferencias ? 'riesgo' : 'bien',
@@ -379,13 +404,13 @@ ${REGLAS_COMUNES_F}`;
       titulo: 'En qué orden corregirlo',
       pasos: dato.pasos,
     },
-  ];
+  );
 
   await ctx.avance('Tabla de correcciones lista', 1);
 
   return {
     titulo: 'Qué corregir y dónde',
-    contenido: { ...dato, hayDiferencias: analisis.hayDiferencias },
+    contenido: { ...dato, hayDiferencias: analisis.hayDiferencias, deIA: ia.deIA },
     vista,
     archivos: [archivo],
     miniatura,

@@ -99,7 +99,7 @@ const entorno = {
 delete entorno.PUERTO_API;
 delete entorno.DATOS_LOCALES;
 
-const cuentas = { procesos: 0, peticiones: 0, internas: 0, vivos: 0, maxVivos: 0, escrituras: [], mayusculas: [], noCargo: [], tronaron: [], agotados: 0, matados: 0, estados: {}, cargaMs: [], memoriaMB: [] };
+const cuentas = { procesos: 0, peticiones: 0, internas: 0, vivos: 0, maxVivos: 0, escrituras: [], mayusculas: [], noCargo: [], tronaron: [], agotados: 0, matados: 0, estados: {}, cargaMs: [], memoriaMB: [], esperaMs: [], duenoMs: [] };
 const listos = [];
 const esperando = [];
 let arrancando = 0;
@@ -194,15 +194,34 @@ function reponer() {
     if (crearProceso() === null) break;
   }
 }
-function tomarProceso() {
+/**
+ * El dueño va primero en la fila de procesos (`primero`). En Vercel nada se forma: el tope de procesos es
+ * solo de esta máquina, y así no se mide como lentitud del servidor lo que es espera de aquí.
+ */
+function tomarProceso(primero = false) {
   if (MODO === 'azar') {
-    if (listos.length === 0) return new Promise((r) => esperando.push(r));
+    if (listos.length === 0) return new Promise((r) => (primero ? esperando.unshift(r) : esperando.push(r)));
     return Promise.resolve(listos[Math.floor(Math.random() * listos.length)]);
   }
   const p = listos.shift();
-  const promesa = p ? Promise.resolve(p) : new Promise((r) => esperando.push(r));
+  const promesa = p ? Promise.resolve(p) : new Promise((r) => (primero ? esperando.unshift(r) : esperando.push(r)));
   reponer();
   return promesa;
+}
+
+/** Los trabajos usan como mucho MAX_VIVOS − 1 procesos: siempre queda uno para lo que pide el dueño. */
+let internasEnCurso = 0;
+const internasEnFila = [];
+async function lugarParaTrabajo() {
+  while (MODO === 'nuevo' && internasEnCurso >= MAX_VIVOS - 1) await new Promise((r) => internasEnFila.push(r));
+  internasEnCurso++;
+  let soltado = false;
+  return () => {
+    if (soltado) return;
+    soltado = true;
+    internasEnCurso--;
+    internasEnFila.shift()?.();
+  };
 }
 
 /* ───────────── 3) El "Vercel" de mentiritas ───────────── */
@@ -212,6 +231,7 @@ let cerrando = false;
 
 function estadoFrio() {
   const prom = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
+  const p95 = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * 0.95))] : 0);
   return {
     modo: MODO,
     procesos: cuentas.procesos,
@@ -219,9 +239,13 @@ function estadoFrio() {
     maxVivos: cuentas.maxVivos,
     peticiones: cuentas.peticiones,
     internas: cuentas.internas,
+    internasVacias: cuentas.internasVacias ?? 0,
     porEstado: cuentas.estados,
     cargaMsPromedio: prom(cuentas.cargaMs),
     memoriaMBPromedio: prom(cuentas.memoriaMB),
+    esperaMsPromedio: prom(cuentas.esperaMs),
+    duenoMsPromedio: prom(cuentas.duenoMs),
+    duenoMsP95: p95(cuentas.duenoMs),
     agotados: cuentas.agotados,
     sinCrear: cuentas.sinCrear ?? 0,
     matados: cuentas.matados,
@@ -270,8 +294,14 @@ const servidor = http.createServer(async (req, res) => {
   const trozos = [];
   for await (const t of req) trozos.push(t);
   const cuerpo = Buffer.concat(trozos);
-  const p = await tomarProceso();
+  const soltar = interna ? await lugarParaTrabajo() : () => {};
+  const p = await tomarProceso(!interna);
   p.usado = true;
+  if (MODO === 'nuevo') p.hijo.once('exit', soltar);
+  // Lo que esperó aquí por un proceso libre (límite de esta máquina; en Vercel no existe) va aparte.
+  const espera = Date.now() - inicio;
+  cuentas.esperaMs.push(espera);
+  const tomado = Date.now();
 
   let reloj = null;
   if (MODO === 'nuevo') {
@@ -299,17 +329,25 @@ const servidor = http.createServer(async (req, res) => {
     const clave = `${r.statusCode}`;
     cuentas.estados[clave] = (cuentas.estados[clave] ?? 0) + 1;
     if (!res.destroyed) res.writeHead(r.statusCode ?? 502, r.headers);
+    let respuesta = '';
     r.on('data', (trozo) => {
+      if (interna && respuesta.length < 200) respuesta += trozo;
       if (!res.destroyed) res.write(trozo);
     });
     r.on('end', () => {
       if (!res.destroyed) res.end();
-      anotar(`[${p.pid}] ${req.method} ${u.pathname}${u.search.replace(/[?&]__ruta=[^&]*/, '')} → ${r.statusCode} en ${Date.now() - inicio} ms`);
+      soltar();
+      // Una llamada interna que no encontró nada que correr es una invocación desperdiciada.
+      if (interna && /"tomo"\s*:\s*false/.test(respuesta)) cuentas.internasVacias = (cuentas.internasVacias ?? 0) + 1;
+      const ms = Date.now() - tomado;
+      if (!interna) cuentas.duenoMs.push(ms);
+      anotar(`[${p.pid}] ${req.method} ${u.pathname}${u.search.replace(/[?&]__ruta=[^&]*/, '')} → ${r.statusCode} en ${ms} ms${espera > 50 ? ` (antes esperó ${espera} ms un proceso libre)` : ''}`);
     });
   });
   arriba.on('error', (e) => {
+    soltar();
     cuentas.estados.cortada = (cuentas.estados.cortada ?? 0) + 1;
-    anotar(`[${p.pid}] ${req.method} ${u.pathname} → sin respuesta (${e.message}) en ${Date.now() - inicio} ms`);
+    anotar(`[${p.pid}] ${req.method} ${u.pathname} → sin respuesta (${e.message}) en ${Date.now() - tomado} ms`);
     if (!res.headersSent && !res.destroyed) res.writeHead(502, { 'content-type': 'application/json' }).end('{"error":{"codigo":"cortada","mensaje":"La función se cortó."}}');
   });
   // Si quien llama se va, la invocación NO se cancela (Vercel no cancela por omisión).

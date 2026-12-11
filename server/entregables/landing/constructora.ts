@@ -48,6 +48,7 @@ import {
   type Canal,
   type HechosNegocio,
   type PistaGiro,
+  avisoDelComentario,
 } from './textos';
 
 /* ═══════════════════════════ Datos confirmados del negocio ═══════════════════════════ */
@@ -412,7 +413,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
         {
           id: 'plazo',
           etiqueta: '¿Cuándo te gustaría empezar?',
-          etiquetaCorta: 'Para empezar',
+          etiquetaCorta: 'Inicio',
           tipoCampo: 'opciones',
           opciones: [opcion('Lo antes posible'), opcion('Este mes'), opcion('En 1 a 3 meses'), opcion('Solo estoy explorando')],
           placeholder: null,
@@ -636,7 +637,7 @@ function construirSimuladoLanding(
       ctaSecundario: datos.whatsapp && !quitarCotizador ? 'Escribir por WhatsApp' : null,
     },
     queHacemos: {
-      titulo: formal ? `Sobre ${datos.nombre}` : `¿Por qué ${datos.nombre}?`,
+      titulo: datos.nombre.length > 26 ? (formal ? 'Quiénes somos' : '¿Por qué elegirnos?') : formal ? `Sobre ${datos.nombre}` : `¿Por qué ${datos.nombre}?`,
       introduccion: recortarFrase(intro.join(' '), 258),
       puntos,
     },
@@ -772,7 +773,12 @@ function aplicarCandadosYEnsamblar(
       titular: heroeSeguro.titular.trim(),
       subtitulo: heroeSeguro.subtitulo.trim(),
       ctaPrincipal: seguro(heroeSeguro.ctaPrincipal, respaldo.heroe.ctaPrincipal),
-      ctaSecundario: sinWhatsapp ? null : heroeSeguro.ctaSecundario?.trim() || null,
+      // El segundo botón SIEMPRE abre WhatsApp: su texto tiene que decirlo.
+      ctaSecundario: sinWhatsapp
+        ? null
+        : /whats\s*app/i.test(heroeSeguro.ctaSecundario ?? '') && (heroeSeguro.ctaSecundario ?? '').trim().length <= 26
+          ? (heroeSeguro.ctaSecundario ?? '').trim()
+          : 'Escribir por WhatsApp',
     },
     queHacemos: {
       titulo: seguro(ia.queHacemos.titulo, respaldo.queHacemos.titulo),
@@ -937,8 +943,9 @@ const SISTEMA_LANDING = [
   '- Español de México, de tú, cálido y claro, como lo diría el dueño. Sin tecnicismos ni frases vacías («soluciones integrales», «calidad y servicio», «tu mejor opción»).',
   '- Título (heroe.titular): qué vende, concreto, de 3 a 9 palabras. Que se entienda en 5 segundos. No uses el eslogan si no dice qué vende.',
   '- Subtítulo: para quién es y qué hacer ahora (cotizar en un minuto por WhatsApp si hay WhatsApp; si no, armar su solicitud).',
-  '- Botones cortos con verbo: «Cotiza tu pastel», «Pide tu cotización».',
+  '- Botones cortos con verbo: «Cotiza tu pastel», «Pide tu cotización». El botón secundario (heroe.ctaSecundario) siempre abre WhatsApp: «Escríbenos por WhatsApp»; null si no hay WhatsApp.',
   '- Razones (queHacemos.puntos): solo hechos que estén en los datos (sus reseñas reales, lo que dijo el dueño, cómo se cotiza). Nada de «años de experiencia», «los mejores», «garantía», «envío gratis», «entrega el mismo día» si no viene en los datos.',
+  '- Cada razón dice algo distinto y útil para el cliente; ninguna repite el título, la ciudad o la introducción. Con pocos datos, mejor 2 razones fuertes (por ejemplo, cómo se pide y qué pasa después) que 4 de relleno.',
   '- Preguntas frecuentes: las que de verdad haría un cliente de este giro (4 a 6). Si la respuesta no está en los datos (tiempos, envíos, anticipos, formas de pago, garantías), responde con honestidad que depende y que lo confirmen por mensaje.',
   '- Cotizador: de 3 a 5 preguntas propias de este giro, en el orden en que un cliente las contestaría. Usa «opciones» (3 a 6 opciones cortas) cuando se pueda; «texto» para describir; «fecha» solo si hay un evento o entrega. Cada pregunta lleva etiquetaCorta («Personas», «Fecha del evento») para el mensaje.',
   '- Si hay productos confirmados, la primera pregunta del cotizador ofrece esos productos como opciones, con el nombre tal cual.',
@@ -998,6 +1005,7 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   // IA con tope de tiempo propio: si no termina, la página se arma con los datos confirmados.
   let datoIA: LandingIA = respaldo;
   let armadoSinIA = false;
+  let textosReescritos = false;
   const inicioIA = Date.now();
   if (ctx.quedaMs() > 50_000) {
     await ctx.avance('Escribiendo los textos de tu página…', 0.3);
@@ -1014,6 +1022,7 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
         simulado: respaldo,
       });
       datoIA = dato;
+      textosReescritos = uso.modelo !== 'simulado';
       ctx.bitacora('Textos de la landing listos', { segundos: Math.round((Date.now() - inicioIA) / 1000), uso });
     } catch (err) {
       armadoSinIA = true;
@@ -1102,6 +1111,8 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
       texto: 'Esta versión la armé solo con tus datos confirmados. Si quieres textos más a tu medida, toca «Hazlo de nuevo».',
     });
   }
+  const avisoComentario = avisoDelComentario(ctx.instruccion, textosReescritos);
+  if (avisoComentario) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoComentario });
   vista.push({ tipo: 'aviso', tono: 'info', texto: `Trae ${resumenTrae}. Nada se publica sin tu confirmación final.` });
   if (archivoQr) {
     vista.push({

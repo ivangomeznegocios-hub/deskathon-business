@@ -1,204 +1,312 @@
 # Hallazgos del carril H (pruebas de integración)
 
-Cómo se probó: servidor real `PUERTO_API=8789 PAUSA_SIMULADA_MS=400 npx tsx server/dev.ts` (IA **simulada**: la
-llave sigue vacía) + interfaz `PUERTO_WEB=5189`, abierta **sin** `?simulado`. El recorrido del dueño se hizo con el
-navegador de Deska (la app dentro de un marco exacto de 390 × 844, porque el modo celular de la herramienta deja el
-ancho en 980). Las capturas de evidencia salen de Chrome sin ventana a 390 × 844 (×2) y 1100 × 720, con el mismo
-negocio abierto por `?n=<id>` (scripts en `tmp/H/cdp.mjs`, `tmp/H/foto.mjs` y `tmp/H/escaneo.mjs`, que abre cada
-cámara y busca imágenes rotas, cosas fuera de pantalla, tecnicismos y botones chicos).
+Cómo se probó: servidor real en `PUERTO_API=8789` (IA **simulada**) + interfaz `PUERTO_WEB=5189`, abierta **sin**
+`?simulado`. El recorrido del dueño se hizo con el navegador de Deska (la app dentro de un marco exacto de 390 × 844,
+porque el modo celular de la herramienta deja el ancho en 980) y con Chrome sin ventana a 390 × 844 (×2) y
+1100 × 720 para las capturas (scripts en `tmp/H/`: `cdp.mjs`, `foto.mjs`, `escaneo.mjs` —abre cada cámara y busca
+imágenes rotas, cosas fuera de pantalla, tecnicismos y botones chicos— y `platicar.mjs`, que contesta la plática por
+la API con un guion).
 
-1.ª pasada (celular, 16:12–16:40): "Vendo pasteles para bodas, se llama Dulce Lupita". Ese negocio se perdió a las
-16:40 porque mi servidor se apagó solo (límite de 30 min de los procesos en segundo plano; datos en memoria).
+- 1.ª pasada (celular, 16:12–16:55): "Vendo pasteles para bodas, se llama Dulce Lupita". **Ojo:** mi servidor de esa
+  pasada se arrancó a las 16:10 sin `watch`, así que corrió con el código de las 16:10.
+- 2.ª pasada (panel 1100 × 720, 16:52–17:00): "Vendo tamales ricos" + casos raros (mismo servidor de las 16:10).
+- Re-pruebas con el código de las 17:06 (servidor nuevo): "Vendo pasteles para bodas, se llama Pastelería Doña Chela"
+  (sin la palabra "Dulce Lupita" para no caer en el modo de ejemplo) y "Vendo tamales ricos" sin nombre.
+- 3.ª pasada con **IA real** (17:18–17:33, código de las 17:16): una taquería real y pública del Centro de la CDMX
+  ("Tenemos una taquería en el Centro de la Ciudad de México, se llama Los Cocuyos"). **No se publicó nada.**
+  Costo de IA de toda la pasada: **US$3.22** (71 llamadas). Lecturas reales: Instagram, Facebook y Google Maps.
 
-**Resumen: 2 GRAVES · 5 MEDIOS · 16 DETALLES** (16:45)
+**Resumen (17:45): 0 GRAVES abiertos · 6 MEDIOS abiertos (H-10, H-12 y H-37 solo pasan sin llave) · 13 DETALLES abiertos · 17 arreglados**
+(arreglados: H-01, H-02, H-03, H-04, H-06, H-07, H-08, H-09, H-11, H-17, H-18, H-22, H-23, H-28, H-29, H-30, H-32)
 
 ---
 
 ## GRAVES
 
 ### H-01 · [GRAVE] La ciudad se guarda tal cual la escribe el dueño y queda rota en el logo, el manual, la semana 1, los anuncios y la ficha de Google
+**Arreglado 17:04.** Con el código de las 17:02, "Estamos en Puebla, en la colonia La Paz" queda como ciudad "Puebla"
+y "Colonia La Paz, Puebla" pasa a la dirección de la ficha. Ninguna imagen ni texto trae la frase (`tmp/H/estado4.json`).
 - Dónde: plática con la Gerenta (celular) → todos los entregables.
 - Pasos: 1. Empezar con "Vendo pasteles para bodas, se llama Dulce Lupita". 2. A "¿En qué ciudad está tu negocio?"
-  contestar por escrito como lo haría un dueño: "Estamos en Puebla, en la colonia La Paz". 3. Seguir la plática.
-- Esperaba: ciudad = "Puebla" (y quizá la colonia aparte).
-- Pasó: `negocio.ciudad` = "Estamos en Puebla, en la colonia La Paz" y se cuela en **40 lugares**:
-  - En el llamado: "Atiendes en **Estamos en Puebla, en la colonia La Paz**: que te encuentren en Google Maps…".
-  - Petición de Visibilidad: "Busca en Google "pastelería para bodas y eventos en Estamos en Puebla, en la colonia La Paz"…".
-  - **Dentro de las imágenes** (no se pueden corregir a mano): las 3 propuestas de logo dicen
-    "PASTELERÍA · ESTAMOS EN PUEBLA, EN" (cortado), el manual de marca lo repite en el logo y en "Textos",
-    la semana 1 ("…cuidamos cada detalle en Estamos en Puebla, en la colonia La Paz"), anuncios ("Atendemos en
-    Estamos en Puebla, en la colonia La Paz"), la landing ("Estamos en Pue…" en la etiqueta de arriba).
-  - En textos copiables: textos de marca (3), ficha de Google, búsquedas objetivo (9), texto para asistentes,
-    perfiles de redes (8), historias, tabla de correcciones.
-- Evidencia: `tmp/H/arch/propuesta-logo-a-dulce-lupita.png`, `propuesta-logo-b-…png`, `01-lunes.jpg`,
-  `anuncio-01.jpg`, `manual-de-marca-dulce-lupita-vista.png`; datos completos en `tmp/H/estado1.json`.
-- De quién es: **B** (guion de la Gerenta sin llave: guarda la respuesta libre completa como ciudad; ya existe la
-  lista cerrada de ciudades para la frase, usarla también aquí y, si no hay ciudad reconocible, no guardarla).
-  Con IA real hay que confirmar que `actualizarNegocio` reciba solo la ciudad. Las constructoras (E, F, D) podrían
-  además no meter `ciudad` en imágenes si trae más de ~3 palabras, pero la raíz es B.
+  contestar por escrito: "Estamos en Puebla, en la colonia La Paz". 3. Seguir la plática.
+- Pasó (código de las 16:10): `negocio.ciudad` = "Estamos en Puebla, en la colonia La Paz" en 40 lugares, también
+  dentro de las imágenes (logo "PASTELERÍA · ESTAMOS EN PUEBLA, EN", manual, semana 1, anuncios, landing).
+- Evidencia: `tmp/H/arch/propuesta-logo-a-dulce-lupita.png`, `tmp/H/estado1.json`. De quién es: B.
 
-### H-09 · [GRAVE] La landing (sin llave) usa la frase cruda del dueño como titular: "Vendo pasteles para bodas, se llama Dulce Lupita"
-- Dónde: ficha "Tu página" (vista previa) y la página publicada `/s/dulce-lupita`, 390 × 844.
-- Pasos: recorrido normal con la frase "Vendo pasteles para bodas, se llama Dulce Lupita"; abrir la ficha de la página.
-- Esperaba: titular y textos con el giro ("Pastelería para bodas y eventos") o lo que vende, escritos como negocio.
-- Pasó: titular H1 **"Vendo pasteles para bodas, se llama Dulce Lupita"**; debajo "En Dulce Lupita te ayudamos con
-  **vendo pasteles para bodas, se llama Dulce Lupita** en Estamos en Puebla…"; "Qué hacemos: …nos dedicamos a vendo
-  pasteles para bodas, se llama Dulce Lupita"; en servicios igual. **8 veces** en el HTML. Es el entregable estrella:
-  publicarlo así es publicar algo que el dueño no diría (y yo sí lo publiqué en la prueba: el botón no lo frena).
-- Evidencia: `tmp/H/p8-landing-borrador-390.png`, `tmp/H/p9-publica-390-menu.png`. Código:
-  `server/entregables/landing/constructora.ts:102` (`queVende = perfil.queVende || negocio.frase || …`): poner
-  `negocio.giro` antes que la frase. Lo mismo en `liga-unica.ts:274`.
-- De quién es: **D** (`[H → D]`, lo atiende D2).
+### H-09 · [GRAVE] La landing (sin llave) usa la frase cruda del dueño como titular
+**Arreglado 17:04.** Con el código de las 17:02 el titular dice "Vendemos pasteles para bodas" y el texto "En
+Pastelería Doña Chela vendemos pasteles para bodas. Estamos en Puebla." Queda un resto chico: el título de la pestaña
+(`<title>`) dice "Pastelería Doña Chela · **Vendo** pasteles para bodas en Puebla" (primera persona, lo que sale en
+Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: D.
+- Pasó (código de las 16:10): H1 "Vendo pasteles para bodas, se llama Dulce Lupita", 8 veces en el HTML.
+  Evidencia: `tmp/H/p8-landing-borrador-390.png`, `tmp/H/p9-publica-390-menu.png`.
 
 ## MEDIOS
 
-### H-02 · [MEDIO] Ficha de Google (sin llave): "En Dulce Lupita nos dedicamos a vendo pasteles para bodas, se llama dulce lupita…"
-- Dónde: ficha de Visibilidad → "Tu ficha de Google lista" (textos copiables).
-- Pasos: recorrido normal con la frase de arriba (sin decir qué vende aparte).
-- Esperaba: descripción con el giro ("pastelería para bodas y eventos") y servicios reales o ninguno.
-- Pasó: descripción "En Dulce Lupita nos dedicamos a **vendo pasteles para bodas, se llama dulce lupita** en …" y
-  "Servicios: **Vendo pasteles para bodas, se llama Dulce Lupita**". Es uno de los 4 imprescindibles y se copia tal cual.
-- Evidencia: `tmp/H/estado1.json` (entregable `ficha_google`); código: `server/entregables/google/ficha.ts:40`
-  (`queVende = perfil.queVende || negocio.frase`): usar `negocio.giro` antes que la frase, y sin servicios si no hay.
-- De quién es: **F** (`[H → F]`, lo atiende F2).
+### H-25 · [MEDIO] Si el dueño deja para después "¿Dónde atiendes?", la Gerenta afirma "Vendes en línea" y Redes afirma lo contrario
+- Dónde: llamado ("Tu equipo de hoy") y ficha "Las redes que te convienen". Visto en panel 1100 × 720 y re-probado con
+  el código de las 17:06 (`tmp/H/estado6.json`).
+- Pasos: 1. "Vendo tamales ricos". 2. "Solo uso WhatsApp". 3. "Después" a "¿Dónde atiendes?" y a "¿A quién le vendes?".
+- Esperaba: que no afirme nada que el dueño no dijo ("Que te encuentren cuando te buscan en Google").
+- Pasó: motivo de Visibilidad **"Vendes en línea: vamos a ver que aparezcas…"** y, en Redes, "te falta Instagram y
+  Facebook, que a **un negocio local que le vende a personas** le ayuda mucho". Dos datos inventados y contradictorios.
+- Evidencia: `tmp/H/p16-tras-despues-1100.png`, `tmp/H/pan-08.png`. Código: `server/platica/reglas.ts:544` (rama
+  `else` cuando `tipo` es null) y `server/hormigas/redes.ts:65` (valor por defecto de `redesSugeridas`).
+- De quién es: **B** (motivo sin afirmar el tipo) + **C** (texto de Redes sin afirmar el tipo cuando no se sabe).
+- Re-prueba 17:41 (código de las 17:40): **lo de Redes ya quedó** ("…que a un negocio como el tuyo le ayuda mucho");
+  el motivo de la Gerenta sigue diciendo "Vendes en línea" (`server/platica/reglas.ts:544`, sin cambios desde las 17:01).
+
+### H-26 · [MEDIO] Negocio sin nombre: todo sale a nombre de "Tu negocio" (logo, semana 1, página, registro, búsquedas)
+- Dónde: todos los entregables. Re-probado con el código de las 17:06 (`tmp/H/estado6.json`).
+- Pasos: 1. "Vendo tamales ricos". 2. A "¿Cómo se llama tu negocio?" contestar "todavía no le he puesto nombre" (o
+  tocar "Todavía no tiene nombre"). 3. Seguir.
+- Esperaba: que la Gerenta no usara un nombre que no existe: o pedirlo antes de dibujar el logo y la página, o usar
+  "Tamales ricos" como nombre provisional diciéndolo claramente.
+- Pasó: 23 textos y las imágenes usan "Tu negocio" como si fuera el nombre: 3 propuestas de logo
+  `propuesta-logo-a-tu-negocio.png` ("¿Cuál dirección representa mejor a Tu negocio?"), semana 1 "¡Hola! Somos Tu
+  negocio.", bio "En Tu negocio nos dedicamos a tamales ricos", registro de marca "Busca "Tu negocio" en el IMPI",
+  "Escribe tu nombre siempre igual ("Tu negocio")", página `pagina-tu-negocio.html` (liga `/s/tu-negocio`), y la
+  cámara de Google pide: **Busca en Google "tu negocio" y mándame una captura**.
+- Evidencia: `tmp/H/pan-03.png` (logos), `tmp/H/pan-16.png` (liga `/s/tu-negocio`), `tmp/H/estado6.json`.
+- De quién es: **Coordinador** (decidir qué nombre usan las constructoras cuando no hay) + **E** (logo, textos,
+  manual), **F** (semana 1, historias, perfiles, asistentes), **D** (página), **C** (petición de Google y registro).
+- Re-prueba 17:41 (código de las 17:40), `tmp/H/estado7.json`: **el logo ya no se dibuja** ("Tu logo lleva el nombre de
+  tu negocio. En cuanto me lo digas, te dibujo tres propuestas") y Google ya pide buscar "tamales ricos". Siguen 33
+  textos con "Tu negocio" y archivos `…-tu-negocio`: semana 1 ("¡Hola! Somos Tu negocio."), perfiles (6), búsquedas (4),
+  registro (3), manual, plantillas, página (`pagina-tu-negocio.html`) y liga única.
+
+### H-36 · [MEDIO] Con IA real, la lectura de Google Maps falla y las 3 cámaras de Google quedan en gris
+- Dónde: Visibilidad, taquería real (pasada con IA real, 17:19).
+- Pasó: bitácora del servidor: "Google Maps: busqué "Los Cocuyos Ciudad de México" y El lector no pudo leer este
+  perfil..". "Tu ficha de Google", "Reseñas" y "Pedir reseñas" quedan en gris ("Hoy no pude buscar tu ficha en Google
+  Maps") y le piden captura al dueño. Para una taquería es la parte que más pesa (Google y reseñas es imprescindible).
+  Instagram y Facebook sí se leyeron (970 y 6,626 seguidores). No repetí la lectura para no gastar Apify.
+- Esperaba: la ficha y sus reseñas, o un motivo claro en la bitácora.
+- Evidencia: `tmp/H/servidor5.log` línea 54; `tmp/H/estado-real1.json`. El mensaje sale de
+  `server/herramientas/apify.ts:152`, que no guarda el estado ni el error del lector: conviene registrarlos para saber
+  si fue la entrada (nombre + ciudad), el actor o la cuenta.
+- De quién es: **C**.
+
+### H-37 · [MEDIO · solo sin llave] Un negocio de tamales sale con eslogan y textos de tacos
+- Dónde: Marca → "Eslogan, descripciones y voz", tipografías, semana 1. Re-prueba 17:41, IA simulada, "Vendo tamales ricos".
+- Esperaba: textos sobre tamales, o genéricos de comida.
+- Pasó: eslogan **"Tacos con sabor de barrio"**, bio "Tacos con sabor de barrio. Tamales ricos.", descripción "Tamales ricos.
+  **Preparamos tacos con sazón de casa** para tu comida…", y en la semana 1 "Tamales ricos. Tacos con sabor de barrio."
+  Es decir, le atribuye al negocio algo que no vende.
+- Causa: `server/render/giros.ts:110` mete en el grupo "taqueria" a tamal, torta, pozole, gordita, quesadilla, fonda,
+  elote y birria, y `server/entregables/marca/voz.ts:70` le da a ese grupo esloganes y oficio solo de tacos. Pasa sin
+  llave y, si con llave la IA no alcanza, cuando caiga a las reglas.
+- Evidencia: `tmp/H/estado7.json` (entregables `textos_marca`, `paleta`, `semana1`).
+- De quién es: **E** (esloganes del grupo que hablen de "antojitos" o usen lo que vende).
 
 ### H-03 · [MEDIO] Al recargar durante la plática (celular) el cajón queda cerrado y no hay píldora: no se ve la conversación
-- Dónde: plática con la Gerenta, 390 × 844.
+**Arreglado 17:15.** Recargué en plena plática a 390 × 844 ("Hago pan de muerto en Toluca"): vuelve con el cajón abierto,
+la pregunta y sus 3 botones (`tmp/H/p17-tras-recarga-390.png`).
+- Dónde: plática con la Gerenta, 390 × 844 (código web de las 16:20).
 - Pasos: 1. Empezar el negocio. 2. Con las tarjetas "¿es tu negocio?" sin contestar, recargar la página.
 - Esperaba: volver al mismo punto (la plática abierta, con las tarjetas pendientes).
-- Pasó: solo se ve el hormiguero en la superficie y la Gerenta en el dock con "?". Sin píldora guía ni plática; el
-  texto visible es "Dulce Lupita --/100 Modo tranquilo Resumen ? Gerenta". Hay que adivinar que se toca la Gerenta.
-- Evidencia: `tmp/H/p1-platica-390.png`.
-- De quién es: **A2** (al retomar en etapa `platica`, abrir el cajón de la Gerenta o mostrar la píldora "Te estoy
-  esperando en la plática [Seguir]").
+- Pasó: solo se ve el hormiguero en la superficie y la Gerenta en el dock con "?". Sin píldora guía ni plática.
+- Evidencia: `tmp/H/p1-platica-390.png`. De quién es: **A2** (lo tomó A3).
 
-### H-10 · [MEDIO] Mandas la captura (o una foto) que te pidieron, la hormiguita dice "Dame un momento" y nunca vuelve; la ficha la sigue pidiendo
+### H-10 · [MEDIO · solo sin llave] Mandas la captura (o una foto) que te pidieron, la hormiguita dice "Dame un momento" y nunca vuelve; la ficha la sigue pidiendo
 - Dónde: ficha "Plantillas de publicación e historia" (Marca), 390 × 844; igual con una foto por el clip del mini-chat.
 - Pasos: 1. Abrir una cámara en gris que pide captura. 2. "Subir captura" con una imagen. 3. Esperar 1 min.
 - Esperaba: que la hormiguita conteste qué vio (o que no la pudo leer y qué hacer) y que la petición se cierre.
-- Pasó: queda "Tú: Aquí va mi captura." → "Marca: ¡Gracias! Con eso ya puedo revisarlo. Dame un momento." y ya.
-  La revisión corre (bitácora: "No se alcanzó a leer la captura") pero no deja mensaje; la cámara sigue gris con
-  "Esta vez no alcancé a revisarlo a fondo" + "Si nos mandas una captura… [Subir captura]", y su etiqueta viva se
-  queda pegada en **"Leyendo lo que tienes…"** aunque la revisión ya terminó (`actividad.marca = null`).
+- Pasó: "Tú: Aquí va mi captura." → "Marca: ¡Gracias! Con eso ya puedo revisarlo. Dame un momento." y ya. La revisión
+  corre (bitácora: "No se alcanzó a leer la captura") pero no deja mensaje; la cámara sigue gris pidiendo captura y su
+  etiqueta viva se queda pegada en **"Leyendo lo que tienes…"** aunque la revisión ya terminó.
 - Evidencia: `tmp/H/p6-plantillas-captura-390.png`, `tmp/H/p6-plantillas-chat-390.png`.
-- De quién es: **Coordinador** (la etiqueta: en una segunda vuelta sobre una cámara que ya tiene solución,
-  `cerrarCamara` en `server/orquesta/index.ts` solo limpia `etiqueta/progreso` si estaba en revisión, y el aviso
-  "Leyendo lo que tienes…" de `server/hormigas/comun.ts:519` sí se la puso) + **C** (decir algo al cerrar la segunda
-  vuelta: "Ya vi tu captura: …" o "No alcancé a leerla, ¿me mandas otra más clara?"). Sin llave nunca puede leerla;
-  con IA real no lo pude probar.
+- De quién es: **Coordinador** (`cerrarCamara` en `server/orquesta/index.ts` solo limpia la etiqueta si la cámara
+  estaba en revisión; "Leyendo lo que tienes…" sale de `server/hormigas/comun.ts:519`) + **C** (decir algo al cerrar
+  la segunda vuelta). Sin llave nunca puede leerla.
+- **Con IA real (17:26) sí funciona:** subí una imagen que no era la ficha a "Tu ficha de Google" y Visibilidad contestó
+  en 9 s: "Creo que se adjuntó otra imagen: me llegó un fondo de colores y no se ve tu ficha de Google Maps. ¿Me mandas
+  otra vez la captura de tu ficha, o mejor su enlace? Si hoy no puedes, no pasa nada…". Queda abierto solo sin llave.
 
 ### H-11 · [MEDIO] Fichas de Infraestructura en celular: la insignia "Esperando tu visto bueno" se sale de la pantalla
+**Arreglado 17:13.** El escaneo de las 24 cámaras a 390 × 844 ya no encuentra nada fuera de pantalla; el regreso es solo
+"‹" y las insignias caben (`tmp/H/cel4-20.png`, `tmp/H/cel4-reporte.txt`).
 - Dónde: encabezado de las 5 fichas de Infraestructura (página, cotizador, WhatsApp, liga, dominio), 390 × 844.
 - Pasó: el botón "‹ Infraestructura" ocupa media fila, el título se aprieta en 3 renglones y la insignia termina en
-  x = 419 px (corta: "Esperando tu visto bue…"). En Visibilidad la insignia queda pegada al borde.
-- Evidencia: `tmp/H/esc390b-20.png` (y `esc390-14.png` para Visibilidad).
-- De quién es: **A2** (en celular, botón de regreso solo con flecha o insignias debajo del título a todo lo ancho).
+  x = 419 px (cortada). En Visibilidad la insignia queda pegada al borde.
+- Evidencia: `tmp/H/esc390b-20.png` (y `esc390-14.png`). De quién es: **A2** (lo tomó A3).
 
-### H-12 · [MEDIO] Resumen del negocio de ejemplo sin llave: competidores con fuente example.com, "Tú: hace 47 días" y un cierre que no cuadra
-- Dónde: Resumen, 390 × 844, negocio "Dulce Lupita" con IA simulada.
-- Pasó: "Cómo vas contra tu competencia" muestra La Casa del Pastel, Azúcar y Canela y Tartas Sofía con
-  "Fuente: example.com/…" y botón "Ver su página" a example.com. En la comparación dice del dueño
-  "Última publicación: **Hace 47 días**", dato que esta revisión **no** midió (la cámara de frecuencia quedó gris:
-  "No pude ver cuándo publicaste por última vez"). El cierre dice "Empieza por publicar tu página y tu semana 1"
-  cuando la página ya estaba publicada.
-- Causa: `server/platica/resumen.ts:170` usa `COMPETIDORES_DEMO` y `CIERRE_RESUMEN_DEMO` de `shared/ejemplo.ts` cuando
-  el negocio es el de ejemplo. Si la demostración se da sin llave con "Dulce Lupita", esto es lo que se verá.
-- De quién es: **B** (sin llave: sin competidores inventados o marcados como "ejemplo", y cierre por reglas según el
-  estado real).
+### H-12 · [MEDIO · solo sin llave] Resumen del negocio de ejemplo sin llave: competidores con fuente example.com, datos del dueño que no se midieron y un cierre que no cuadra
+- Dónde: Resumen, 390 × 844. Se activa con **cualquier frase que contenga "dulce lupita"** (`esDemo` en
+  `server/platica/resumen.ts:93` y `gerenta.ts`), o sea, si en la demostración alguien escribe el ejemplo.
+- Pasó: "Cómo vas contra tu competencia" muestra La Casa del Pastel, Azúcar y Canela y Tartas Sofía con "Fuente:
+  example.com/…" y botón "Ver su página" a example.com. En la columna "Tú" pone **1,240 seguidores en Instagram** y
+  **"Hace 47 días"**, datos que esta revisión no midió (no dimos Instagram). El cierre dice "Empieza por publicar tu
+  página y tu semana 1" con la página ya publicada.
+- Evidencia: `tmp/H/p10-resumen-390-c.png`. Código: `server/platica/resumen.ts:170` (`COMPETIDORES_DEMO`,
+  `CIERRE_RESUMEN_DEMO` de `shared/ejemplo.ts`).
+- De quién es: **B** (sin llave: sin competidores de ejemplo, o marcados "ejemplo"; cierre por reglas según el estado).
+- Nota 17:40: los competidores y el cierre de ejemplo están solo en la rama simulada (`server/platica/resumen.ts:260`);
+  con la llave puesta el resumen busca de verdad. Además `tuSinInventar` (nuevo) cambia por "Sin dato" las cifras del
+  dueño que no se midieron. Importa solo si la demostración se da sin llave.
+
+### H-02 · [MEDIO] Ficha de Google (sin llave): "nos dedicamos a vendo pasteles para bodas, se llama dulce lupita"
+**Arreglado 17:04.** Con el código de las 17:02: "Pastelería Doña Chela ofrece pasteles para bodas en Puebla…" y
+"Servicio: Pasteles para bodas". Con el código de las 17:06 tampoco hay frase cruda en textos de marca ni en el texto
+para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `server/entregables/marca/textos.ts:43` y
+`server/entregables/google/asistentes.ts:38` todavía usan `negocio.frase` si el giro queda vacío (así salió a las
+17:04: "En Pastelería Doña Chela nos dedicamos a vendo pasteles para bodas, se llama…"). De quién es: F (y E).
 
 ## DETALLES
 
-### H-04 · [DETALLE] El nombre del negocio se corta en la barra del celular ("Dulce Lup…")
-- Dónde: barra superior, 390 × 844, con puntaje de 2 cifras. Evidencia: `tmp/H/p3-llamado-recarga-390.png`.
-- Nota 16:40: en `esc390b-20.png` ya sale completo; confirmar en la siguiente pasada. De quién es: A2.
+### H-28 · [DETALLE] Resumen en celular: las filas del "orden de ataque" miden 416 px en una pantalla de 390
+**Arreglado 17:44:** las filas ya terminan en x = 376 dentro de la lista (sin desbordarse).
+- `.ataque__fila` va de x = 14 a 430: se corta el borde derecho de cada tarjeta y la flechita (x = 401–419) no se ve.
+  Evidencia: `tmp/H/p10-resumen-390-b.png`. De quién es: A2.
 
-### H-05 · [DETALLE] Anuncio 1: recuadro rosa vacío en la mitad de abajo de la imagen
-- Dónde: "Tus anuncios listos" → `anuncio-01.jpg`. Pasó: el marco donde iría la foto queda vacío (no hay fotos del
-  dueño). Se ve sin terminar. Evidencia: `tmp/H/arch/anuncio-01.jpg`. De quién es: F.
+### H-29 · [DETALLE] Dock en celular con 6 hormiguitas: la sexta (Publicidad, con "?") queda entera fuera de la pantalla
+**Arreglado 17:38:** con 6 hormiguitas las seis caben en 390 px (Publicidad en x = 327–387; `tmp/H/p19-recarga-resumen-390.png`).
+- Tras activar Publicidad, su botón empieza en x = 390: no asoma nada que invite a deslizar y es justo la que "te
+  necesita". Evidencia: `tmp/H/p11-dock-390.png`. De quién es: A2.
 
-### H-06 · [DETALLE] Semana 1, viernes: "3 detalles que marcan la diferencia" sin los 3 detalles en la imagen
-- Dónde: `05-viernes.png`. La tarjeta promete 3 detalles; el resto queda en blanco. Evidencia: `tmp/H/arch/05-viernes.png`.
-  De quién es: F.
+### H-30 · [DETALLE] "Descargar todo mi paquete" dice "Ahí viene todo lo que ya aprobaste", pero trae los 20 entregables
+**Arreglado 17:44:** ahora dice "Ahí viene todo lo que te dejamos hecho, en una carpeta por hormiguita". (Sigue sin hoja
+"Léeme" en la raíz del ZIP; queda como sugerencia.)
+- El ZIP (`tmp/H/descargas2/dulce-lupita-deskant.zip`, 51 archivos, ninguno vacío) trae todo lo que tiene versión,
+  aunque solo 2 estaban aprobados. Cambiar el texto ("todo lo que ya te dejamos listo") o filtrar. No trae una hoja
+  "Léeme" que explique las carpetas: el modo demostración sí la pone (`web/src/estado/simulado.ts:373`), el servidor real no. De quién es: A2 (texto) o Coordinador (`server/rutas/api.ts:147`).
 
-### H-07 · [DETALLE] Logo: el renglón de abajo se corta a media palabra, sin puntos suspensivos
-- "PASTELERÍA · ESTAMOS EN PUEBLA, EN". Aunque se arregle H-01, un giro o ciudad largos se cortarían igual.
-  Evidencia: `tmp/H/arch/propuesta-logo-a-dulce-lupita.png`. De quién es: E (cortar por palabra o quitar el renglón).
-
-### H-08 · [DETALLE] Tres preguntas de la Gerenta no traen "Después"
-- "¿Tienes página web?", "¿Tu marca está registrada?", "¿Quién tiene las contraseñas de tus cuentas?" traen solo
-  Sí/No/No sé; "¿A quién le vendes más?" sí trae "Después". "No sé" sirve de salida, pero es inconsistente. De quién es: B.
-
-### H-13 · [DETALLE] "No encontramos alertas de riesgo" aunque Infraestructura vio que dulcelupita.com ya está ocupado
-- Dónde: Resumen. El documento visual pone "dominio/usuario ocupado" como alerta. La consulta es real (RDAP) y cierta.
-  De quién es: C (crear la alerta `dominio_ocupado` desde la revisión de Infraestructura).
-
-### H-14 · [DETALLE] Tecnicismos en la ficha del logo
-- "…como ícono (SVG y PNG)" y "Tus archivos SVG llevan las letras convertidas a trazos: se ven exactamente iguales en
-  cualquier imprenta…". Sugerencia: "listos para imprenta y para redes". De quién es: E.
-
-### H-15 · [DETALLE] Botones de menos de 44 px en celular
-- Manija del cajón "Bajar el cajón y ver el hormiguero": 88 × 22. Chips "Sobre «Colores y tipografías»" del
-  mini-chat: 30 px de alto. Enlace de la ficha "maps.google.com/…": 41 px. Evidencia: `tmp/H/esc390-reporte.txt`.
+### H-31 · [DETALLE] El recordatorio de "Programar revisión mensual" no trae la liga para volver a tu negocio
+**Atendido por A3 (17:33), sin verificar:** la liga `URL:` solo se pone en la web publicada con https
+(`web/src/resumen/Resumen.tsx:349`); en mi prueba local (http) el `.ics` sale sin liga, como se espera. Falta verlo publicado.
+- El `.ics` (válido: mensual, 12 veces, aviso 30 min antes) dice "Abre DeskANT y toca Resumen", sin liga `?n=…`. En
+  otro celular el dueño no tiene cómo volver. Evidencia: `tmp/H/descargas3/revision-mensual-dulce-lupita.ics`.
   De quién es: A2.
 
+### H-32 · [DETALLE] Al recargar con el resumen abierto sale un marco azul de foco alrededor de "Tu resumen"
+**Arreglado 17:38:** el foco sigue en el encabezado pero ya sin marco (`tmp/H/p19-recarga-resumen-390.png`).
+- En celular, sin haber usado teclado. Evidencia: `tmp/H/p12-recarga-0.png`. De quién es: A2.
+
+### H-33 · [DETALLE] Frecuencia (IA real): "hace más de 44 meses" y "en Facebook no has publicado en más de dos meses"
+- La última de Instagram es del 30 abr 2023 (son 43 meses y pico; mejor "hace más de 3 años y medio") y la de Facebook
+  del 27 dic 2022 (casi 4 años, no "más de dos meses"). Los dos datos están bien leídos; lo que confunde es cómo se
+  dicen. Evidencia: `tmp/H/r1-frecuencia-390.png`. De quién es: C.
+
+### H-34 · [DETALLE] Cierre del resumen (IA real): "Ya tienes tu página, tu ficha de Google, tus perfiles…" sin nada aprobado
+- Antes 29 → ahora 29: nada se aprobó ni publicó, pero el cierre dice "Ya tienes tu página…". Mejor "Ya te dejamos
+  listos…; en cuanto los apruebes…". Evidencia: `tmp/H/r1-resumen-390.png`. De quién es: B.
+
+### H-35 · [DETALLE] Página (IA real): Facebook repetido en Contacto y el cotizador habla de "precios de la página" que no hay
+- En Contacto sale dos veces "Facebook @tacoscocuyos" (se confirmaron dos páginas de Facebook y la segunda se muestra
+  con el mismo usuario). El cotizador dice "Referencia con los precios de la página" sin precios en la página, y
+  "…a nuestro Instagram ." lleva un espacio antes del punto. Evidencia: `tmp/H/landing-real1.html`. De quién es: D.
+
+### H-05 · [DETALLE] Anuncio 1: recuadro rosa vacío en la mitad de abajo de la imagen
+- `anuncio-01.jpg`: el marco donde iría la foto queda vacío (no hay fotos del dueño). Evidencia:
+  `tmp/H/arch/anuncio-01.jpg`. De quién es: F.
+
+### H-06 · [DETALLE] Semana 1, viernes: "3 detalles que marcan la diferencia" sin los 3 detalles en la imagen
+**Arreglado 17:15** (el viernes ahora es "Haz tu pedido con tiempo", completo: `tmp/H/arch4/05-viernes.png`).
+- Evidencia: `tmp/H/arch/05-viernes.png`. De quién es: F.
+
+### H-07 · [DETALLE] Logo: el renglón de abajo se corta a media palabra, sin puntos suspensivos
+**Arreglado 17:15** (no se reproduce: el renglón ahora es corto, "PASTELES · PUEBLA": `tmp/H/arch4/propuesta-logo-a-pasteleria-dona-chela.png`).
+- "PASTELERÍA · ESTAMOS EN PUEBLA, EN". Ya no pasa con la ciudad (H-01), pero un giro largo se cortaría igual.
+  Evidencia: `tmp/H/arch/propuesta-logo-a-dulce-lupita.png`. De quién es: E.
+
+### H-13 · [DETALLE] "No encontramos alertas de riesgo" aunque Infraestructura vio que dulcelupita.com ya está ocupado
+- La consulta del dominio es real (RDAP) y cierta. De quién es: C.
+
+### H-14 · [DETALLE] Tecnicismos en la ficha del logo
+- "…como ícono (SVG y PNG)", "Tus archivos SVG llevan las letras convertidas a trazos". En el escaneo de las 17:00
+  siguen "SVG | PNG" en Logo y "PDF" en "Uso parejo". De quién es: E.
+
+### H-15 · [DETALLE] Botones de menos de 44 px
+- Celular: manija del cajón 88 × 22; chips "Sobre «…»" del mini-chat 30 px de alto; enlace "maps.google.com/…" 41 px.
+  Panel: liga de la página "127.0.0.1:5189/s/…" 195 × 20 (`tmp/H/pan-reporte.txt`). De quién es: A2.
+
 ### H-16 · [DETALLE] Sin llave, "Hazlo de nuevo" con comentario saca una versión 2 idéntica y no lo dice
-- Pedí "Que el eslogan hable de bodas y que no diga la colonia": versión 2 con el mismo texto. El dueño cree que no
-  le hicieron caso. Con IA real no lo pude probar. De quién es: constructoras (E en este caso); o la pantalla podría
-  avisar "sin cambios" (A2).
+- Pedí "Que el eslogan hable de bodas y que no diga la colonia": versión 2 con el mismo texto. De quién es: E (o A2
+  avisando "sin cambios"). **Con IA real sí cambia:** "Que suene más de barrio… y más corto" dio una versión 2 en
+  20 s, más corta y con "Cáele", "aquí en el Centro". Solo pasa sin llave.
 
 ### H-17 · [DETALLE] Cotizador de la página: la fecha sale "2027-03-20"
-- Mensaje armado: "- Fecha de tu evento: 2027-03-20". Mejor "20 de marzo de 2027". Evidencia: `tmp/H/p9-cotizador-390.png`.
-  De quién es: D.
+**Arreglado 17:37:** ahora dice "Fecha del evento: sábado, 20 de marzo de 2027" (`tmp/H/landing3.html`).
+- Mejor "20 de marzo de 2027". Evidencia: `tmp/H/p9-cotizador-390.png`. De quién es: D.
 
-### H-18 · [DETALLE] La página pública no tiene ícono de pestaña (404 de `/favicon.ico` en consola)
+### H-18 · [DETALLE] La página pública no tiene ícono de pestaña (404 de `/favicon.ico`)
+**Arreglado 17:36:** la página trae su ícono y al abrir el borrador real ya no hay pedidos fallidos.
 - `/s/dulce-lupita` y el borrador. De quién es: D.
 
 ### H-19 · [DETALLE] Ficha ya publicada: "Falta" junto a "Publicado"
-- Encabezado de "Tu página…" tras publicar: insignias "✕ Falta" y "Publicado". Confunde. De quién es: A2 (mostrar el
-  semáforo como "Antes: Falta" o esconderlo cuando la cámara está lista).
+- Encabezado de "Tu página…" tras publicar. De quién es: A2.
 
 ### H-20 · [DETALLE] Sin red de seguridad: si algo falla al dibujarse, toda la app queda en blanco
-- Lo vi a las 16:30 durante un cambio a medias de `App.tsx` (`vistaLista is not defined`): pantalla en blanco y React
-  sugiere un "error boundary". En producción, un bloque raro de una constructora haría lo mismo. De quién es: A2
-  (un límite de error por ficha con "Esto no se pudo mostrar; vuelve a abrirlo").
+- Visto a las 16:30 durante un cambio a medias de `App.tsx` (`vistaLista is not defined`). De quién es: A2.
 
 ### H-21 · [DETALLE] En celular la ficha deja solo ~385 px para su contenido y la píldora repite lo que ya dice la ficha
-- Barra + franja + encabezado de la ficha + píldora + dock. Con la ficha de "Colores" abierta, la píldora sigue diciendo
-  "Marca necesita algo tuyo para Colores y tipografías". Evidencia: `tmp/H/p4-ficha-colores-390-a.png`. De quién es: A2.
+- Evidencia: `tmp/H/p4-ficha-colores-390-a.png`. De quién es: A2.
 
 ### H-22 · [DETALLE] Propuesta "Moderno y limpio" del logo: se ve recortada arriba en su cuadro
-- Evidencia: `tmp/H/p5-logo-390-b.png` (la flor toca el borde de arriba y sobra espacio abajo). De quién es: A2 (bloque
-  `opciones`: `object-fit: contain` centrado).
+**Arreglado 17:39** (no se reproduce: las opciones del logo real se ven completas en su cuadro, `tmp/H/p20-logo-opciones-real-390.png`).
+- Evidencia: `tmp/H/p5-logo-390-b.png`. De quién es: A2.
 
 ### H-23 · [DETALLE] Enlace de Facebook partido a media palabra en la tarjeta "¿es tu negocio?"
+**Arreglado 17:39:** el enlace largo sale en una sola línea con "…" ("facebook.com/Taqueria-Los-…", `tmp/H/p20-tarjetas-real-390.png`).
 - "facebook.com/dulcelupita.de / mo". Evidencia: `tmp/H/p2-platica-cajon-390.png`. De quién es: A2.
 
 ### H-24 · [DETALLE] "Activarla" (hormiguita que no entra) no da señal mientras se activa
-- Al tocar "Activarla" en Publicidad la ficha siguió diciendo "Hoy no entra… [Activarla]" varios segundos antes de
-  cambiar a "La activaste tú". Riesgo de doble toque. (Medido en el panel oculto de Deska; falta confirmarlo en
-  ventana visible.) De quién es: A2.
+- Varios segundos sin cambio (medido en el panel oculto de Deska; falta confirmarlo en ventana visible). De quién es: A2.
+
+### H-04 · [DETALLE] El nombre del negocio se corta en la barra del celular ("Dulce Lup…")
+**Arreglado 16:49** (sale completo con 82/100 en `tmp/H/p12-recarga-0.png`). De quién es: A2.
+
+### H-08 · [DETALLE] Preguntas de la Gerenta sin "Después"
+**Arreglado 17:04**: "¿Tienes algo en internet…?", "¿Tu marca está registrada?" y las demás ya traen "Después".
 
 ---
 
-## Lo que sí funcionó (visto con mis ojos, 1.ª pasada en celular)
-- Inicio, plática (tarjetas sí/no, texto libre, botones, "Dejar para después"), llamado con motivos y "Hoy no entran"
-  con su porqué y "Activarla", bajar al hormiguero, cámaras con globitos y píldora guía.
-- Ficha de cámara: encabezado con semáforo de forma + color + texto, evidencia con fecha y cita ("Lo leímos en
-  Instagram · 11 dic 2026"; "Tú nos lo dijiste…"), petición de captura con "Subir" y "Dejar para después".
-- Logo: elegir 1 de 3, "Me gusta" (puntaje 17 → 34), "Descárgalo" baja `tu-logo-listo.zip` con 6 archivos reales
-  (SVG y PNG en color, blanco e ícono). "Dejar para después" → "Retomar" vuelve a "Esperando tu visto bueno".
-- Copiar: en el panel de Deska sin foco cae en su plan B ("Aquí no pude copiarlo solo. Selecciónalo y cópialo").
-- Landing: vista previa dentro de la ficha, "Me gusta" (34 → 82), "Conéctate y lo publicamos" → confirmación en la
-  ficha ("¿Lo publicamos ya?… Sí, publícalo / Todavía no"); "Todavía no" no publica; "Sí" publica `/s/dulce-lupita`
-  (200). En celular: menú abre con 5 secciones, cotizador arma el mensaje y lo copia, sin botón de WhatsApp porque no
-  dimos número (correcto: no inventa).
-- Mini-chat: lo de cobrar va al asesor ("Eso lo ve mejor un asesor… ya te lo dejé anotado"); la foto llega con su archivo.
-- Los 67 archivos de los 20 entregables bajan del servidor con su formato correcto. Dominio: consulta real y cierta.
-- Resumen: antes 17 → ahora 82, desglose por hormiguita, orden de ataque con ✓ en lo resuelto.
+## Lo que sí funcionó (visto con mis ojos)
+- **Celular:** inicio; plática (tarjetas sí/no, texto libre, botones, "Dejar para después"); llamado con motivos y
+  "Hoy no entran" con su porqué y "Activarla"; bajar al hormiguero; cámaras con globitos y píldora guía; ficha con
+  semáforo (forma + color + texto), evidencia con fecha y cita, petición de captura con "Subir" y "Dejar para después".
+- Logo: elegir 1 de 3, "Me gusta" (17 → 34), "Descárgalo" baja un ZIP con 6 archivos reales. "Dejar para después" →
+  "Retomar" vuelve a "Esperando tu visto bueno". Copiar: en el panel de Deska sin foco cae en su plan B.
+- Landing: vista previa, "Me gusta" (34 → 82), confirmación antes de publicar ("Todavía no" no publica), publica
+  `/s/dulce-lupita`; en celular el menú abre, el cotizador arma y copia el mensaje, sin WhatsApp porque no hubo número.
+- Mini-chat: lo de cobrar va al asesor; la foto llega con su archivo. Los 67 archivos de los 20 entregables bajan bien.
+- **Resumen:** antes 17 → ahora 82, desglose, orden de ataque, bloque del asesor con la nota "Cuánto y cómo cobrar".
+  "Descargar todo mi paquete": ZIP de 2.6 MB con 51 archivos en 20 carpetas por hormiguita, ninguno vacío.
+  "Programar revisión mensual": baja un `.ics` válido.
+- **Recarga al final:** vuelve al resumen abierto ~1 s después de cargar la página; no se repiten animaciones (solo
+  quedan las de siempre: caminar y pulso).
+- **Modo tranquilo:** detiene todas las animaciones (0 corriendo), no deja nada invisible, se conserva al recargar y se
+  quita igual.
+- **Panel 1100 × 720:** inicio, plática y llamado bien acomodados. Casos raros: "Empezar" vacío → "Escríbeme aunque
+  sea una frase…" con el foco en el campo; doble toque en "Empezar" → el botón cambia a "Llamando a la Gerenta…" y se
+  bloquea (un solo negocio); frase de 3 palabras ("Vendo tamales ricos") → sigue normal; "Solo uso WhatsApp" → luego
+  pide el número; todo "Después" → llega al llamado sin insistir; mensaje vacío → botón "Mandar" apagado y Enter no
+  manda nada. Respuestas escritas en vez de botón ("nada", "local", "personas", "no") también las entiende.
 
-## Falta probar (siguiente pasada)
-- "Descargar todo mi paquete" (abrir el ZIP) y "Programar revisión mensual": el servidor se apagó justo ahí.
-- "Esto lo ve un asesor" en el resumen con una nota ya anotada. Recarga al final. Modo tranquilo.
-- Panel 1100 × 720 completo. Casos raros (frase de 3 palabras, "Solo uso WhatsApp", mensaje vacío, doble toque,
-  todo "para después").
-- IA real: sin llave.
+### Con IA real (taquería real, sin publicar)
+- La Gerenta encontró en 12 s el Instagram y dos páginas de Facebook del negocio y los mostró como tarjetas "¿es tu
+  negocio?"; después solo preguntó lo que faltaba (página, registro, WhatsApp, contraseñas) y llamó al equipo a los 28 s.
+  Todas las hormiguitas terminaron en ~6.5 min.
+- Los 22 hallazgos traen evidencia (enlace a la publicación, cita y fecha, o medición con fecha). Ningún teléfono,
+  horario, precio o reseña inventados en los 20 entregables (lo único con "$" son presupuestos sugeridos de anuncios).
+  "Aparecemos en la guía Michelin" de la página viene de una búsqueda real.
+- Página con titular propio ("Tacos con luz propia en el Centro"), logos en 3 direcciones; en el mini-chat "más rojo
+  como mi letrero" rehízo el logo en rojo (versión 2 en ~20 s) y "¿cuánto cobro?" se fue al asesor ("Precios").
+- Escaneo de las 25 fichas de este negocio en celular y en panel: nada fuera de pantalla, sin imágenes rotas ni palabras
+  prohibidas (`tmp/H/real390-reporte.txt`, `tmp/H/realpan-reporte.txt`). Borrador de la página: `tmp/H/r1-landing-borrador-390.png`.
+- Resumen en ~90 s: mientras, "Buscando a tu competencia"; luego 3 taquerías vecinas con descripción, calificación en
+  Google y su fuente, y la tabla cabe en el celular.
+
+## Notas para el coordinador
+- En un solo proceso (servidor local, como mi `server/dev.ts`), mientras las constructoras dibujan, el servidor dejó de
+  contestar 20–60 s (la página se queda esperando). En Vercel cada trabajo va aparte; si la demostración se da con el
+  servidor local, conviene saberlo.
+- Las lecturas de Apify se guardan 15 min en la memoria del proceso (`server/herramientas/apify.ts:52`): en local Redes
+  y Visibilidad comparten la lectura, pero en Vercel cada trabajo es otro proceso y leerían dos veces el mismo perfil
+  (más gasto de la capa gratis). Para P.
+- La máquina anda con ~450–700 MB libres y ~46 procesos de node; mis reinicios del servidor fallaron dos veces por
+  falta de memoria antes de liberar el mío viejo.
+
+## Falta probar
+- H-05 (anuncio con recuadro vacío): F2 dice que ya no usa el marco de foto sin fotos; falta verlo con Publicidad activada.
+- H-10 con el código nuevo y con IA real.

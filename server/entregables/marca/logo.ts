@@ -1,74 +1,43 @@
 /**
- * Constructora P0 · Logo (`logo`, carril E).
- * - Versión 1 (sin `ctx.opcionElegida`): 3 conceptos distintos en bloque `opciones`,
- *   con SVG a trazos (`opentype.js`) + vista previa PNG para cada uno.
- *   Si el dueño ya tenía logo y la cámara salió amarilla, incluye un concepto "Tu logo, afinado".
- * - Con `ctx.opcionElegida`: genera el logo final en color, blanco e ícono, en SVG (trazos) y PNG,
- *   vista `galeria` (fondo claro, oscuro y cuadros), y devuelve `kit.logo`.
+ * Constructora P0 · Logo (`logo`, carril E; segunda vuelta E2).
+ * - Versión 1 (sin `ctx.opcionElegida`): 3 propuestas que de verdad se ven distintas, cada una con su forma,
+ *   su dibujo del giro y su letra: (a) emblema (dibujo arriba, nombre abajo), (b) insignia (cuadro de color con
+ *   el dibujo calado y el nombre a un lado) y (c) sello redondo (nombre en arco). Cada tarjeta enseña la versión
+ *   a color, la versión en blanco sobre oscuro y cómo se ve como foto de perfil.
+ * - Con `ctx.opcionElegida`: color, blanco e ícono en SVG (letras a trazos) y PNG, galería y `kit.logo`.
+ * La IA solo escoge dibujo, letra y palabras; el dibujo lo hace el código, así nunca sale deforme ni con
+ * letras raras. Sin IA (o si falla) se arma igual con la tabla de giros.
  */
 import { z } from 'zod';
 import { imagen } from '../../ia/tipos';
-import {
-  aclarar,
-  asegurarContraste,
-  contraste,
-  esClaro,
-  hexARgba,
-  normalizarHex,
-  oscurecer,
-  sanearColoresKit,
-  textoSobre,
-} from '../../render/color';
-import { FAMILIAS_CATALOGO, resolverFuente } from '../../render/fuentes';
-import { pathTextoCentrado, pathTextoIzquierda, svgAPng } from '../../render/svg';
+import { contraste, esClaro, mezclarHex, oscurecer, sanearColoresKit } from '../../render/color';
+import { FAMILIAS_CATALOGO, resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
+import { GIRO_GENERAL, giroDe, type Giro } from '../../render/giros';
+import { ICONOS, NOMBRES_ICONOS, type NombreIcono } from '../../render/iconos';
+import { svgAPng } from '../../render/svg';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import {
-  REGLAS_MARCA_COMUNES,
-  guardarMiniaturaMarca,
-  nombreNegocio,
-  resumenNegocioConfirmado,
-  slugificar,
-} from './apoyo';
+import { REGLAS_MARCA_COMUNES, giroDelNegocio, nombreNegocio, nombreReal, resumenNegocioConfirmado, slugificar } from './apoyo';
+import { dibujarLogo, type Disposicion } from './dibujoLogo';
 
-export const SIMBOLOS_LOGO = [
-  'flor',
-  'corona',
-  'diamante',
-  'hoja',
-  'arco',
-  'escudo',
-  'estrella',
-  'onda',
-  'hexagono',
-  'sol',
-  'marco',
-  'taza',
-  'monograma',
-] as const;
+/** Dibujos disponibles para el logo (los mismos íconos que usa el motor de plantillas). */
+export const SIMBOLOS_LOGO = NOMBRES_ICONOS as [NombreIcono, ...NombreIcono[]];
 
-export type SimboloLogo = (typeof SIMBOLOS_LOGO)[number];
-export type DisposicionLogo = 'emblema' | 'horizontal' | 'sello';
+export type SimboloLogo = NombreIcono;
+export type DisposicionLogo = Disposicion;
 
-const EsquemaConcepto = z.object({
-  id: z.enum(['a', 'b', 'c']),
-  titulo: z.string().min(3).max(48),
-  descripcion: z.string().min(12).max(160),
-  disposicion: z.enum(['emblema', 'horizontal', 'sello']),
-  simbolo: z.enum(SIMBOLOS_LOGO),
-  fuente: z.string(),
-  mayusculas: z.boolean(),
-  incluirSubtitulo: z.boolean(),
-  subtitulo: z.string().max(42).optional(),
-  colorPrincipal: z.string().optional(),
-  colorAcento: z.string().optional(),
-});
-
-const EsquemaPropuestasLogo = z.object({
-  pregunta: z.string().min(10).max(110),
-  conceptos: z.array(EsquemaConcepto).length(3),
-});
-
-export type ConceptoLogo = z.infer<typeof EsquemaConcepto>;
+export interface ConceptoLogo {
+  id: 'a' | 'b' | 'c';
+  titulo: string;
+  descripcion: string;
+  disposicion: DisposicionLogo;
+  simbolo: SimboloLogo;
+  fuente: string;
+  mayusculas: boolean;
+  incluirSubtitulo: boolean;
+  subtitulo?: string;
+  colorPrincipal?: string;
+  colorAcento?: string;
+}
 
 interface ContenidoGuardadoLogo {
   pregunta: string;
@@ -76,134 +45,186 @@ interface ContenidoGuardadoLogo {
   elegida: string | null;
 }
 
-function inicialesMarca(nombre: string): string {
-  const palabras = nombre
-    .trim()
-    .split(/\s+/)
-    .filter((p) => p.length > 0 && !/^(de|la|el|los|las|y|en|del)$/i.test(p));
-  if (palabras.length === 0) return nombre.slice(0, 2).toUpperCase() || 'M';
-  if (palabras.length === 1) return palabras[0].slice(0, 2).toUpperCase();
-  return `${palabras[0][0]}${palabras[1][0]}`.toUpperCase();
+const IDS = ['a', 'b', 'c'] as const;
+const DISPOSICION_POR_ID: Record<ConceptoLogo['id'], Disposicion> = { a: 'emblema', b: 'horizontal', c: 'sello' };
+
+/** Cómo se dice cada dibujo en voz de persona (para la IA y para las descripciones). */
+const DIBUJO_HUMANO: Record<NombreIcono, string> = {
+  pastel_pisos: 'un pastel de pisos',
+  cupcake: 'un cupcake',
+  rebanada: 'una rebanada de pastel',
+  batidor: 'un batidor',
+  concha: 'una concha de pan dulce',
+  taza: 'una taza humeante',
+  grano_cafe: 'un grano de café',
+  vaso_cafe: 'un vaso de café para llevar',
+  campana: 'una campana de platillo',
+  tazon: 'un tazón humeante',
+  gorro_chef: 'un gorro de chef',
+  taco: 'un taco',
+  tijeras: 'unas tijeras',
+  peine: 'un peine',
+  espejo: 'un espejo de mano',
+  frasco: 'un frasco de crema',
+  playera: 'una playera',
+  gancho: 'un gancho de ropa',
+  carrete: 'un carrete de hilo',
+  maquina_coser: 'una máquina de coser',
+  maletin: 'un maletín',
+  grafica: 'una gráfica que sube',
+  documento: 'un documento',
+  chat: 'un globo de plática',
+  casa: 'una casa',
+  libro: 'un libro abierto',
+  camara: 'una cámara de fotos',
+  tienda: 'un toldo de tienda',
+  bolsa: 'una bolsa de compras',
+  destello: 'un destello',
+  estrella: 'una estrella',
+  flor: 'una flor',
+  corazon: 'un corazón',
+  engrane: 'un engrane',
+  llave: 'una llave de taller',
+  tuerca: 'una tuerca',
+  bici: 'una bici',
+  rueda: 'una rueda de bici',
+  auto: 'un coche',
+  pesa: 'una pesa',
+  guitarra: 'una guitarra',
+  nota: 'una nota musical',
+  audifonos: 'unos audífonos',
+  laptop: 'una laptop',
+  chip: 'un chip',
+  cubo: 'una caja',
+  hoja: 'una hoja',
+  cruz: 'una cruz de salud',
+  diente: 'un diente',
+  huella: 'una huella de mascota',
+};
+
+/** Símbolos de la primera vuelta (contenido guardado viejo) → dibujo actual. */
+const SIMBOLOS_VIEJOS: Record<string, NombreIcono | null> = {
+  flor: 'flor',
+  corona: 'estrella',
+  diamante: 'destello',
+  hoja: 'hoja',
+  arco: 'casa',
+  escudo: 'estrella',
+  estrella: 'estrella',
+  onda: 'nota',
+  hexagono: 'tuerca',
+  sol: 'destello',
+  marco: 'cubo',
+  taza: 'taza',
+  monograma: null,
+};
+
+/** Letras que no sirven para un logo chico o en arco (las manuscritas solo van en el emblema). */
+const MANUSCRITAS = new Set(['Pacifico', 'Caveat']);
+const SOLO_MAYUSCULAS = new Set(['Bebas Neue']);
+const FUENTES_LOGO = FAMILIAS_CATALOGO.filter((f) => f !== 'Inter' && f !== 'Pixelify Sans') as [string, ...string[]];
+
+const PALABRAS_PROHIBIDAS = /\b(scraping|prompt|pipeline|api|deploy|token|backend|render|bug|svg|png|vector)/i;
+
+function esIcono(nombre: unknown): nombre is NombreIcono {
+  return typeof nombre === 'string' && Object.prototype.hasOwnProperty.call(ICONOS, nombre);
 }
 
-/** Símbolos geométricos vectoriales limpios (coordenadas 0..120), legibles en chico y en grande. */
-function dibujarSimbolo(
-  simbolo: SimboloLogo,
-  colorA: string,
-  colorB: string,
-  iniciales: string,
-  fuenteFamilia: string,
-): string {
-  switch (simbolo) {
-    case 'flor':
-      return `<g>
-        <circle cx="60" cy="34" r="18" fill="${colorA}" opacity="0.92"/>
-        <circle cx="84" cy="52" r="18" fill="${colorA}" opacity="0.86"/>
-        <circle cx="75" cy="80" r="18" fill="${colorA}" opacity="0.92"/>
-        <circle cx="45" cy="80" r="18" fill="${colorA}" opacity="0.86"/>
-        <circle cx="36" cy="52" r="18" fill="${colorA}" opacity="0.92"/>
-        <circle cx="60" cy="60" r="15" fill="${colorB}"/>
-      </g>`;
-    case 'corona':
-      return `<g>
-        <path d="M18 86 L26 38 L46 60 L60 28 L74 60 L94 38 L102 86 Z" fill="${colorA}"/>
-        <rect x="20" y="92" width="80" height="10" rx="5" fill="${colorB}"/>
-        <circle cx="60" cy="22" r="6" fill="${colorB}"/>
-        <circle cx="24" cy="32" r="5" fill="${colorB}"/>
-        <circle cx="96" cy="32" r="5" fill="${colorB}"/>
-      </g>`;
-    case 'diamante':
-      return `<g>
-        <polygon points="60,12 108,60 60,108 12,60" fill="none" stroke="${colorA}" stroke-width="7" stroke-linejoin="round"/>
-        <polygon points="60,28 92,60 60,92 28,60" fill="${colorA}" opacity="0.16"/>
-        <polygon points="60,40 80,60 60,80 40,60" fill="${colorB}"/>
-      </g>`;
-    case 'hoja':
-      return `<g>
-        <path d="M26 94 C26 42, 62 18, 98 20 C96 62, 74 96, 26 94 Z" fill="${colorA}"/>
-        <path d="M26 94 Q58 64 90 28" fill="none" stroke="${colorB}" stroke-width="5" stroke-linecap="round"/>
-        <path d="M48 72 L46 52 M66 56 L82 54" fill="none" stroke="${colorB}" stroke-width="4" stroke-linecap="round"/>
-      </g>`;
-    case 'arco':
-      return `<g>
-        <path d="M22 100 L22 56 A38 38 0 0 1 98 56 L98 100 Z" fill="none" stroke="${colorA}" stroke-width="8" stroke-linejoin="round"/>
-        <path d="M38 100 L38 58 A22 22 0 0 1 82 58 L82 100 Z" fill="${colorA}"/>
-        <circle cx="60" cy="54" r="10" fill="${colorB}"/>
-      </g>`;
-    case 'escudo':
-      return `<g>
-        <path d="M60 12 L100 28 L96 68 C94 88 78 102 60 108 C42 102 26 88 24 68 L20 28 Z" fill="${colorA}"/>
-        <path d="M60 24 L88 35 L85 65 C84 80 72 90 60 95 C48 90 36 80 35 65 L32 35 Z" fill="none" stroke="${colorB}" stroke-width="4"/>
-        <polygon points="60,40 65,54 80,54 68,62 72,76 60,67 48,76 52,62 40,54 55,54" fill="${colorB}"/>
-      </g>`;
-    case 'estrella':
-      return `<g>
-        <path d="M60 10 L71 45 L108 60 L71 75 L60 110 L49 75 L12 60 L49 45 Z" fill="${colorA}"/>
-        <circle cx="60" cy="60" r="11" fill="${colorB}"/>
-      </g>`;
-    case 'onda':
-      return `<g>
-        <circle cx="60" cy="60" r="46" fill="none" stroke="${colorA}" stroke-width="6"/>
-        <path d="M24 54 Q42 32 60 54 T96 54" fill="none" stroke="${colorA}" stroke-width="8" stroke-linecap="round"/>
-        <path d="M24 72 Q42 50 60 72 T96 72" fill="none" stroke="${colorB}" stroke-width="7" stroke-linecap="round"/>
-      </g>`;
-    case 'hexagono':
-      return `<g>
-        <polygon points="60,12 102,36 102,84 60,108 18,84 18,36" fill="none" stroke="${colorA}" stroke-width="8" stroke-linejoin="round"/>
-        <polygon points="60,30 86,45 86,75 60,90 34,75 34,45" fill="${colorA}"/>
-        <polygon points="60,44 74,52 74,68 60,76 46,68 46,52" fill="${colorB}"/>
-      </g>`;
-    case 'sol':
-      return `<g>
-        <circle cx="60" cy="60" r="24" fill="${colorA}"/>
-        <g stroke="${colorB}" stroke-width="6" stroke-linecap="round">
-          <line x1="60" y1="14" x2="60" y2="26"/>
-          <line x1="60" y1="94" x2="60" y2="106"/>
-          <line x1="14" y1="60" x2="26" y2="60"/>
-          <line x1="94" y1="60" x2="106" y2="60"/>
-          <line x1="27" y1="27" x2="36" y2="36"/>
-          <line x1="84" y1="84" x2="93" y2="93"/>
-          <line x1="93" y1="27" x2="84" y2="36"/>
-          <line x1="36" y1="84" x2="27" y2="93"/>
-        </g>
-      </g>`;
-    case 'marco':
-      return `<g>
-        <rect x="16" y="16" width="88" height="88" rx="18" fill="none" stroke="${colorA}" stroke-width="8"/>
-        <rect x="30" y="30" width="60" height="60" rx="10" fill="${colorA}"/>
-        <circle cx="86" cy="34" r="10" fill="${colorB}"/>
-      </g>`;
-    case 'taza':
-      return `<g>
-        <path d="M24 46 L82 46 L76 88 C74 96 66 102 53 102 C40 102 32 96 30 88 Z" fill="${colorA}"/>
-        <path d="M80 54 C98 54 98 80 78 80" fill="none" stroke="${colorA}" stroke-width="7" stroke-linecap="round"/>
-        <path d="M42 34 Q48 24 42 16 M62 34 Q68 24 62 16" fill="none" stroke="${colorB}" stroke-width="5" stroke-linecap="round"/>
-      </g>`;
-    case 'monograma':
-    default: {
-      const trazo = pathTextoCentrado(iniciales, fuenteFamilia, 700, 50, 60, 62, 68, colorB, 1);
-      return `<g>
-        <circle cx="60" cy="60" r="48" fill="${colorA}"/>
-        <circle cx="60" cy="60" r="40" fill="none" stroke="${colorB}" stroke-width="2.5" opacity="0.65"/>
-        ${trazo.svg}
-      </g>`;
-    }
+/** Acepta un nombre de dibujo actual, uno de la primera vuelta o nada (usa el respaldo). */
+function normalizarSimbolo(nombre: unknown, respaldo: NombreIcono): NombreIcono {
+  if (esIcono(nombre)) return nombre;
+  if (typeof nombre === 'string' && nombre in SIMBOLOS_VIEJOS) return SIMBOLOS_VIEJOS[nombre] ?? respaldo;
+  return respaldo;
+}
+
+function recortar(texto: string, max: number): string {
+  const limpio = texto.replace(/\s+/g, ' ').replace(/^["'«“]+|["'»”]+$/g, '').trim();
+  if (limpio.length <= max) return limpio;
+  const corte = limpio.slice(0, max);
+  const punto = Math.max(corte.lastIndexOf('. '), corte.lastIndexOf(': '));
+  if (punto > max * 0.55) return corte.slice(0, punto + 1).trim();
+  const esp = corte.lastIndexOf(' ');
+  return `${(esp > max * 0.5 ? corte.slice(0, esp) : corte).replace(/[,;:]$/, '')}.`;
+}
+
+/**
+ * Línea chica bajo el nombre, solo con datos que ya dio el dueño: el giro (en palabras de la tabla) y la ciudad.
+ * Si el giro no se reconoce y lo que dijo el dueño es corto, se usa tal cual; si no, no hay línea.
+ */
+function lineaApoyoBase(ctx: ContextoConstruccion, giro: Giro): string | null {
+  const ciudad = ctx.negocio.ciudad?.trim() || '';
+  let base = giro.clave !== 'general' ? giro.etiqueta : '';
+  if (!base) {
+    const dicho = (ctx.negocio.giro ?? '').trim();
+    if (dicho && dicho.length <= 22) base = dicho.charAt(0).toUpperCase() + dicho.slice(1);
   }
+  const partes = [base, ciudad].filter(Boolean);
+  if (partes.length === 0) return null;
+  const linea = partes.join(' · ');
+  return linea.length <= 30 ? linea : base.length <= 30 && base ? base : null;
 }
 
-function simboloPorGiro(giro: string): [SimboloLogo, SimboloLogo, SimboloLogo] {
-  const g = giro.toLowerCase();
-  if (/pastel|repost|boda|postre|dulce/.test(g)) return ['corona', 'flor', 'monograma'];
-  if (/cafe|tostad|te|panad/.test(g)) return ['taza', 'onda', 'monograma'];
-  if (/restaur|cocin|comida|taco/.test(g)) return ['sol', 'arco', 'monograma'];
-  if (/estet|salon|bellez|spa|unas/.test(g)) return ['flor', 'diamante', 'monograma'];
-  if (/ropa|moda|boutiq|joyer/.test(g)) return ['diamante', 'marco', 'monograma'];
-  if (/salud|dental|medic|bienest|yoga/.test(g)) return ['hoja', 'estrella', 'monograma'];
-  if (/taller|manuf|maquil|mecanic|herrer|barber/.test(g)) return ['hexagono', 'escudo', 'monograma'];
-  if (/music|audio|guitarr|sonido/.test(g)) return ['onda', 'estrella', 'monograma'];
-  if (/3d|tecnol|softw|digit/.test(g)) return ['hexagono', 'marco', 'monograma'];
-  if (/consult|despach|abog|inmobil|arquit/.test(g)) return ['arco', 'escudo', 'monograma'];
-  return ['estrella', 'marco', 'monograma'];
+/** Revisa la línea que propuso la IA: corta, sin números (años, teléfonos) y sin lemas inventados. */
+function lineaApoyoSegura(propuesta: string | undefined, base: string | null): string | null {
+  const t = (propuesta ?? '').replace(/\s+/g, ' ').replace(/["“”]/g, '').trim();
+  if (!t) return base;
+  if (t.length > 30 || /\d|desde|calidad|mejor|tradici|garant/i.test(t) || PALABRAS_PROHIBIDAS.test(t)) return base;
+  return t;
+}
+
+/** El nombre exacto de la familia si está en el catálogo; null si no existe. */
+function fuenteDelCatalogo(nombre: string | null | undefined): string | null {
+  if (!nombre) return null;
+  const clave = nombre.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return FAMILIAS_CATALOGO.find((f) => f.toLowerCase().replace(/[^a-z0-9]/g, '') === clave) ?? null;
+}
+
+/** Tres letras distintas: la del kit para el emblema y dos alternas del giro para la insignia y el sello. */
+function fuentesBase(kit: KitMarca, giro: Giro): [string, string, string] {
+  const usadas: string[] = [];
+  const tomar = (candidatas: string[], evitarManuscrita: boolean): string => {
+    for (const c of candidatas) {
+      const f = fuenteDelCatalogo(c);
+      if (!f || usadas.includes(f) || f === 'Pixelify Sans' || f === 'Inter') continue;
+      if (evitarManuscrita && MANUSCRITAS.has(f)) continue;
+      usadas.push(f);
+      return f;
+    }
+    const resto = ['Montserrat', 'Poppins', 'Fraunces', 'Josefin Sans', 'Oswald', 'Lora'].find((f) => !usadas.includes(f)) ?? 'Montserrat';
+    usadas.push(resto);
+    return resto;
+  };
+  const a = tomar([kit.tipografias.titulos, giro.tipografias.titulos, ...giro.alternas], false);
+  const b = tomar([...giro.alternas, giro.tipografias.titulos], true);
+  const c = tomar([...giro.alternas.slice(1), giro.alternas[0], giro.tipografias.titulos], true);
+  return [a, b, c];
+}
+
+function textosSimulados(dibujos: [NombreIcono, NombreIcono, NombreIcono], afinado: boolean): { titulo: string; descripcion: string }[] {
+  const [d1, d2, d3] = dibujos.map((d) => DIBUJO_HUMANO[d]);
+  return [
+    afinado
+      ? {
+          titulo: 'Tu nombre, más limpio',
+          descripcion: `Respeta tus colores de siempre y suma ${d1}. Tu nombre se lee claro hasta en la foto de perfil.`,
+        }
+      : {
+          titulo: 'Emblema clásico',
+          descripcion: `${capital(d1)} arriba y tu nombre grande abajo. Luce en tu fachada, tus cajas y tu página.`,
+        },
+    {
+      titulo: 'Insignia moderna',
+      descripcion: `${capital(d2)} en un cuadro de color junto a tu nombre. Se lee rápido en WhatsApp, redes y letreros.`,
+    },
+    {
+      titulo: 'Sello redondo',
+      descripcion: `Tu nombre en círculo con ${d3} al centro, como sello de la casa. Ideal para stickers, empaques y tu foto de perfil.`,
+    },
+  ];
+}
+
+function capital(t: string): string {
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function yaTieneLogoMejorable(ctx: ContextoConstruccion): boolean {
@@ -212,68 +233,102 @@ function yaTieneLogoMejorable(ctx: ContextoConstruccion): boolean {
   return ctx.hallazgos.some((h) => h.semaforo === 'amarillo' && /logo|foto de perfil|letras/i.test(h.resumen));
 }
 
-function propuestasSimuladas(ctx: ContextoConstruccion): z.infer<typeof EsquemaPropuestasLogo> {
-  const nombre = nombreNegocio(ctx);
-  const giro = ctx.negocio.giro ?? ctx.negocio.frase ?? '';
-  const [sim1, sim2, sim3] = simboloPorGiro(giro);
-  const afinado = yaTieneLogoMejorable(ctx);
-  const fKit = resolverFuente(ctx.kit.tipografias.titulos, 'Playfair Display').familia;
-  const fAlt = fKit === 'Poppins' || fKit === 'Montserrat' ? 'Playfair Display' : 'Montserrat';
-  const fSello = fKit === 'Josefin Sans' ? 'Lora' : 'Josefin Sans';
-  const subtituloBase = ctx.negocio.ciudad ? `${(ctx.negocio.giro ?? 'Hecho para ti').split(' ')[0]} · ${ctx.negocio.ciudad}`.slice(0, 34) : (ctx.negocio.giro ?? '').slice(0, 32);
+/** Las 3 propuestas armadas solo con código (sin IA o si la IA falla). */
+function conceptosBase(ctx: ContextoConstruccion, giro: Giro): ConceptoLogo[] {
+  const dibujos: [NombreIcono, NombreIcono, NombreIcono] = [giro.iconos[0], giro.iconos[1], giro.iconos[2]];
+  const fuentes = fuentesBase(ctx.kit, giro);
+  const textos = textosSimulados(dibujos, yaTieneLogoMejorable(ctx));
+  const sub = lineaApoyoBase(ctx, giro);
+  return IDS.map((id, i) => ({
+    id,
+    titulo: textos[i].titulo,
+    descripcion: textos[i].descripcion,
+    disposicion: DISPOSICION_POR_ID[id],
+    simbolo: dibujos[i],
+    fuente: fuentes[i],
+    mayusculas: SOLO_MAYUSCULAS.has(fuentes[i]) || (id === 'b' && /Oswald|Bebas/.test(fuentes[i])),
+    incluirSubtitulo: Boolean(sub),
+    subtitulo: sub ?? undefined,
+  }));
+}
 
+/* ═══════════════════════════ Lo que decide la IA ═══════════════════════════ */
+
+const EsquemaOpcionIA = z.object({
+  titulo: z.string().describe('Nombre corto de la propuesta, 2 a 4 palabras, sin el nombre del negocio.'),
+  descripcion: z.string().describe('Una o dos frases, máximo 130 caracteres, de tú: qué lleva y dónde luce.'),
+  simbolo: z.enum(SIMBOLOS_LOGO).describe('El dibujo del logo.'),
+  fuente: z.enum(FUENTES_LOGO).describe('La letra del nombre.'),
+  mayusculas: z.boolean().describe('true si el nombre va todo en mayúsculas.'),
+});
+
+const EsquemaPropuestasLogo = z.object({
+  pregunta: z.string().describe('Pregunta corta para el dueño, de tú, máximo 90 caracteres.'),
+  lineaDeApoyo: z
+    .string()
+    .describe('Texto chico bajo el nombre (máximo 28 caracteres) SOLO con giro y ciudad confirmados, p. ej. "Pastelería · Puebla". Vacío si no hay datos.'),
+  emblema: EsquemaOpcionIA,
+  insignia: EsquemaOpcionIA,
+  sello: EsquemaOpcionIA,
+});
+
+type PropuestasIA = z.infer<typeof EsquemaPropuestasLogo>;
+
+function propuestasSimuladas(base: ConceptoLogo[], nombre: string): PropuestasIA {
+  const aIA = (c: ConceptoLogo) => ({
+    titulo: c.titulo,
+    descripcion: c.descripcion,
+    simbolo: c.simbolo,
+    fuente: (FUENTES_LOGO as string[]).includes(c.fuente) ? c.fuente : FUENTES_LOGO[0],
+    mayusculas: c.mayusculas,
+  });
   return {
-    pregunta: `¿Cuál dirección representa mejor a ${nombre}?`,
-    conceptos: [
-      {
-        id: 'a',
-        titulo: afinado ? 'Tu logo, afinado' : 'Editorial clásico',
-        descripcion: afinado
-          ? 'Mantiene la esencia que tus clientes ya reconocen, pero limpio y legible incluso en foto de perfil chica.'
-          : 'Emblema centrado con tipografía de carácter y balance elegante, ideal para página y empaques.',
-        disposicion: 'emblema',
-        simbolo: sim1,
-        fuente: fKit,
-        mayusculas: false,
-        incluirSubtitulo: Boolean(subtituloBase),
-        subtitulo: subtituloBase || undefined,
-        colorPrincipal: ctx.kit.colores.primario,
-        colorAcento: ctx.kit.colores.acento,
-      },
-      {
-        id: 'b',
-        titulo: 'Moderno y limpio',
-        descripcion: 'Símbolo geométrico junto al nombre en una sola línea: se lee rápido en WhatsApp, redes y letreros.',
-        disposicion: 'horizontal',
-        simbolo: sim2,
-        fuente: fAlt,
-        mayusculas: false,
-        incluirSubtitulo: Boolean(subtituloBase),
-        subtitulo: subtituloBase || undefined,
-        colorPrincipal: ctx.kit.colores.secundario,
-        colorAcento: ctx.kit.colores.primario,
-      },
-      {
-        id: 'c',
-        titulo: 'Sello con iniciales',
-        descripcion: 'Monograma redondo con tus iniciales y nombre firme abajo, perfecto para stickers, cajas y avatares.',
-        disposicion: 'sello',
-        simbolo: sim3,
-        fuente: fSello,
-        mayusculas: true,
-        incluirSubtitulo: false,
-        colorPrincipal: ctx.kit.colores.primario,
-        colorAcento: ctx.kit.colores.acento,
-      },
-    ],
+    pregunta: `¿Cuál de estos logos va más con ${nombre}?`,
+    lineaDeApoyo: base[0].subtitulo ?? '',
+    emblema: aIA(base[0]),
+    insignia: aIA(base[1]),
+    sello: aIA(base[2]),
   };
 }
 
+/** Mezcla lo que propuso la IA con la base: nada repetido, nada fuera de catálogo, textos cortos y limpios. */
+function conceptosDesdeIA(dato: PropuestasIA, base: ConceptoLogo[], ctx: ContextoConstruccion, giro: Giro): ConceptoLogo[] {
+  const sub = lineaApoyoSegura(dato.lineaDeApoyo, lineaApoyoBase(ctx, giro));
+  const usadosDibujo = new Set<NombreIcono>();
+  const usadasLetra = new Set<string>();
+  const reservaDibujos = [...giro.iconos, ...GIRO_GENERAL.iconos];
+  return [dato.emblema, dato.insignia, dato.sello].map((op, i) => {
+    const b = base[i];
+    let simbolo = normalizarSimbolo(op.simbolo, b.simbolo);
+    if (usadosDibujo.has(simbolo)) simbolo = reservaDibujos.find((d) => !usadosDibujo.has(d)) ?? b.simbolo;
+    usadosDibujo.add(simbolo);
+    let fuente = resolverFuente(op.fuente, b.fuente).familia;
+    if (usadasLetra.has(fuente) || (i > 0 && MANUSCRITAS.has(fuente)) || fuente === 'Pixelify Sans' && giro.clave !== 'tecnologia') {
+      fuente = [b.fuente, ...base.map((x) => x.fuente), ...giro.alternas].find((f) => !usadasLetra.has(f) && !(i > 0 && MANUSCRITAS.has(f))) ?? b.fuente;
+    }
+    usadasLetra.add(fuente);
+    const titulo = recortar(op.titulo ?? '', 34);
+    const descripcion = recortar(op.descripcion ?? '', 150);
+    const textoValido = (t: string, min: number) => t.length >= min && !PALABRAS_PROHIBIDAS.test(t);
+    return {
+      id: b.id,
+      titulo: textoValido(titulo, 3) ? titulo.replace(/\.$/, '') : b.titulo,
+      descripcion: textoValido(descripcion, 20) ? descripcion : b.descripcion,
+      disposicion: b.disposicion,
+      simbolo,
+      fuente,
+      mayusculas: SOLO_MAYUSCULAS.has(fuente) || Boolean(op.mayusculas),
+      incluirSubtitulo: Boolean(sub),
+      subtitulo: sub ?? undefined,
+    };
+  });
+}
+
+/* ═══════════════════════════ Dibujo ═══════════════════════════ */
+
 /**
- * Construye los 3 SVG con TODO el texto convertido a `<path>` (cero etiquetas `<text>`):
- * - color (fondo transparente, para fondos claros)
- * - blanco (fondo transparente, para fondos oscuros o fotos)
- * - icono (1024×1024 cuadrado, listo para avatar/favicon/sticker)
+ * Los 3 SVG con TODO el texto a trazos (cero `<text>`):
+ * color (fondos claros), blanco (fondos oscuros o fotos) e ícono cuadrado 1024 (foto de perfil, favicon).
  */
 export function renderizarSvgsLogo(
   nombre: string,
@@ -281,188 +336,215 @@ export function renderizarSvgsLogo(
   kit: KitMarca,
 ): { color: string; blanco: string; icono: string } {
   const c = sanearColoresKit(kit.colores);
+  const giro = giroDe(kit.estiloVisual, kit.nombre, nombre);
+  const disposicion: Disposicion = ['emblema', 'horizontal', 'sello'].includes(concepto.disposicion) ? concepto.disposicion : 'emblema';
   const fuente = resolverFuente(concepto.fuente, kit.tipografias.titulos).familia;
-  const fuenteSub = resolverFuente(kit.tipografias.cuerpo, 'Plus Jakarta Sans').familia;
-  const colorMarca = normalizarHex(concepto.colorPrincipal, c.primario);
-  const colorAcento = normalizarHex(concepto.colorAcento, c.acento);
-  const tintaNombre = asegurarContraste(c.secundario, '#FFFFFF', 6.5);
-  const tintaSub = asegurarContraste(colorMarca, '#FFFFFF', 4.5);
-
-  const textoNombre = concepto.mayusculas ? nombre.toUpperCase() : nombre;
-  const sub = concepto.incluirSubtitulo && concepto.subtitulo ? concepto.subtitulo.trim().toUpperCase() : '';
-  const inis = inicialesMarca(nombre);
-  const tracking = concepto.mayusculas ? 4 : 0.5;
-
-  const fondoSelloParaBlanco = (hex: string): { bg: string; fg: string } => {
-    const base = esClaro(hex) ? oscurecer(hex, 0.5) : hex;
-    if (contraste('#FFFFFF', base) >= 4.5) return { bg: base, fg: '#FFFFFF' };
-    for (let paso = 1; paso <= 8; paso++) {
-      const cand = oscurecer(base, paso * 0.06);
-      if (contraste('#FFFFFF', cand) >= 4.6) return { bg: cand, fg: '#FFFFFF' };
-    }
-    return { bg: base, fg: textoSobre(base, ['#FFFFFF', '#1A1618'], 4.5) };
-  };
-
-  const armarPrincipal = (modoBlanco: boolean): string => {
-    const W = 960;
-    const H = 420;
-    const selloPar = fondoSelloParaBlanco(colorMarca);
-    const colA = modoBlanco ? '#FFFFFF' : concepto.simbolo === 'monograma' || concepto.disposicion === 'sello' ? selloPar.bg : colorMarca;
-    const colB = modoBlanco ? '#E8E8EC' : colorAcento;
-    const colTxt = modoBlanco ? '#FFFFFF' : tintaNombre;
-    const colSub = modoBlanco ? '#FFFFFF' : tintaSub;
-    const monoInterior = modoBlanco ? '#1A1618' : selloPar.fg;
-    const simColB = concepto.simbolo === 'monograma' ? monoInterior : colB;
-
-    if (concepto.disposicion === 'horizontal') {
-      const simSvg = dibujarSimbolo(concepto.simbolo, colA, simColB, inis, fuente);
-      const tam = textoNombre.length > 22 ? 62 : textoNombre.length > 14 ? 76 : 90;
-      const nombrePath = pathTextoIzquierda(textoNombre, fuente, 700, tam, 260, sub ? 186 : 210, 650, colTxt, tracking);
-      const subPath = sub
-        ? pathTextoIzquierda(sub, fuenteSub, 700, 22, 262, 258, 620, colSub, 3.2)
-        : null;
-      return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <g transform="translate(62, 126) scale(1.4)">${simSvg}</g>
-  ${nombrePath.svg}
-  ${subPath ? `<g opacity="${modoBlanco ? '0.84' : '0.88'}">${subPath.svg}</g>` : ''}
-</svg>`;
-    }
-
-    if (concepto.disposicion === 'sello') {
-      const simSvg = dibujarSimbolo('monograma', colA, monoInterior, inis, fuente);
-      const tam = textoNombre.length > 22 ? 54 : textoNombre.length > 14 ? 66 : 76;
-      const nombrePath = pathTextoCentrado(textoNombre, fuente, 700, tam, W / 2, 316, 820, colTxt, tracking);
-      const subPath = sub
-        ? pathTextoCentrado(sub, fuenteSub, 700, 20, W / 2, 374, 720, colSub, 3.5)
-        : null;
-      return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <g transform="translate(${W / 2 - 96}, 36) scale(1.6)">${simSvg}</g>
-  <line x1="210" y1="258" x2="750" y2="258" stroke="${colB}" stroke-width="2.5" opacity="0.55"/>
-  ${nombrePath.svg}
-  ${subPath ? `<g opacity="${modoBlanco ? '0.82' : '0.86'}">${subPath.svg}</g>` : ''}
-</svg>`;
-    }
-
-    // Disposición emblema (centrada vertical)
-    const simSvg = dibujarSimbolo(concepto.simbolo, colA, simColB, inis, fuente);
-    const tam = textoNombre.length > 22 ? 60 : textoNombre.length > 14 ? 76 : 90;
-    const nombrePath = pathTextoCentrado(textoNombre, fuente, 700, tam, W / 2, sub ? 286 : 306, 840, colTxt, tracking);
-    const subPath = sub
-      ? pathTextoCentrado(sub, fuenteSub, 700, 21, W / 2, 358, 720, colSub, 3.5)
-      : null;
-
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <g transform="translate(${W / 2 - 84}, 38) scale(1.4)">${simSvg}</g>
-  ${nombrePath.svg}
-  ${subPath ? `<g opacity="${modoBlanco ? '0.82' : '0.86'}">${subPath.svg}</g>` : ''}
-</svg>`;
-  };
-
-  // Ícono cuadrado (1024×1024) con fondo de marca redondeado y símbolo blanco nítido para avatar / favicon
-  const parIcono = fondoSelloParaBlanco(colorMarca);
-  const fondoIcono = parIcono.bg;
-  const fgIcono = parIcono.fg;
-  const acentoIcono = asegurarContraste(colorAcento, fondoIcono, 3.0);
-  const simIcono =
-    concepto.simbolo === 'monograma' || concepto.disposicion === 'sello'
-      ? pathTextoCentrado(inis, fuente, 700, 390, 512, 524, 660, fgIcono, 8).svg
-      : `<g transform="translate(152, 152) scale(6)">${dibujarSimbolo(concepto.simbolo, fgIcono, acentoIcono, inis, fuente)}</g>`;
-
-  const iconoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="32" y="32" width="960" height="960" rx="220" fill="${fondoIcono}"/>
-  <rect x="74" y="74" width="876" height="876" rx="188" fill="none" stroke="${fgIcono}" stroke-width="6" opacity="0.22"/>
-  ${simIcono}
-</svg>`;
-
-  return {
-    color: armarPrincipal(false),
-    blanco: armarPrincipal(true),
-    icono: iconoSvg,
-  };
+  return dibujarLogo({
+    nombre: nombre.trim() || 'Tu negocio',
+    subtitulo: concepto.incluirSubtitulo && concepto.subtitulo?.trim() ? concepto.subtitulo.trim() : null,
+    disposicion,
+    icono: normalizarSimbolo(concepto.simbolo, giro.iconos[0]),
+    fuenteNombre: disposicion !== 'emblema' && MANUSCRITAS.has(fuente) ? resolverFuente(giro.alternas[0], 'Montserrat').familia : fuente,
+    fuenteApoyo: resolverFuenteCuerpo(kit.tipografias.cuerpo).familia,
+    mayusculas: concepto.mayusculas || SOLO_MAYUSCULAS.has(fuente),
+    colores: c,
+  });
 }
 
-/** Envuelve un SVG de logo en una tarjeta limpia de presentación (800×440) para las opciones. */
-function envolverTarjetaOpcion(svgLogo: string, fondoHex: string, bordeHex: string): string {
-  const interno = svgLogo.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="440" viewBox="0 0 800 440">
-  <rect width="800" height="440" rx="28" fill="${fondoHex}"/>
-  <rect x="2" y="2" width="796" height="436" rx="26" fill="none" stroke="${bordeHex}" stroke-width="3"/>
-  <g transform="translate(40, 55) scale(0.75)">${interno}</g>
+/* ═══════════════════════════ Tarjetas y miniaturas ═══════════════════════════ */
+
+/** Mete un SVG completo dentro de otro, en la caja indicada y sin deformarlo. */
+function incrustar(svg: string, x: number, y: number, w: number, h: number, id: string): string {
+  const vb = svg.match(/viewBox="([^"]+)"/)?.[1] ?? '0 0 100 100';
+  // Los ids internos (máscaras) se renombran para que no choquen entre versiones de la misma tarjeta.
+  const interno = svg
+    .replace(/^<svg[^>]*>/, '')
+    .replace(/<\/svg>\s*$/, '')
+    .replace(/id="([^"]+)"/g, `id="$1-${id}"`)
+    .replace(/url\(#([^)]+)\)/g, `url(#$1-${id})`);
+  return `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${interno}</svg>`;
+}
+
+function fondoOscuro(c: KitMarca['colores']): string {
+  if (contraste('#FFFFFF', c.secundario) >= 7) return c.secundario;
+  if (contraste('#FFFFFF', c.texto) >= 9) return mezclarHex(c.texto, c.primario, 0.18);
+  return oscurecer(c.primario, 0.62);
+}
+
+/**
+ * Tarjeta de presentación 960×600 (16:10, igual que el cuadro de opciones de la interfaz):
+ * a la izquierda el logo a color sobre el fondo de la marca; a la derecha, en oscuro, la versión en blanco
+ * y cómo se ve como foto de perfil (círculo).
+ */
+function tarjetaPresentacion(svgs: { color: string; blanco: string; icono: string }, kit: KitMarca, id: string): string {
+  const c = sanearColoresKit(kit.colores);
+  const claro = esClaro(c.fondo) ? c.fondo : '#FFFFFF';
+  const oscuro = fondoOscuro(c);
+  const W = 960;
+  const H = 600;
+  const corte = 600;
+  const radioPerfil = 74;
+  const cxPerfil = corte + (W - corte) / 2;
+  const cyPerfil = 446;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs><clipPath id="perfil-${id}"><circle cx="${cxPerfil}" cy="${cyPerfil}" r="${radioPerfil}"/></clipPath></defs>
+  <rect width="${W}" height="${H}" fill="${claro}"/>
+  ${incrustar(svgs.color, 56, 70, corte - 112, H - 140, `c${id}`)}
+  <rect x="${corte}" y="0" width="${W - corte}" height="${H}" fill="${oscuro}"/>
+  ${incrustar(svgs.blanco, corte + 40, 44, W - corte - 80, 250, `b${id}`)}
+  <rect x="${corte + 40}" y="330" width="${W - corte - 80}" height="1.5" fill="#FFFFFF" opacity="0.18"/>
+  <circle cx="${cxPerfil}" cy="${cyPerfil}" r="${radioPerfil + 5}" fill="#FFFFFF" opacity="0.9"/>
+  <g clip-path="url(#perfil-${id})">${incrustar(svgs.icono, cxPerfil - radioPerfil, cyPerfil - radioPerfil, radioPerfil * 2, radioPerfil * 2, `i${id}`)}</g>
 </svg>`;
 }
 
-function leerContenidoAnterior(anterior: ContextoConstruccion['anterior']): ContenidoGuardadoLogo | null {
+/** Miniatura 192×144 para la cámara: las caras de las propuestas (o el logo elegido) sobre el fondo de la marca. */
+function miniaturaSvg(iconos: string[], kit: KitMarca, colorElegido?: string): string {
+  const c = sanearColoresKit(kit.colores);
+  const fondo = esClaro(c.fondo) ? c.fondo : '#FFFFFF';
+  let cuerpo = `<rect width="192" height="144" fill="${fondo}"/>`;
+  if (colorElegido) {
+    cuerpo += incrustar(colorElegido, 14, 14, 164, 116, 'm');
+  } else {
+    const lado = 52;
+    const gap = 9;
+    const x0 = (192 - (lado * iconos.length + gap * (iconos.length - 1))) / 2;
+    iconos.forEach((ic, i) => {
+      cuerpo += incrustar(ic, x0 + i * (lado + gap), (144 - lado) / 2, lado, lado, `m${i}`);
+    });
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="144" viewBox="0 0 192 144">${cuerpo}</svg>`;
+}
+
+/* ═══════════════════════════ Contenido guardado ═══════════════════════════ */
+
+function leerContenidoAnterior(anterior: ContextoConstruccion['anterior'], giro: Giro): ContenidoGuardadoLogo | null {
   if (!anterior?.contenido || typeof anterior.contenido !== 'object') return null;
   const c = anterior.contenido as Partial<ContenidoGuardadoLogo>;
-  if (Array.isArray(c.conceptos) && c.conceptos.length === 3) {
+  if (!Array.isArray(c.conceptos) || c.conceptos.length !== 3) return null;
+  const conceptos = c.conceptos.map((x, i): ConceptoLogo => {
+    const o = (x ?? {}) as Partial<ConceptoLogo>;
+    const id = IDS[i];
     return {
-      pregunta: typeof c.pregunta === 'string' ? c.pregunta : '¿Cuál concepto prefieres?',
-      conceptos: c.conceptos as ConceptoLogo[],
-      elegida: typeof c.elegida === 'string' ? c.elegida : null,
+      id,
+      titulo: typeof o.titulo === 'string' && o.titulo.trim() ? o.titulo : `Propuesta ${id.toUpperCase()}`,
+      descripcion: typeof o.descripcion === 'string' ? o.descripcion : '',
+      disposicion: DISPOSICION_POR_ID[id],
+      simbolo: normalizarSimbolo(o.simbolo, giro.iconos[i]),
+      fuente: typeof o.fuente === 'string' ? o.fuente : 'Montserrat',
+      mayusculas: Boolean(o.mayusculas),
+      incluirSubtitulo: Boolean(o.incluirSubtitulo && o.subtitulo),
+      subtitulo: typeof o.subtitulo === 'string' ? o.subtitulo : undefined,
     };
-  }
-  return null;
+  });
+  return {
+    pregunta: typeof c.pregunta === 'string' ? c.pregunta : '¿Cuál de estos logos prefieres?',
+    conceptos,
+    elegida: typeof c.elegida === 'string' ? c.elegida : null,
+  };
+}
+
+/* ═══════════════════════════ Constructora ═══════════════════════════ */
+
+/** Sin nombre no hay logo: no se dibuja "Tu negocio" como si fuera una marca. Se pide el nombre, sin regañar. */
+async function sinNombre(ctx: ContextoConstruccion): Promise<ResultadoConstruccion> {
+  const giro = giroDelNegocio(ctx);
+  const iconos = [giro.iconos[0], giro.iconos[1], giro.iconos[2]];
+  const svg = miniaturaSvg(
+    iconos.map((ic) => dibujarLogo({ nombre: '·', subtitulo: null, disposicion: 'emblema', icono: ic, fuenteNombre: 'Montserrat', fuenteApoyo: 'Inter', mayusculas: false, colores: sanearColoresKit(ctx.kit.colores) }).icono),
+    ctx.kit,
+  );
+  const miniatura = await ctx.archivos.guardar({ nombre: 'miniatura-logo-sin-nombre.png', mime: 'image/png', bytes: await svgAPng(svg, 192), origen: 'generado' });
+  return {
+    titulo: 'Tu logo, en cuanto tenga nombre',
+    contenido: { pregunta: '', conceptos: [], elegida: null } satisfies ContenidoGuardadoLogo,
+    vista: [
+      {
+        tipo: 'aviso',
+        tono: 'info',
+        texto: 'Tu logo lleva el nombre de tu negocio. En cuanto me lo digas, te dibujo tres propuestas para que escojas.',
+      },
+    ],
+    archivos: [],
+    miniatura,
+    salidas: { descargar: false, conectar: 'no' },
+    preguntas: [
+      {
+        texto: '¿Cómo se llama tu negocio? Con eso te dibujo tus tres logos. Si todavía no tiene nombre, no pasa nada: lo dejamos para después.',
+        pide: { tipo: 'dato', texto: 'El nombre de tu negocio' },
+      },
+    ],
+  };
 }
 
 export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
+  if (!nombreReal(ctx)) return sinNombre(ctx);
   const nombre = nombreNegocio(ctx);
   const slug = slugificar(nombre);
-  const previo = leerContenidoAnterior(ctx.anterior);
-  const tieneExistente = yaTieneLogoMejorable(ctx);
+  const giro = giroDelNegocio(ctx);
+  const previo = leerContenidoAnterior(ctx.anterior, giro);
+  const base = conceptosBase(ctx, giro);
 
   let pregunta: string;
   let conceptos: ConceptoLogo[];
+  let avisoIA: string | null = null;
 
-  // Si el dueño eligió una opción y no pidió rehacer desde cero, reutilizamos sus 3 conceptos previos
+  // Si el dueño eligió una opción y no pidió rehacer desde cero, se reutilizan sus 3 propuestas.
   if (ctx.opcionElegida && previo && !ctx.instruccion) {
     pregunta = previo.pregunta;
     conceptos = previo.conceptos;
   } else {
-    await ctx.avance('Diseñando tus propuestas de logo…', 0.25);
-
+    await ctx.avance('Bocetando tus tres logos…', 0.2);
     const sistema = [
-      'Eres la diseñadora de identidad de DeskANT.',
+      'Eres la diseñadora de identidad de DeskANT: diseñas el logo de un negocio mexicano que ya opera y cuyo dueño no sabe de diseño.',
       REGLAS_MARCA_COMUNES,
-      'Propón exactamente 3 conceptos de logo distintos entre sí (ids "a", "b" y "c"), limpios, tipográficos con un símbolo geométrico sencillo y legibles incluso en tamaño chico.',
-      `Símbolos permitidos: ${SIMBOLOS_LOGO.join(', ')}.`,
-      `Disposiciones permitidas: emblema, horizontal, sello (usa una distinta en cada concepto).`,
-      `Fuentes permitidas (nombre exacto): ${FAMILIAS_CATALOGO.join(', ')}.`,
-      tieneExistente
-        ? 'IMPORTANTE: el dueño ya tiene un logo que salió en amarillo. Haz que el concepto "a" se llame "Tu logo, afinado" y respete la esencia de su identidad actual haciéndolo limpio y legible.'
-        : 'Ofrece tres caminos claros: uno clásico o editorial, uno moderno y limpio, y uno tipo sello con iniciales.',
-      'Nunca imites marcas conocidas ni uses símbolos que choquen con ellas.',
-    ].join('\n\n');
+      'Vas a proponer 3 logos. La forma de cada uno ya está decidida; tú eliges el dibujo, la letra y las palabras:',
+      '1. "emblema": el dibujo arriba y el nombre grande abajo, centrado.',
+      '2. "insignia": un cuadro de color con el dibujo en blanco y el nombre a un lado.',
+      '3. "sello": un círculo con el nombre en arco arriba y el dibujo al centro.',
+      `Dibujos disponibles (nombre exacto: qué es): ${SIMBOLOS_LOGO.map((s) => `${s}: ${DIBUJO_HUMANO[s]}`).join('; ')}.`,
+      `Para este giro casi siempre funcionan: ${giro.iconos.join(', ')}. Usa otro solo si lo que vende el negocio lo pide claramente.`,
+      `Letras disponibles (nombre exacto): ${FUENTES_LOGO.join(', ')}. Para este giro combinan bien: ${[giro.tipografias.titulos, ...giro.alternas].join(', ')}. Pacifico y Caveat son manuscritas: solo para el emblema.`,
+      'Reglas: cada propuesta lleva un dibujo DISTINTO y una letra DISTINTA. El dibujo debe tener que ver con lo que vende el negocio, nunca genérico si hay uno del giro.',
+      '"titulo": 2 a 4 palabras, sin el nombre del negocio ni comillas (p. ej. "Clásico de barrio", "Moderno y directo", "Sello artesanal").',
+      '"descripcion": máximo 130 caracteres, de tú: qué dibujo lleva y dónde luce (fachada, cajas, uniformes, foto de perfil, letrero). Sin adjetivos vacíos como "innovador" o "disruptivo".',
+      ...(yaTieneLogoMejorable(ctx)
+        ? ['El dueño ya tiene un logo que salió en amarillo: en el "emblema" respeta sus colores y llámalo "Tu nombre, más limpio".']
+        : []),
+      '"lineaDeApoyo": solo el giro y la ciudad que vienen en los datos, máximo 28 caracteres (p. ej. "Pastelería · Puebla"). Si no hay datos claros, déjala vacía. Nunca años, teléfonos ni lemas.',
+      'Nunca imites marcas conocidas.',
+    ].join('\n');
 
-    const { dato } = await ctx.ia.generarEstructurado({
-      rol: 'constructora',
-      sistema,
-      entrada: resumenNegocioConfirmado(ctx),
-      esquema: EsquemaPropuestasLogo,
-      limite: Math.max(Date.now() + 10_000, ctx.limite - 15_000),
-      etiqueta: 'construir:logo',
-      simulado: () => propuestasSimuladas(ctx),
-    });
-
-    pregunta = dato.pregunta;
-    conceptos = dato.conceptos.map((c, idx) => ({
-      ...c,
-      id: (['a', 'b', 'c'] as const)[idx],
-      fuente: resolverFuente(c.fuente, ctx.kit.tipografias.titulos).familia,
-    }));
+    const simulado = propuestasSimuladas(base, nombre);
+    try {
+      const { dato } = await ctx.ia.generarEstructurado({
+        rol: 'constructora',
+        sistema,
+        entrada: `${resumenNegocioConfirmado(ctx)}\nGiro reconocido: ${giro.etiqueta}.\nLetra de títulos de su marca: ${ctx.kit.tipografias.titulos}.`,
+        esquema: EsquemaPropuestasLogo,
+        esfuerzo: 'low',
+        limite: Math.min(ctx.limite - 60_000, Date.now() + 75_000),
+        etiqueta: 'construir:logo',
+        simulado,
+      });
+      pregunta = recortar(dato.pregunta ?? '', 90) || simulado.pregunta;
+      if (pregunta.length < 10 || PALABRAS_PROHIBIDAS.test(pregunta)) pregunta = simulado.pregunta;
+      conceptos = conceptosDesdeIA(dato, base, ctx, giro);
+    } catch {
+      // Sin IA a tiempo: las 3 propuestas se arman igual con lo que sabemos del giro.
+      pregunta = simulado.pregunta;
+      conceptos = base;
+      avisoIA = 'Te armamos estas propuestas con lo que ya sabemos de tu negocio. Si quieres otra idea, pide "Hazlo de nuevo" y lo afinamos.';
+    }
   }
 
   const elegidaId = ctx.opcionElegida && conceptos.some((c) => c.id === ctx.opcionElegida) ? ctx.opcionElegida : null;
-  const cKit = sanearColoresKit(ctx.kit.colores);
 
-  // Renderizamos tarjetas de las 3 opciones (siempre disponibles para elegir o cambiar)
-  await ctx.avance('Dibujando tus logos a trazos…', 0.55);
-
-  const tarjetasOpciones = await Promise.all(
-    conceptos.map(async (concepto, idx) => {
+  await ctx.avance('Dibujando tus logos…', 0.55);
+  const tarjetas = await Promise.all(
+    conceptos.map(async (concepto) => {
       const svgs = renderizarSvgsLogo(nombre, concepto, ctx.kit);
-      const fondoCard = idx === 1 ? aclarar(cKit.primario, 0.93) : cKit.fondo;
-      const svgTarjeta = envolverTarjetaOpcion(svgs.color, fondoCard, hexARgba(cKit.primario, 0.2));
-      const pngTarjeta = await svgAPng(svgTarjeta, 800);
+      const pngTarjeta = await svgAPng(tarjetaPresentacion(svgs, ctx.kit, concepto.id), 960);
       const ref = await ctx.archivos.guardar({
         nombre: `propuesta-logo-${concepto.id}-${slug}.png`,
         mime: 'image/png',
@@ -473,37 +555,33 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
     }),
   );
 
-  // ── Caso 1: El dueño YA ELIGIÓ un concepto → entregamos paquete completo (color, blanco, ícono en SVG + PNG) ──
+  const opcionesVista = tarjetas.map((t) => ({
+    id: t.concepto.id,
+    titulo: t.concepto.titulo,
+    descripcion: t.concepto.descripcion,
+    imagenUrl: t.ref.url,
+  }));
+
+  // ── El dueño ya eligió: paquete completo (color, blanco e ícono, en SVG y PNG) ──
   if (elegidaId) {
     await ctx.avance('Preparando color, blanco e ícono…', 0.8);
-    const seleccionado = tarjetasOpciones.find((t) => t.concepto.id === elegidaId) ?? tarjetasOpciones[0];
-    const { color: svgColor, blanco: svgBlanco, icono: svgIcono } = seleccionado.svgs;
-
-    const [pngColor, pngBlanco, pngIcono] = await Promise.all([
+    const elegido = tarjetas.find((t) => t.concepto.id === elegidaId) ?? tarjetas[0];
+    const { color: svgColor, blanco: svgBlanco, icono: svgIcono } = elegido.svgs;
+    const [pngColor, pngBlanco, pngIcono, pngMini] = await Promise.all([
       svgAPng(svgColor, 1200),
       svgAPng(svgBlanco, 1200),
       svgAPng(svgIcono, 1024),
+      svgAPng(miniaturaSvg([], ctx.kit, svgColor), 192),
     ]);
-
     const enc = new TextEncoder();
-    const [
-      refColorSvg,
-      refColorPng,
-      refBlancoSvg,
-      refBlancoPng,
-      refIconoSvg,
-      refIconoPng,
-      miniatura,
-    ] = await Promise.all([
+    const [refColorSvg, refColorPng, refBlancoSvg, refBlancoPng, refIconoSvg, refIconoPng, miniatura] = await Promise.all([
       ctx.archivos.guardar({ nombre: `logo-${slug}-color.svg`, mime: 'image/svg+xml', bytes: enc.encode(svgColor), origen: 'generado' }),
       ctx.archivos.guardar({ nombre: `logo-${slug}-color.png`, mime: 'image/png', bytes: pngColor, origen: 'generado' }),
       ctx.archivos.guardar({ nombre: `logo-${slug}-blanco.svg`, mime: 'image/svg+xml', bytes: enc.encode(svgBlanco), origen: 'generado' }),
       ctx.archivos.guardar({ nombre: `logo-${slug}-blanco.png`, mime: 'image/png', bytes: pngBlanco, origen: 'generado' }),
       ctx.archivos.guardar({ nombre: `logo-${slug}-icono.svg`, mime: 'image/svg+xml', bytes: enc.encode(svgIcono), origen: 'generado' }),
       ctx.archivos.guardar({ nombre: `logo-${slug}-icono.png`, mime: 'image/png', bytes: pngIcono, origen: 'generado' }),
-      svgAPng(envolverTarjetaOpcion(svgColor, cKit.fondo, hexARgba(cKit.primario, 0.2)), 192).then((bytes) =>
-        ctx.archivos.guardar({ nombre: 'miniatura-logo.png', mime: 'image/png', bytes, origen: 'generado' }),
-      ),
+      ctx.archivos.guardar({ nombre: 'miniatura-logo.png', mime: 'image/png', bytes: pngMini, origen: 'generado' }),
     ]);
 
     return {
@@ -512,111 +590,82 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
       vista: [
         {
           tipo: 'opciones',
-          pregunta: 'Propuesta elegida (puedes cambiar cuando quieras)',
+          pregunta: 'Tu logo elegido (puedes cambiarlo cuando quieras)',
           elegida: elegidaId,
-          opciones: tarjetasOpciones.map((t) => ({
-            id: t.concepto.id,
-            titulo: t.concepto.titulo,
-            descripcion: t.concepto.descripcion,
-            imagenUrl: t.ref.url,
-          })),
+          opciones: opcionesVista,
         },
         {
           tipo: 'galeria',
-          titulo: 'Tus 3 versiones listas para usar',
+          titulo: 'Tus 3 versiones, listas para usar',
           imagenes: [
-            { url: refColorPng.url, alt: `Logo de ${nombre} a color`, pie: 'En color (fondos claros)', fondo: 'claro' },
-            { url: refBlancoPng.url, alt: `Logo de ${nombre} en blanco`, pie: 'En blanco (fondos oscuros y fotos)', fondo: 'oscuro' },
-            { url: refIconoPng.url, alt: `Ícono cuadrado de ${nombre}`, pie: 'Ícono (foto de perfil y stickers)', fondo: 'cuadros' },
+            { url: refColorPng.url, alt: `Logo de ${nombre} a color`, pie: 'A color, para fondos claros', fondo: 'claro' },
+            { url: refBlancoPng.url, alt: `Logo de ${nombre} en blanco`, pie: 'En blanco, para fondos oscuros y fotos', fondo: 'oscuro' },
+            { url: refIconoPng.url, alt: `Ícono cuadrado de ${nombre}`, pie: 'Ícono: foto de perfil y stickers', fondo: 'cuadros' },
           ],
         },
         {
           tipo: 'aviso',
           tono: 'bien',
-          texto: 'Tus archivos SVG llevan las letras convertidas a trazos: se ven exactamente iguales en cualquier imprenta o equipo, sin instalar letras.',
+          texto: 'Las letras ya van dibujadas: tu logo se ve igual en la imprenta, en el celular o en la computadora, sin instalar nada.',
         },
       ],
       archivos: [refColorSvg, refColorPng, refBlancoSvg, refBlancoPng, refIconoSvg, refIconoPng],
       miniatura,
       salidas: { descargar: true, conectar: 'no' },
       kit: {
-        logo: {
-          colorId: refColorPng.id,
-          blancoId: refBlancoPng.id,
-          iconoId: refIconoPng.id,
-          svg: svgColor,
-        },
+        logo: { colorId: refColorPng.id, blancoId: refBlancoPng.id, iconoId: refIconoPng.id, svg: svgColor },
       },
       inspeccion: {
         rubrica: [
-          'El logo elegido es nítido, equilibrado y legible en tamaño chico.',
-          'Incluye versiones en color, en blanco y como ícono cuadrado, en SVG a trazos y PNG.',
-          'El nombre del negocio está bien escrito, con acentos y ñ correctos.',
+          'El logo elegido es nítido, equilibrado y se lee en chico (foto de perfil).',
+          'Trae versión a color, en blanco y como ícono cuadrado.',
+          `El nombre "${nombre}" está bien escrito, con acentos y ñ correctos.`,
         ].join('\n'),
         material: [imagen(pngColor, 'image/png'), imagen(pngIcono, 'image/png')],
       },
     };
   }
 
-  // ── Caso 2: Versión 1 → 3 conceptos para que el dueño elija ──
-  // Dejamos también archivos provisionales de la opción A en kit.logo para que manual/landing no queden vacíos si arrancan antes.
-  const baseA = tarjetasOpciones[0];
-  const [pngColorA, pngBlancoA, pngIconoA] = await Promise.all([
+  // ── Versión 1: 3 propuestas para elegir ──
+  // También se deja la propuesta A como logo provisional, para que el manual y la página no queden vacíos.
+  const baseA = tarjetas[0];
+  const [pngColorA, pngBlancoA, pngIconoA, pngMini] = await Promise.all([
     svgAPng(baseA.svgs.color, 960),
     svgAPng(baseA.svgs.blanco, 960),
     svgAPng(baseA.svgs.icono, 512),
+    svgAPng(miniaturaSvg(tarjetas.map((t) => t.svgs.icono), ctx.kit), 192),
   ]);
   const [refColorA, refBlancoA, refIconoA, miniatura] = await Promise.all([
     ctx.archivos.guardar({ nombre: `borrador-${slug}-color.png`, mime: 'image/png', bytes: pngColorA, origen: 'generado' }),
     ctx.archivos.guardar({ nombre: `borrador-${slug}-blanco.png`, mime: 'image/png', bytes: pngBlancoA, origen: 'generado' }),
     ctx.archivos.guardar({ nombre: `borrador-${slug}-icono.png`, mime: 'image/png', bytes: pngIconoA, origen: 'generado' }),
-    guardarMiniaturaMarca(ctx, {
-      nombreArchivo: 'miniatura-logo-opciones.png',
-      kit: ctx.kit,
-      etiqueta: '3 logos',
-      titulo: nombre,
-    }),
+    ctx.archivos.guardar({ nombre: 'miniatura-logo-opciones.png', mime: 'image/png', bytes: pngMini, origen: 'generado' }),
   ]);
 
   return {
     titulo: 'Elige tu logo',
     contenido: { pregunta, conceptos, elegida: null } satisfies ContenidoGuardadoLogo,
     vista: [
-      {
-        tipo: 'opciones',
-        pregunta,
-        elegida: null,
-        opciones: tarjetasOpciones.map((t) => ({
-          id: t.concepto.id,
-          titulo: t.concepto.titulo,
-          descripcion: t.concepto.descripcion,
-          imagenUrl: t.ref.url,
-        })),
-      },
+      { tipo: 'opciones', pregunta, elegida: null, opciones: opcionesVista },
       {
         tipo: 'aviso',
         tono: 'info',
-        texto: 'Toca la propuesta que más te guste y te preparamos al instante los archivos finales en color, en blanco y como ícono (SVG y PNG).',
+        texto: avisoIA ?? 'Cada tarjeta enseña tu logo a color, en blanco y como foto de perfil. Toca el que más te guste y te dejamos listos todos sus archivos.',
       },
     ],
-    archivos: tarjetasOpciones.map((t) => t.ref),
+    archivos: tarjetas.map((t) => t.ref),
     miniatura,
     salidas: { descargar: true, conectar: 'no' },
     kit: {
-      logo: {
-        colorId: refColorA.id,
-        blancoId: refBlancoA.id,
-        iconoId: refIconoA.id,
-        svg: baseA.svgs.color,
-      },
+      logo: { colorId: refColorA.id, blancoId: refBlancoA.id, iconoId: refIconoA.id, svg: baseA.svgs.color },
     },
     inspeccion: {
       rubrica: [
-        'Las 3 propuestas de logo son visualmente distintas entre sí y coherentes con el giro.',
-        'Todas son limpias, centradas, con buen contraste y con el nombre bien escrito.',
+        'Las 3 propuestas se ven claramente distintas entre sí (forma, dibujo y letra) y el dibujo tiene que ver con el giro.',
+        `Todas se leen bien, con buen contraste y con el nombre "${nombre}" bien escrito.`,
         'Ninguna imita marcas conocidas.',
       ].join('\n'),
-      material: tarjetasOpciones.map((t) => imagen(t.pngTarjeta, 'image/png')),
+      material: tarjetas.map((t) => imagen(t.pngTarjeta, 'image/png')),
     },
   };
 };

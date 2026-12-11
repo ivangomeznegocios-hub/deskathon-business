@@ -8,35 +8,35 @@ import { imagen } from '../../ia/tipos';
 import {
   asegurarContraste,
   contraste,
+  hexARgb,
   hexARgba,
+  mezclarHex,
   normalizarHex,
   oscurecer,
+  rgbAHsl,
   sanearColoresKit,
   textoSobre,
 } from '../../render/color';
-import {
-  FAMILIAS_CATALOGO,
-  FAMILIAS_CUERPO,
-  FUENTES,
-  parTipograficoPorGiro,
-  resolverFuente,
-  resolverFuenteCuerpo,
-} from '../../render/fuentes';
+import { giroSeguroDe, type Giro } from '../../render/giros';
+import { FAMILIAS_CATALOGO, FAMILIAS_CUERPO, FUENTES, resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
 import { motorPlantillas } from '../../render';
 import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   REGLAS_MARCA_COMUNES,
   coloresDetectados,
+  giroDelNegocio,
   guardarMiniaturaMarca,
   nombreNegocio,
+  nombreReal,
   resumenNegocioConfirmado,
 } from './apoyo';
+import { vozDeGiro } from './voz';
 
 const EsquemaColor = z.object({
-  nombre: z.string().min(2).max(40),
-  hex: z.string().min(4).max(12),
-  uso: z.string().min(4).max(90),
+  nombre: z.string().describe('Nombre memorable en español, 2 o 3 palabras (p. ej. "Naranja Pedal").'),
+  hex: z.string().describe('Color en formato #RRGGBB.'),
+  uso: z.string().describe('Para qué se usa, máximo 70 caracteres.'),
 });
 
 const EsquemaPaleta = z.object({
@@ -46,97 +46,77 @@ const EsquemaPaleta = z.object({
   fondo: EsquemaColor,
   texto: EsquemaColor,
   tipografias: z.object({
-    titulos: z.string(),
-    cuerpo: z.string(),
-    muestraTitulo: z.string().min(4).max(80),
-    muestraCuerpo: z.string().min(10).max(140),
+    titulos: z.string().describe('Nombre exacto del catálogo de títulos.'),
+    cuerpo: z.string().describe('Nombre exacto del catálogo de textos.'),
+    muestraTitulo: z.string().describe('Frase corta de muestra (máximo 40 caracteres): el eslogan o algo que diría el negocio.'),
+    muestraCuerpo: z.string().describe('Una frase de muestra, máximo 110 caracteres, sin datos inventados.'),
   }),
-  estiloVisual: z.string().min(3).max(60),
-  porque: z.string().min(15).max(320),
+  estiloVisual: z.string().describe('3 a 6 palabras: cómo se ve la marca (p. ej. "deportivo, directo y con energía").'),
+  porque: z.string().describe('2 o 3 frases, de tú, máximo 300 caracteres: por qué estos colores y letras le quedan al negocio.'),
 });
 
 type PropuestaPaleta = z.infer<typeof EsquemaPaleta>;
 
-function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
-  const nombre = nombreNegocio(ctx);
-  const giro = (ctx.negocio.giro ?? ctx.negocio.frase ?? '').toLowerCase();
-  const instr = (ctx.instruccion ?? '').toLowerCase();
-  const par = parTipograficoPorGiro(ctx.negocio.giro ?? ctx.negocio.frase);
+const PROHIBIDAS = /\b(scraping|prompt|pipeline|api|deploy|token|backend|render|bug|hex|rgb)\b/i;
 
-  // Paleta base por giro (con variación si el dueño pidió otro tono al rehacer)
-  let paleta = {
-    primario: { nombre: 'Azul Confianza', hex: '#1F4E79', uso: 'Color principal: botones, títulos y acentos de marca' },
-    secundario: { nombre: 'Azul Profundo', hex: '#13293D', uso: 'Fondos elegantes, encabezados y contraste' },
-    acento: { nombre: 'Ámbar Cálido', hex: '#D97706', uso: 'Llamados a la acción y detalles que destacan' },
-    fondo: { nombre: 'Marfil Limpio', hex: '#FFFDF8', uso: 'Fondo general de tu página y materiales' },
-    texto: { nombre: 'Carbón Suave', hex: '#1F1D1E', uso: 'Textos largos con lectura cómoda' },
-    estiloVisual: 'editorial limpio y cercano',
+/** Variaciones si el dueño pidió otro tono al rehacer ("más rosa", "más serio"…). */
+const VARIACIONES: { patron: RegExp; primario: ColorNombrado; secundario: ColorNombrado; acento?: ColorNombrado }[] = [
+  { patron: /rosa|fucsia/, primario: { nombre: 'Rosa Intenso', hex: '#D61F69', uso: 'Color principal vibrante, como lo pediste' }, secundario: { nombre: 'Ciruela', hex: '#4A0E2E', uso: 'Fondos y encabezados con profundidad' } },
+  { patron: /coral|durazno/, primario: { nombre: 'Coral Vivo', hex: '#E0533D', uso: 'Color principal cálido, como lo pediste' }, secundario: { nombre: 'Café Profundo', hex: '#3B1F17', uso: 'Fondos y encabezados con calidez' } },
+  { patron: /azul|serio|corporativ|formal/, primario: { nombre: 'Azul Marino', hex: '#1F4FA8', uso: 'Color principal serio y confiable' }, secundario: { nombre: 'Azul Noche', hex: '#0F1B33', uso: 'Fondos formales y encabezados' } },
+  { patron: /verde|natural|org[aá]nic/, primario: { nombre: 'Verde Hoja', hex: '#2F7D4A', uso: 'Color principal fresco y natural' }, secundario: { nombre: 'Pino Oscuro', hex: '#143326', uso: 'Fondos con presencia y calma' } },
+  { patron: /morado|lila|violeta/, primario: { nombre: 'Violeta', hex: '#6D3FC4', uso: 'Color principal creativo' }, secundario: { nombre: 'Uva Profundo', hex: '#2A1157', uso: 'Fondos con elegancia' } },
+  { patron: /rojo|intenso|fuerte/, primario: { nombre: 'Rojo Granada', hex: '#C2272D', uso: 'Color principal con fuerza' }, secundario: { nombre: 'Vino Tinto', hex: '#3A0E12', uso: 'Fondos con carácter' } },
+  { patron: /amarill|alegre|naranja/, primario: { nombre: 'Naranja Mandarina', hex: '#E0701A', uso: 'Color principal alegre' }, secundario: { nombre: 'Café Tostado', hex: '#3A2416', uso: 'Fondos cálidos y firmes' }, acento: { nombre: 'Amarillo Sol', hex: '#F2B705', uso: 'Detalles que llaman la vista' } },
+  { patron: /negro|oscuro|elegante|dorado|lujo/, primario: { nombre: 'Ónix', hex: '#23232A', uso: 'Color principal sobrio y elegante' }, secundario: { nombre: 'Carbón', hex: '#121216', uso: 'Fondos con presencia' }, acento: { nombre: 'Oro Viejo', hex: '#C6923A', uso: 'Detalles luminosos' } },
+];
+
+interface ColorNombrado {
+  nombre: string;
+  hex: string;
+  uso: string;
+}
+
+/** Primer color detectado del negocio que sí tenga color (ni blanco, ni negro, ni gris). */
+function colorPropioDetectado(ctx: ContextoConstruccion): string | null {
+  for (const hex of coloresDetectados(ctx)) {
+    const { s, l } = rgbAHsl(hexARgb(hex));
+    if (s >= 0.28 && l >= 0.18 && l <= 0.72) return hex;
+  }
+  return null;
+}
+
+function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
+  const nombre = nombreReal(ctx);
+  const giro = giroDelNegocio(ctx);
+  const voz = vozDeGiro(giro);
+  const instr = (ctx.instruccion ?? '').toLowerCase();
+  const g = giro.paleta;
+  const paleta: Record<'primario' | 'secundario' | 'acento' | 'fondo' | 'texto', ColorNombrado> = {
+    primario: { ...g.primario },
+    secundario: { ...g.secundario },
+    acento: { ...g.acento },
+    fondo: { ...g.fondo },
+    texto: { ...g.texto },
   };
 
-  if (/pastel|repost|panad|postre|dulce|boda/.test(giro)) {
-    paleta = {
-      primario: { nombre: 'Rosa Frambuesa', hex: '#D9467A', uso: 'Color principal: botones, títulos y detalles de marca' },
-      secundario: { nombre: 'Vino Ciruela', hex: '#5B1A3A', uso: 'Fondos elegantes, encabezados y portadas' },
-      acento: { nombre: 'Dorado Champagne', hex: '#C9973F', uso: 'Acentos especiales, sellos y líneas finas' },
-      fondo: { nombre: 'Crema Vainilla', hex: '#FFF6EF', uso: 'Fondo suave y cálido para página y tarjetas' },
-      texto: { nombre: 'Cacao Oscuro', hex: '#341322', uso: 'Textos claros y fáciles de leer' },
-      estiloVisual: 'fotografía cálida y artesanal',
-    };
-  } else if (/cafe|restaur|taco|comida|cocin/.test(giro)) {
-    paleta = {
-      primario: { nombre: 'Terracota Tostado', hex: '#B84A27', uso: 'Color principal: apetitoso, cálido y memorable' },
-      secundario: { nombre: 'Espresso Oscuro', hex: '#2E1E17', uso: 'Encabezados, menús y fondos con carácter' },
-      acento: { nombre: 'Miel Dorada', hex: '#D99330', uso: 'Etiquetas, promociones y botones destacados' },
-      fondo: { nombre: 'Lino Crema', hex: '#FAF4EC', uso: 'Fondo limpio y acogedor' },
-      texto: { nombre: 'Tinta Café', hex: '#241914', uso: 'Textos con alto contraste' },
-      estiloVisual: 'fotografía cálida y natural',
-    };
-  } else if (/salud|dental|medic|bienest|yoga|estet|spa/.test(giro)) {
-    paleta = {
-      primario: { nombre: 'Verde Salvia', hex: '#2B7A63', uso: 'Color principal: transmite calma y confianza' },
-      secundario: { nombre: 'Bosque Profundo', hex: '#163D34', uso: 'Títulos destacados y tarjetas de contraste' },
-      acento: { nombre: 'Arena Dorada', hex: '#C88D48', uso: 'Detalles cálidos y botones secundarios' },
-      fondo: { nombre: 'Blanco Menta', hex: '#F6FAF8', uso: 'Fondo limpio y sereno' },
-      texto: { nombre: 'Grafito', hex: '#1B2A26', uso: 'Textos cómodos y nítidos' },
-      estiloVisual: 'limpio, luminoso y natural',
-    };
-  } else if (/taller|manuf|maquil|mecanic|herrer|industr|barber/.test(giro)) {
-    paleta = {
-      primario: { nombre: 'Acero Oscuro', hex: '#1E3A5F', uso: 'Color principal: sólido y profesional' },
-      secundario: { nombre: 'Hierro Profundo', hex: '#111827', uso: 'Fondos firmes y portadas' },
-      acento: { nombre: 'Cobre Industrial', hex: '#D97724', uso: 'Botones, avisos y acentos de energía' },
-      fondo: { nombre: 'Gris Claro', hex: '#F7F8FA', uso: 'Fondo ordenado y limpio' },
-      texto: { nombre: 'Tinta Oscura', hex: '#14171F', uso: 'Textos de máxima claridad' },
-      estiloVisual: 'fotografía directa y precisa',
-    };
+  const variacion = VARIACIONES.find((v) => v.patron.test(instr));
+  if (variacion) {
+    paleta.primario = variacion.primario;
+    paleta.secundario = variacion.secundario;
+    if (variacion.acento) paleta.acento = variacion.acento;
+  } else {
+    // Si el negocio ya usa un color propio, se respeta y la paleta se arma a su alrededor.
+    const propio = ctx.version === 1 ? colorPropioDetectado(ctx) : null;
+    if (propio) {
+      paleta.primario = { nombre: 'Tu color de siempre', hex: propio, uso: 'El color que tus clientes ya reconocen' };
+      paleta.secundario = { nombre: 'Tu color, profundo', hex: mezclarHex(propio, '#0B0B0F', 0.62), uso: 'Fondos firmes, encabezados y portadas' };
+      paleta.texto = { ...paleta.texto, hex: mezclarHex(propio, '#0B0B0F', 0.86) };
+    }
   }
 
-  // Respeta instrucciones explícitas en "Hazlo de nuevo"
-  if (/rosa|fucsia|coral/.test(instr)) {
-    paleta.primario = { nombre: 'Rosa Intenso', hex: '#E11D74', uso: 'Color principal vibrante elegido por ti' };
-    paleta.secundario = { nombre: 'Ciruela', hex: '#500E33', uso: 'Contraste elegante y profundidad' };
-  } else if (/azul|serio|corporativ/.test(instr)) {
-    paleta.primario = { nombre: 'Azul Marino', hex: '#1D4ED8', uso: 'Color principal serio y confiable' };
-    paleta.secundario = { nombre: 'Azul Noche', hex: '#0F172A', uso: 'Fondos formales y encabezados' };
-  } else if (/verde|natural|organ/.test(instr)) {
-    paleta.primario = { nombre: 'Verde Esmeralda', hex: '#15803D', uso: 'Color principal fresco y natural' };
-    paleta.secundario = { nombre: 'Pino Oscuro', hex: '#143326', uso: 'Fondos con presencia y serenidad' };
-  } else if (/morado|lila|violeta/.test(instr)) {
-    paleta.primario = { nombre: 'Violeta Marca', hex: '#7C3AED', uso: 'Color principal creativo y moderno' };
-    paleta.secundario = { nombre: 'Uva Profundo', hex: '#2E1065', uso: 'Contraste y elegancia' };
-  } else if (/negro|oscuro|elegante|dorado/.test(instr)) {
-    paleta.primario = { nombre: 'Ónix Elegante', hex: '#1F1F24', uso: 'Color principal sobrio y sofisticado' };
-    paleta.secundario = { nombre: 'Carbón', hex: '#111114', uso: 'Fondos con presencia' };
-    paleta.acento = { nombre: 'Oro Viejo', hex: '#C6923A', uso: 'Detalles luminosos y botones' };
-  }
-
-  const detectados = coloresDetectados(ctx);
-  if (detectados.length > 0 && !instr && ctx.version === 1) {
-    paleta.primario.hex = detectados[0];
-  }
-
-  let titulos = par.titulos;
-  let cuerpo = par.cuerpo;
+  let titulos = giro.tipografias.titulos;
+  let cuerpo = giro.tipografias.cuerpo;
   if (/modern|limpi|sin patin|sans/.test(instr)) {
     titulos = 'Poppins';
     cuerpo = 'Plus Jakarta Sans';
@@ -145,16 +125,61 @@ function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
     cuerpo = 'Lora';
   }
 
+  const muestraTitulo = ctx.kit.eslogan?.trim() || voz.esloganes[0];
   return {
     ...paleta,
     tipografias: {
       titulos,
       cuerpo,
-      muestraTitulo: ctx.kit.eslogan || `${nombre}, hecho a tu medida`,
-      muestraCuerpo: `Así se leen tus mensajes, publicaciones y precios de ${nombre} en cualquier celular.`,
+      muestraTitulo,
+      muestraCuerpo: `Así se leen tus publicaciones, tu página y tus mensajes${nombre ? ` de ${nombre}` : ''}, también en el celular.`,
     },
-    porque: `Elegimos estos colores y letras para que ${nombre} se reconozca al instante en redes, página y materiales impresos, cuidando siempre que todo se lea claro en celular.`,
+    estiloVisual: giro.estiloVisual,
+    porque: `${g.primario.nombre === paleta.primario.nombre ? `El ${paleta.primario.nombre.toLowerCase()} le da carácter` : 'Tu color principal le da carácter'} y el ${paleta.secundario.nombre.toLowerCase()} lo hace serio cuando hace falta. ${titulos} para títulos con personalidad y ${cuerpo} para leer cómodo en el celular.`,
   };
+}
+
+/** Lleva el estilo visual al kit con el giro al frente: así las plantillas saben qué dibujar aunque solo reciban el kit. */
+function estiloConGiro(estilo: string, giro: Giro): string {
+  const limpio = estilo.replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 70) || giro.estiloVisual;
+  if (giro.clave === 'general' || giroSeguroDe(limpio)?.clave === giro.clave) return limpio;
+  return `${giro.etiqueta.toLowerCase()} · ${limpio}`;
+}
+
+/** Revisa lo que propuso la IA campo por campo; lo que no sirva se toma del respaldo. */
+function sanearPropuesta(dato: PropuestaPaleta, respaldo: PropuestaPaleta): PropuestaPaleta {
+  const texto = (t: string | undefined, min: number, max: number, r: string) =>
+    typeof t === 'string' && t.trim().length >= min && !PROHIBIDAS.test(t) ? recortarFrase(t, max) : r;
+  const color = (c: ColorNombrado | undefined, r: ColorNombrado): ColorNombrado => {
+    const hex = normalizarHex(c?.hex, '');
+    if (!hex) return r;
+    return { nombre: texto(c?.nombre, 3, 28, r.nombre), hex, uso: texto(c?.uso, 6, 80, r.uso) };
+  };
+  return {
+    primario: color(dato.primario, respaldo.primario),
+    secundario: color(dato.secundario, respaldo.secundario),
+    acento: color(dato.acento, respaldo.acento),
+    fondo: color(dato.fondo, respaldo.fondo),
+    texto: color(dato.texto, respaldo.texto),
+    tipografias: {
+      titulos: dato.tipografias?.titulos || respaldo.tipografias.titulos,
+      cuerpo: dato.tipografias?.cuerpo || respaldo.tipografias.cuerpo,
+      muestraTitulo: texto(dato.tipografias?.muestraTitulo, 4, 48, respaldo.tipografias.muestraTitulo),
+      muestraCuerpo: texto(dato.tipografias?.muestraCuerpo, 10, 120, respaldo.tipografias.muestraCuerpo),
+    },
+    estiloVisual: texto(dato.estiloVisual, 3, 60, respaldo.estiloVisual),
+    porque: texto(dato.porque, 15, 320, respaldo.porque),
+  };
+}
+
+function recortarFrase(t: string, max: number): string {
+  const limpio = t.replace(/\s+/g, ' ').trim();
+  if (limpio.length <= max) return limpio;
+  const corte = limpio.slice(0, max);
+  const punto = corte.lastIndexOf('. ');
+  if (punto > max * 0.5) return corte.slice(0, punto + 1);
+  const esp = corte.lastIndexOf(' ');
+  return `${(esp > max * 0.5 ? corte.slice(0, esp) : corte).replace(/[,;:]$/, '')}.`;
 }
 
 async function renderizarTableroPaleta(
@@ -214,7 +239,7 @@ async function renderizarTableroPaleta(
           fontWeight: 700,
           fontSize: 15,
         },
-        `Contraste ${contraste(texto, fondo).toFixed(1)}:1`,
+        contraste(texto, fondo) >= 7 ? 'Se lee claro en celular' : 'Lectura cómoda',
       ),
     ),
     // 5 muestras de color
@@ -230,7 +255,6 @@ async function renderizarTableroPaleta(
             overflow: 'hidden',
             backgroundColor: '#FFFFFF',
             border: `1px solid ${hexARgba(fgFondo, 0.12)}`,
-            boxShadow: '0 10px 26px rgba(0,0,0,0.06)',
           },
           satoriDiv(
             {
@@ -331,25 +355,39 @@ async function renderizarTableroPaleta(
 export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
   await ctx.avance('Mezclando tus colores…', 0.2);
 
+  const giro = giroDelNegocio(ctx);
+  const ref = giro.paleta;
   const sistema = [
     'Eres la diseñadora de marca de DeskANT.',
     REGLAS_MARCA_COMUNES,
-    'Propón una paleta de 5 colores en hexadecimal (#RRGGBB) con nombres memorables en español y uso claro, más 2 tipografías del catálogo disponible.',
-    `Catálogo permitido para TÍTULOS (usa el nombre exacto): ${FAMILIAS_CATALOGO.join(', ')}.`,
-    `Catálogo permitido para CUERPO / TEXTOS (usa el nombre exacto): ${FAMILIAS_CUERPO.join(', ')}.`,
-    'Cuida que el color de fondo sea limpio y claro, y que el color de texto tenga contraste fuerte sobre el fondo.',
-    'Si ya se detectaron colores en su negocio y la cámara no pidió cambiarlos por completo, armonízalos en lugar de tirarlos a la basura.',
+    'Propón una paleta de 5 colores (#RRGGBB) con nombres memorables en español y su uso, más 2 tipografías del catálogo.',
+    `Catálogo para TÍTULOS (nombre exacto): ${FAMILIAS_CATALOGO.join(', ')}.`,
+    `Catálogo para TEXTOS (nombre exacto): ${FAMILIAS_CUERPO.join(', ')}.`,
+    'La paleta debe tener carácter y sentirse de ESTE giro: evita la combinación genérica de azul marino con gris salvo que el negocio lo pida. Primario con color de verdad (no gris), secundario oscuro y firme, acento que contraste con el primario, fondo claro y limpio, texto casi negro con buen contraste.',
+    `Referencia para el giro "${giro.etiqueta}" (puedes mejorarla, no copiarla a ciegas): primario ${ref.primario.nombre} ${ref.primario.hex}, secundario ${ref.secundario.nombre} ${ref.secundario.hex}, acento ${ref.acento.nombre} ${ref.acento.hex}, fondo ${ref.fondo.hex}, texto ${ref.texto.hex}; letras ${giro.tipografias.titulos} + ${giro.tipografias.cuerpo}.`,
+    'Si se detectaron colores en su página o en su marca actual, respeta el color principal que ya usan y arma la paleta a su alrededor.',
+    'muestraTitulo: el eslogan si ya existe, o una frase corta que diría el negocio (sin inventar datos).',
   ].join('\n\n');
 
-  const { dato } = await ctx.ia.generarEstructurado({
-    rol: 'constructora',
-    sistema,
-    entrada: resumenNegocioConfirmado(ctx),
-    esquema: EsquemaPaleta,
-    limite: Math.max(Date.now() + 10_000, ctx.limite - 15_000),
-    etiqueta: 'construir:paleta',
-    simulado: () => propuestaSimulada(ctx),
-  });
+  const respaldo = propuestaSimulada(ctx);
+  let dato: PropuestaPaleta;
+  let sinIA = false;
+  try {
+    const r = await ctx.ia.generarEstructurado({
+      rol: 'constructora',
+      sistema,
+      entrada: resumenNegocioConfirmado(ctx),
+      esquema: EsquemaPaleta,
+      esfuerzo: 'medium',
+      limite: Math.min(ctx.limite - 60_000, Date.now() + 90_000),
+      etiqueta: 'construir:paleta',
+      simulado: respaldo,
+    });
+    dato = sanearPropuesta(r.dato, respaldo);
+  } catch {
+    dato = respaldo;
+    sinIA = true;
+  }
 
   await ctx.avance('Revisando contraste y letras…', 0.55);
 
@@ -361,7 +399,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     texto: normalizarHex(dato.texto.hex, '#231F20'),
   });
 
-  const infoTitulos = resolverFuente(dato.tipografias.titulos, parTipograficoPorGiro(ctx.negocio.giro).titulos);
+  const infoTitulos = resolverFuente(dato.tipografias.titulos, giro.tipografias.titulos);
   const infoCuerpo = resolverFuenteCuerpo(dato.tipografias.cuerpo);
 
   const nombre = nombreNegocio(ctx);
@@ -373,12 +411,13 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     { rol: 'texto', nombre: dato.texto.nombre, hex: saneados.texto, uso: dato.texto.uso },
   ];
 
+  const estiloVisual = estiloConGiro(dato.estiloVisual, giro);
   const kitActualizado: KitMarca = {
     ...ctx.kit,
-    nombre,
+    nombre: nombreReal(ctx) ?? ctx.kit.nombre,
     colores: saneados,
     tipografias: { titulos: infoTitulos.familia, cuerpo: infoCuerpo.familia },
-    estiloVisual: dato.estiloVisual,
+    estiloVisual,
     origen: 'propuesta',
   };
 
@@ -431,7 +470,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
         muestraTitulo: dato.tipografias.muestraTitulo,
         muestraCuerpo: dato.tipografias.muestraCuerpo,
       },
-      estiloVisual: dato.estiloVisual,
+      estiloVisual,
       porque: dato.porque,
     },
     vista: [
@@ -471,6 +510,15 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
         titulo: 'Por qué te queda bien',
         texto: dato.porque,
       },
+      ...(sinIA
+        ? [
+            {
+              tipo: 'aviso' as const,
+              tono: 'info' as const,
+              texto: 'Armamos esta paleta con los colores que mejor funcionan para tu giro. Si quieres otro tono, pide "Hazlo de nuevo" y dinos cuál.',
+            },
+          ]
+        : []),
     ],
     archivos: [tableroRef, muestraRef],
     miniatura,
@@ -478,7 +526,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     kit: {
       colores: saneados,
       tipografias: { titulos: infoTitulos.familia, cuerpo: infoCuerpo.familia },
-      estiloVisual: dato.estiloVisual,
+      estiloVisual,
       origen: 'propuesta',
     },
     inspeccion: {

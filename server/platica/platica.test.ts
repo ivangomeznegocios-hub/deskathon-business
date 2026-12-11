@@ -89,7 +89,7 @@ describe('mini-chat de cada hormiguita', () => {
     const revision = m.llamadas.find((l) => l.metodo === 'solicitarRevision');
     expect(revision?.args[1]).toBe('redes');
     expect(revision?.args[2]).toEqual({ camaras: [camara.clave], capturas: [msj.adjuntos[0].id] });
-    expect(m.hilo(id, 'redes').at(-1)?.texto).toContain('revisarlo');
+    expect(m.hilo(id, 'redes').at(-1)?.texto).toContain('reviso de nuevo');
     // Un turno repetido sin mensajes nuevos no contesta otra vez.
     const antes = m.hilo(id, 'redes').length;
     await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
@@ -134,6 +134,75 @@ describe('mini-chat de cada hormiguita', () => {
     expect(m.llamadas.find((l) => l.metodo === 'solicitarConstruccion')?.args).toEqual([id, pagina.id, { instruccion: 'Agrega el pastel de boda de 3 pisos a $2,500 en el cotizador.' }]);
     expect(m.hilo(id, 'infraestructura').at(-1)?.texto).toContain('va de nuevo');
     expect(await m.nucleo.leerHistorialIA(id, 'infraestructura')).toHaveLength(5);
+  });
+});
+
+describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
+  it('sin llave: "¿Tu marca está registrada?" con botón se guarda y esa cámara se revisa de nuevo', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'marca');
+    await m.nucleo.decir(id, 'marca', {
+      texto: 'Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI? Si no sabes, no pasa nada.',
+      botones: [
+        { valor: 'marca_registrada_si', texto: 'Sí, ya está registrada' },
+        { valor: 'marca_registrada_no', texto: 'No' },
+        { valor: 'marca_registrada_no_se', texto: 'No sé' },
+      ],
+      pide: { tipo: 'dato', texto: '¿Tu marca está registrada ante el IMPI?' },
+      camaraId: 'marca.registro',
+    });
+    m.dueno(id, 'marca', 'No');
+    await turnoHormiga(m, trabajo(id, 'platica', 'marca'), entorno(iaSimulada));
+    expect(m.perfil(id).marcaRegistrada).toBe('no');
+    const revision = m.llamadas.find((l) => l.metodo === 'solicitarRevision');
+    expect(revision?.args[2]).toEqual({ camaras: ['marca.registro'], capturas: [] });
+    expect(m.hilo(id, 'marca').at(-1)?.texto).toContain('lo reviso de nuevo');
+  });
+
+  it('sin llave: "ya no" a "¿Hoy pagas anuncios?" queda como "antes"', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'publicidad');
+    await m.nucleo.decir(id, 'publicidad', {
+      texto: '¿Hoy pagas anuncios en internet (Facebook, Instagram, Google o TikTok)?',
+      botones: [
+        { valor: 'anuncios_si', texto: 'Sí, ahorita sí' },
+        { valor: 'anuncios_no', texto: 'No' },
+        { valor: 'anuncios_antes', texto: 'Antes sí, ya no' },
+      ],
+    });
+    m.dueno(id, 'publicidad', 'pues ya no, lo dejé el año pasado');
+    await turnoHormiga(m, trabajo(id, 'platica', 'publicidad'), entorno(iaSimulada));
+    expect(m.perfil(id).notas?.anuncios).toBe('antes');
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual({ camaras: ['publicidad.anuncios'], capturas: [] });
+  });
+
+  it('con IA: un precio o un horario que el dueño no dio no se guardan', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'infraestructura');
+    m.dueno(id, 'infraestructura', 'Hago pasteles de boda y de XV años. Abro de lunes a sábado de 9 a 6.');
+    const { obtener, peticiones } = clienteFalso([
+      () => ({
+        stop_reason: 'tool_use',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'g',
+            name: 'guardar_dato',
+            input: { productos: [{ nombre: 'Pastel de boda', precio: '$3,000' }], horario: 'Lunes a domingo de 8:00 a 22:00', ciudad: 'Puebla' },
+          },
+        ],
+      }),
+      () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'd', name: 'decirle_al_dueno', input: { texto: '¡Gracias! Ya lo anoté.' } }] }),
+    ]);
+    await turnoHormiga(m, trabajo(id, 'platica', 'infraestructura'), entorno(crearIARealCon(obtener)));
+    expect(m.perfil(id).productos?.[0]).toEqual({ nombre: 'Pastel de boda', fuente: 'Tú nos lo dijiste' });
+    expect(m.perfil(id).horario).toBeUndefined();
+    expect((await m.nucleo.leerNegocio(id))?.ciudad).toBeNull();
+    const resultado = JSON.stringify(peticiones[1].messages.at(-1));
+    expect(resultado).toContain('NO guardé');
   });
 });
 

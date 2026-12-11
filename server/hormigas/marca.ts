@@ -9,7 +9,7 @@ import type { LecturaPaginaAmplia } from '../herramientas/pagina';
 import { coloresDeImagen, distancia, esColorDeMarca, hexARgb, medidasDeImagen, nombreColor, nombresDeColores } from '../herramientas/colores';
 import { nombreContenido, parecido } from '../herramientas/texto';
 import { capturasParaModelo, leerCapturas, perfilDeCaptura, type CapturaLeida } from './capturas';
-import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, perfilParaModelo, sitioParaModelo } from './lecturas';
 
 interface Lugar {
@@ -67,7 +67,7 @@ async function leer(r: Revision): Promise<void> {
       const cap = capturas.map((c) => perfilDeCaptura(c, x.activo!.url)).find((p) => p?.red === x.red);
       if (cap) {
         d.redes.push(cap);
-        await r.ctx.guardarLectura(x.red, cap).catch(() => undefined);
+        await r.guardarLectura(x.red, cap);
       } else d.sinLeer.push({ red: x.red, url: x.activo.url });
     }
   }
@@ -130,6 +130,10 @@ function respuestaRegistro(r: Revision): 'si' | 'no' | 'no_se' | null {
 
 async function dictamenRegistro(r: Revision): Promise<Dictamen | null> {
   const resp = respuestaRegistro(r);
+  // Sin nombre todavía no hay marca que registrar: no se pregunta por el IMPI.
+  if (!resp && !nombreReal(r)) {
+    return { camara: 'marca.registro', semaforo: 'gris', resumen: 'Todavía no hay un nombre que registrar.', porque: 'Cuando elijas el nombre de tu negocio, vemos si está libre para registrarlo.', evidencias: [], firmeza: 'firme' };
+  }
   if (resp === 'si') return { camara: 'marca.registro', semaforo: 'verde', resumen: 'Nos dijiste que tu marca ya está registrada. ¡Bien!', evidencias: [ev.dueno('A "¿Tu marca está registrada?" contestaste: Sí.')], firmeza: 'firme' };
   if (resp === 'no') return { camara: 'marca.registro', semaforo: 'amarillo', resumen: 'Nos dijiste que tu marca todavía no está registrada. Te dejamos los pasos por si quieres hacerlo; no es urgente.', evidencias: [ev.dueno('A "¿Tu marca está registrada?" contestaste: No.')], firmeza: 'firme' };
   if (resp === 'no_se') return { camara: 'marca.registro', semaforo: 'amarillo', resumen: 'No sabes si tu marca está registrada. Te dejamos cómo revisarlo y los pasos, por si hace falta.', evidencias: [ev.dueno('A "¿Tu marca está registrada?" contestaste: No sé.')], firmeza: 'firme' };
@@ -232,7 +236,7 @@ function dictamenTextos(r: Revision, d: DatosMarca): Dictamen | null {
 
 function dictamenManual(r: Revision, d: DatosMarca): Dictamen | null {
   const conNombre = lugares(d).filter((l) => l.nombre);
-  const base = r.ctx.negocio.nombre;
+  const base = nombreReal(r);
   if (conNombre.length < 2 || !base) return null;
   const distintos = conNombre.filter((l) => !nombreContenido(base, l.nombre) && parecido(base, l.nombre) < 0.5);
   if (distintos.length === 0) return null;
@@ -246,7 +250,8 @@ function dictamenManual(r: Revision, d: DatosMarca): Dictamen | null {
 }
 
 function sinImagenes(r: Revision, d: DatosMarca, camara: string, peticion: string): Dictamen | null {
-  if (d.imagenes.length || d.capturas.length) return null;
+  // Una captura que no se pudo leer no cuenta como imagen revisada (el agente con IA real igual la ve).
+  if (d.imagenes.length || d.capturas.some((c) => c.datos)) return null;
   return {
     camara,
     semaforo: 'gris',
@@ -329,6 +334,9 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   const sitioColores = d.sitio?.abre && d.sitio.colores.length ? d.sitio : null;
   return [
     registro,
+    r.tiene('marca.nombre') && !nombreReal(r)
+      ? { camara: 'marca.nombre', semaforo: 'gris', resumen: 'Todavía no le pones nombre a tu negocio.', porque: 'Todavía no le pones nombre a tu negocio: cuando lo elijas, revisamos que no se parezca a otra marca.', evidencias: [], firmeza: 'firme' }
+      : null,
     r.tiene('marca.textos') ? dictamenTextos(r, d) : null,
     r.tiene('marca.manual') ? dictamenManual(r, d) : null,
     r.tiene('marca.logo') ? (dictamenLogo(d) ?? sinImagenes(r, d, 'marca.logo', 'Mándame tu logo: una foto o el archivo que tengas')) : null,

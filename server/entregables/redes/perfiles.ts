@@ -14,26 +14,27 @@ import {
   guardarArchivoTexto,
   nombreNegocio,
   redesElegidasDelNegocio,
-  truncar,
+  unirListaEs,
   urlPrincipalNegocio,
 } from './comun';
-import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca, obtenerArteSeguro } from './imagenes';
+import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca } from './imagenes';
+import { categoriaGoogleSugerida, datosBase, ofertaBreve, telefonoDelDueno } from './negocio';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaPerfiles = z.object({
-  portadaTitulo: z.string().min(4).max(52),
-  portadaSubtitulo: z.string().min(6).max(95),
+  portadaTitulo: z.string().describe('Máximo 40 caracteres. Normalmente, el nombre del negocio.'),
+  portadaSubtitulo: z.string().describe('Qué haces y dónde, máximo 80 caracteres.'),
   perfiles: z
     .array(
       z.object({
-        red: z.string().min(2).max(40),
-        nombreVisible: z.string().min(2).max(60),
-        categoria: z.string().min(2).max(60),
-        biografia: z.string().min(15).max(320),
-        botonAccion: z.string().min(3).max(45),
+        red: z.string(),
+        nombreVisible: z.string().describe('Máximo 60 caracteres; siempre con el nombre real del negocio.'),
+        categoria: z.string().describe('La categoría que conviene elegir en esa red, máximo 50 caracteres.'),
+        biografia: z.string().describe('Dentro del límite de la red. Puedes usar saltos de renglón.'),
+        botonAccion: z.string().describe('Máximo 40 caracteres.'),
       }),
     )
-    .min(1)
-    .max(4),
+    .describe('Uno por cada red pedida, en el mismo orden.'),
 });
 
 type DatoPerfiles = z.infer<typeof EsquemaPerfiles>;
@@ -42,38 +43,80 @@ function limiteBioRed(red: string): number {
   const r = red.toLowerCase();
   if (r.includes('tiktok')) return 80;
   if (r.includes('instagram')) return 150;
-  if (r.includes('x')) return 160;
+  if (/\bx\b|twitter/.test(r)) return 160;
   if (r.includes('whatsapp')) return 250;
   return 255;
 }
 
+/** Limpia una biografía respetando renglones y el límite de la red, sin cortar a media palabra. */
+function bioDentroDelLimite(texto: string, lim: number): string {
+  let renglones = texto
+    .split(/\n+/)
+    .map((r) => limpiarTexto(r))
+    .filter(Boolean);
+  const largo = () => renglones.join('\n').length;
+  while (renglones.length > 2 && largo() > lim) renglones.splice(renglones.length - 2, 1);
+  if (largo() <= lim) return renglones.join('\n');
+  return recortarFrase(renglones.join(' '), lim);
+}
+
 function construirSimulado(ctx: ContextoConstruccion): DatoPerfiles {
-  const nombre = nombreNegocio(ctx);
-  const giro = ctx.negocio.giro?.trim() || ctx.negocio.perfil.queVende?.trim() || 'Tu negocio';
-  const ciudad = ctx.negocio.ciudad?.trim();
-  const enCiudad = ciudad ? ` en ${ciudad}` : '';
+  const base = datosBase(ctx);
   const redes = redesElegidasDelNegocio(ctx).slice(0, 4);
-  const contacto = enlaceWhatsapp(ctx) ? 'Cotiza por WhatsApp 👇' : 'Escríbenos por mensaje 👇';
-  const eslogan = ctx.kit.eslogan?.trim() || truncar(giro, 46);
+  const wa = Boolean(enlaceWhatsapp(ctx));
+  const destino = urlPrincipalNegocio(ctx);
+  const pagina = destino && destino.origen !== 'whatsapp';
+  const { categoria } = categoriaGoogleSugerida(ctx, base);
+  const eslogan = ctx.kit.eslogan?.trim().replace(/\.+$/, '') || '';
+  const queHaces = `${base.ofertaTitulo}${base.enCiudad}`.length <= 64 ? `${base.ofertaTitulo}${base.enCiudad}` : `${ofertaBreve(base, 40)}${base.enCiudad}`;
+  const queHacesCorto = `${ofertaBreve(base, 34)}${base.enCiudad}`;
+  const ofertaNombre = ofertaBreve(base, 26);
+  const productos = base.productos.filter((p) => p.toLowerCase() !== base.oferta.toLowerCase()).slice(0, 3);
+  const ctaCorta = wa ? 'Escríbenos por WhatsApp 👇' : pagina ? 'Más información en el enlace 👇' : 'Mándanos mensaje directo';
 
   return {
-    portadaTitulo: nombre,
-    portadaSubtitulo: truncar(`${eslogan}${enCiudad}`, 90),
+    portadaTitulo: base.nombre,
+    portadaSubtitulo: eslogan && eslogan.length <= 80 ? eslogan : recortarFrase(queHaces, 80),
     perfiles: redes.map((red) => {
+      const r = red.toLowerCase();
       const lim = limiteBioRed(red);
-      const bioLarga =
-        lim <= 85
-          ? `${truncar(giro, 42)}${enCiudad}. ${contacto}`
-          : `${giro}${enCiudad}.\n${ctx.kit.eslogan ? `${ctx.kit.eslogan}.\n` : ''}${contacto}`;
+      let biografia: string;
+      if (lim <= 85) {
+        biografia = `${queHacesCorto} · ${wa ? 'WhatsApp 👇' : 'Escríbenos 👇'}`;
+      } else if (lim <= 160) {
+        biografia = [queHaces, eslogan || (productos.length ? unirListaEs(productos) : ''), ctaCorta].filter(Boolean).join('\n');
+      } else {
+        biografia = [
+          `${queHaces}.`,
+          productos.length ? `Hacemos ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : '',
+          base.esEmpresas ? `Trabajamos con ${base.vocab.publico}.` : '',
+          eslogan ? `${eslogan}.` : '',
+          `${base.contacto.llamada}.`,
+        ]
+          .filter(Boolean)
+          .join(' ');
+      }
+      const nombreBuscable = /instagram|tiktok/.test(r) && `${base.nombre} · ${ofertaNombre}`.length <= 60;
       return {
         red,
-        nombreVisible: ciudad ? `${nombre} · ${ciudad}` : nombre,
-        categoria: giro.split(/\s+para\s+/i)[0] || 'Negocio local',
-        biografia: truncar(bioLarga, lim),
-        botonAccion: enlaceWhatsapp(ctx) ? 'Enviar mensaje por WhatsApp' : 'Enviar mensaje',
+        nombreVisible: nombreBuscable ? `${base.nombre} · ${ofertaNombre.charAt(0).toUpperCase()}${ofertaNombre.slice(1)}` : base.nombre,
+        categoria,
+        biografia: bioDentroDelLimite(biografia, lim),
+        botonAccion: wa ? 'Enviar mensaje de WhatsApp' : /linkedin/.test(r) ? 'Visitar sitio web' : 'Enviar mensaje',
       };
     }),
   };
+}
+
+function traeDatoInventado(texto: string, ctx: ContextoConstruccion): boolean {
+  if (/\$\s?\d|\d+\s?(pesos|mxn)\b|%/i.test(texto)) return true;
+  if (!ctx.negocio.perfil.horario && /\b\d{1,2}(:\d{2})?\s?(a\.?\s?m\.?|p\.?\s?m\.?|hrs?)\b/i.test(texto)) return true;
+  const tel = telefonoDelDueno(ctx)?.diez ?? '';
+  for (const m of texto.matchAll(/(?:\d[\s-]?){8,}/g)) {
+    const dig = m[0].replace(/\D/g, '');
+    if (!tel || !(tel.endsWith(dig.slice(-10)) || dig.endsWith(tel))) return true;
+  }
+  return /sin compromiso|el mejor|n[uú]mero 1|garantiza|a[nñ]os de experiencia|env[ií]os? gratis/i.test(texto);
 }
 
 export const construirPerfilesRedes: Constructora = async (ctx) => {
@@ -82,18 +125,24 @@ export const construirPerfilesRedes: Constructora = async (ctx) => {
   const nombre = nombreNegocio(ctx);
   const redes = redesElegidasDelNegocio(ctx).slice(0, 4);
   const destino = urlPrincipalNegocio(ctx);
+  const base = datosBase(ctx);
 
   const sistema = `Eres la hormiguita especialista en Redes Sociales de DeskANT.
 Tu tarea: dejar listos para copiar y pegar los perfiles de estas redes: ${redes.join(', ')}.
 
+Datos ya limpios que debes respetar:
+- Nombre: ${base.nombre}
+- Qué ofrece: ${base.oferta}${base.ciudad ? `\n- Ciudad: ${base.ciudad}` : ''}
+- Cómo contactar: ${base.contacto.llamada}${enlaceWhatsapp(ctx) ? '' : ' (no tiene WhatsApp: no lo menciones)'}
+
 Reglas:
 - Respeta los límites reales de biografía:
-  - Instagram: máximo 150 caracteres (clara, en 2 o 3 renglones cortos, con ciudad si está confirmada y cómo escribirte).
+  - Instagram: máximo 150 caracteres (2 o 3 renglones cortos: qué haces y dónde, algo que te distinga y cómo escribirte).
   - TikTok: máximo 80 caracteres (súper directa).
   - Facebook / WhatsApp Business / LinkedIn: máximo 250 caracteres.
-- Incluye nombre visible claro (nombre real + giro o ciudad si ayuda a encontrarte) y categoría adecuada.
+- Nombre visible: el nombre real; en Instagram y TikTok puedes sumar qué haces para que te encuentren ("Nombre · Qué haces").
 - Prepara también un título y subtítulo breves para la imagen de portada horizontal (Facebook / LinkedIn / YouTube).
-- CERO horarios, precios ni teléfonos inventados.
+- CERO horarios, precios, teléfonos, descuentos o promesas inventadas. Nada de "sin compromiso" ni "el mejor".
 
 ${REGLAS_COMUNES_F}`;
 
@@ -102,31 +151,55 @@ ${REGLAS_COMUNES_F}`;
     `Redes para preparar perfil: ${redes.join(', ')}.\nEnlace disponible para poner en biografía: ${destino ? `${destino.etiqueta} (${destino.url})` : 'Ninguno todavía (indicar que agreguen su página o WhatsApp al tenerlo)'}.`,
   );
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaPerfiles,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 18_000),
+    esfuerzo: 'low',
+    maxTokens: 4000,
     etiqueta: 'construir:perfiles_redes',
-    simulado: () => construirSimulado(ctx),
+    reservaMs: 25_000,
+    maxMs: 80_000,
+    respaldo: () => respaldo,
   });
+
+  const perfilesIA = Array.isArray(ia.dato.perfiles) ? ia.dato.perfiles : [];
+  const nombreNorm = base.nombre.toLowerCase();
+  const dato: DatoPerfiles = {
+    portadaTitulo: (() => {
+      const t = limpiarTexto(ia.dato.portadaTitulo ?? '');
+      return t.length >= 2 && t.length <= 44 && !traeDatoInventado(t, ctx) ? t : respaldo.portadaTitulo;
+    })(),
+    portadaSubtitulo: (() => {
+      const t = limpiarTexto(ia.dato.portadaSubtitulo ?? '');
+      return t.length >= 6 && t.length <= 96 && !traeDatoInventado(t, ctx) ? t : respaldo.portadaSubtitulo;
+    })(),
+    perfiles: respaldo.perfiles.map((r) => {
+      const p = perfilesIA.find((x) => (x.red ?? '').toLowerCase().includes(r.red.toLowerCase().split(' ')[0]));
+      if (!p) return r;
+      const lim = limiteBioRed(r.red);
+      const bio = bioDentroDelLimite(p.biografia ?? '', lim);
+      const nombreVisible = limpiarTexto(p.nombreVisible ?? '');
+      const categoria = limpiarTexto(p.categoria ?? '');
+      const boton = limpiarTexto(p.botonAccion ?? '');
+      return {
+        red: r.red,
+        nombreVisible: nombreVisible.toLowerCase().includes(nombreNorm) && nombreVisible.length <= 64 ? nombreVisible : r.nombreVisible,
+        categoria: categoria.length >= 3 && categoria.length <= 60 ? categoria : r.categoria,
+        biografia: bio.length >= 15 && !traeDatoInventado(bio, ctx) && (enlaceWhatsapp(ctx) || !/whats/i.test(bio)) ? bio : r.biografia,
+        botonAccion: boton.length >= 3 && boton.length <= 44 && (enlaceWhatsapp(ctx) || !/whats/i.test(boton)) ? boton : r.botonAccion,
+      };
+    }),
+  };
 
   await ctx.avance('Diseñando tu foto de perfil y portada…', 0.55);
 
   const fotosReales = await cargarFotosReales(ctx, 1);
-  let fotoPortada = fotosReales[0]?.bytes ?? null;
-  let mimePortada = fotosReales[0]?.mime;
-  let usoAmbientacion = false;
-
-  if (!fotoPortada && ctx.negocio.giro) {
-    const arte = await obtenerArteSeguro(ctx.negocio.giro, 0);
-    if (arte) {
-      fotoPortada = arte.bytes;
-      mimePortada = arte.mime;
-      usoAmbientacion = true;
-    }
-  }
+  const fotoPortada = fotosReales[0]?.bytes ?? null;
+  const mimePortada = fotosReales[0]?.mime;
+  const usoAmbientacion = false;
 
   const fotoPerfilExistente = ctx.kit.logo.iconoId || ctx.kit.logo.colorId;
   const obtenerFotoPerfil = async (): Promise<ArchivoRef> => {
@@ -149,11 +222,11 @@ ${REGLAS_COMUNES_F}`;
     obtenerFotoPerfil(),
     componerImagenMarca({
       formato: 'portada',
-      plantilla: fotoPortada ? 'foto_franja' : 'tipografia',
+      plantilla: fotoPortada ? 'foto_franja' : 'promocion',
       kit: ctx.kit,
       titulo: dato.portadaTitulo,
       texto: dato.portadaSubtitulo,
-      llamada: enlaceWhatsapp(ctx) ? 'Escríbenos por WhatsApp' : 'Contáctanos',
+      llamada: base.contacto.corta,
       foto: fotoPortada,
       fotoMime: mimePortada,
       variante: 0,
@@ -168,10 +241,7 @@ ${REGLAS_COMUNES_F}`;
     origen: 'generado',
   });
 
-  const perfilesSaneados = dato.perfiles.map((p) => ({
-    ...p,
-    biografia: truncar(p.biografia, limiteBioRed(p.red)),
-  }));
+  const perfilesSaneados = dato.perfiles;
 
   const textoEnlace = destino
     ? destino.url
@@ -204,11 +274,12 @@ ${REGLAS_COMUNES_F}`;
   ]);
 
   const vista: BloqueVista[] = [];
-  if (usoAmbientacion) {
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  if (!fotoPortada) {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
-      texto: 'La imagen de la portada es de ambientación; cámbiala por una foto tuya cuando quieras: súbela aquí en el chat.',
+      texto: 'La portada la armé con tus colores. Si me pasas una foto de tu trabajo o de tu lugar, la pongo de fondo.',
     });
   }
 
@@ -256,7 +327,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tus perfiles listos',
-    contenido: { ...dato, perfiles: perfilesSaneados, enlace: destino?.url ?? null },
+    contenido: { ...dato, perfiles: perfilesSaneados, enlace: destino?.url ?? null, usoAmbientacion, deIA: ia.deIA },
     vista,
     archivos,
     miniatura,

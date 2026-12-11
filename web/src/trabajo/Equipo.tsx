@@ -4,11 +4,12 @@
  * Las que hoy no entran van en una nota discreta con "Activarla".
  * Botón grande "Bajar al hormiguero ↓".
  */
-import { useState, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { ELENCO, RAMAS, type ClaveRama, type Hormiga } from '../../../shared/contrato';
 import { acciones, useEstado, useVista, vista } from '../estado';
 import { bajarAlHormiguero } from '../guia/Guia';
 import { RetratoHormiga } from '../hormiguero';
+import { useEnCurso } from '../ui/enCurso';
 import { useLlegadas } from '../ui/llegadas';
 
 export function Equipo({ amplio, compacto = false }: { amplio: boolean; compacto?: boolean }) {
@@ -98,7 +99,8 @@ function Llamando({ siguiente, faltan }: { siguiente?: ClaveRama; faltan: ClaveR
 }
 
 function Descartadas({ fuera }: { fuera: Hormiga[] }) {
-  const [activando, setActivando] = useState<string | null>(null);
+  // "Llamándola…" hasta que llega (su renglón desaparece solo); no se vuelve a ofrecer antes (H-24).
+  const [activando, setActivando] = useEnCurso();
   return (
     <div className="equipo__fuera">
       <p className="equipo__fuera-titulo">Hoy no entran</p>
@@ -113,10 +115,10 @@ function Descartadas({ fuera }: { fuera: Hormiga[] }) {
               type="button"
               className="boton boton--chico boton--suave"
               disabled={activando === h.clave}
-              onClick={async () => {
+              aria-busy={activando === h.clave || undefined}
+              onClick={() => {
                 setActivando(h.clave);
-                await acciones.activarHormiga(h.clave as ClaveRama);
-                setActivando(null);
+                void acciones.activarHormiga(h.clave as ClaveRama);
               }}
             >
               {activando === h.clave ? 'Llamándola…' : 'Activarla'}

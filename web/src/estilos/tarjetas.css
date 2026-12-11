@@ -21,6 +21,9 @@
   padding-top: 2px;
 }
 .panel__cuerpo {
+  /* Contenedor de lo que va con posición absoluta adentro (textos para lectores de pantalla, áreas de toque):
+     así se desplaza y se recorta con la ficha y no estira toda la app hacia abajo. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

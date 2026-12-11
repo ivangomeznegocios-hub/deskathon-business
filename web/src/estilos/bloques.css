@@ -238,7 +238,9 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* H-22 · La propuesta completa, centrada y sin recortar (un logo cuadrado no pierde su parte de arriba). */
+  object-fit: contain;
+  object-position: center;
 }
 .opcion__pie {
   flex: 1;
@@ -1225,4 +1227,18 @@
 .galeria-bloques__nota code {
   font-family: var(--fuente-pixel);
   color: var(--texto);
+}
+
+/* H-15 · El destino del QR es un enlace suelto (no dentro de un párrafo): se toca en al menos 44 px de alto. */
+.qr__destino .enlace-en-texto {
+  position: relative;
+}
+.qr__destino .enlace-en-texto::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: max(100%, var(--toque));
+  transform: translateY(-50%);
 }

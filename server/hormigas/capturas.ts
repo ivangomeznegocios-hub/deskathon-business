@@ -76,7 +76,9 @@ export async function leerCapturas(r: Revision): Promise<CapturaLeida[]> {
         50_000,
         null,
       ).catch(() => null);
-      return { archivo, bytes: a.bytes, mime: a.mime, datos };
+      // "No se alcanzó a leer" (sin IA o sin respuesta) cuenta como no leída: nunca como si se hubiera visto algo.
+      const leida = datos && !(datos.que === 'otro' && datos.loQueSeVe === NADA.loQueSeVe) ? datos : null;
+      return { archivo, bytes: a.bytes, mime: a.mime, datos: leida };
     }),
   );
   const ok = leidas.filter((x): x is CapturaLeida => !!x);

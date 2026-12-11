@@ -212,9 +212,33 @@
 .resumen__mas {
   align-self: center;
 }
-@container (max-width: 360px) {
+/* H-28 · En espacios angostos (celular, panel) la insignia baja debajo del nombre de la hormiguita en vez de
+   empujar la fila fuera de la pantalla; el número y la flechita se quedan a los lados. */
+@container (max-width: 520px) {
+  .ataque__fila {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'numero textos flecha'
+      'numero insignia flecha';
+    column-gap: 10px;
+    row-gap: 4px;
+  }
+  .ataque__numero {
+    grid-area: numero;
+  }
+  .ataque__textos {
+    grid-area: textos;
+  }
   .ataque__fila .insignia {
-    display: none;
+    grid-area: insignia;
+    justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .ataque__flecha {
+    grid-area: flecha;
   }
 }
 

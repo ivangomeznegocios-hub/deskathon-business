@@ -11,7 +11,7 @@
  *
  * Dueño: coordinador.
  */
-import { attachDatabasePool } from '@vercel/functions';
+import { attachDatabasePool, waitUntil } from '@vercel/functions';
 import { ESQUEMA } from './esquema';
 
 export interface Conexion {
@@ -78,24 +78,44 @@ async function abrirPostgres(url: string): Promise<BaseDatos> {
       const r = await pool.query(sql, parametros as any[]);
       return r.rows;
     },
-    async tx(hacer) {
-      const cliente = await pool.connect();
+    tx<T>(hacer: (c: Conexion) => Promise<T>): Promise<T> {
+      const corrida = (async (): Promise<T> => {
+        const cliente = await pool.connect();
+        // Mientras la transacción tiene la conexión, `pg` no escucha si esta se cae: un corte de la base a media
+        // transacción tumbaba el proceso entero (evento 'error' sin escucha). Carril P.
+        let caida: Error | undefined;
+        const alCaer = (e: Error) => {
+          caida = e;
+        };
+        cliente.on('error', alCaer);
+        try {
+          // Si la instancia se congela a media transacción (Vercel), la base suelta el renglón del negocio a los
+          // 30 s en vez de dejarlo tomado hasta que despierte. SET LOCAL sirve con el pooler de Neon. Carril P.
+          await cliente.query("BEGIN; SET LOCAL idle_in_transaction_session_timeout = '30s'");
+          const resultado = await hacer({
+            async consultar(sql, parametros = []) {
+              const r = await cliente.query(sql, parametros as any[]);
+              return r.rows;
+            },
+          });
+          await cliente.query('COMMIT');
+          return resultado;
+        } catch (e) {
+          await cliente.query('ROLLBACK').catch(() => {});
+          throw e;
+        } finally {
+          cliente.removeListener('error', alCaer);
+          cliente.release(caida);
+        }
+      })();
+      // Una transacción lanzada sin esperar (p. ej. la actividad de una hormiguita) no debe quedar a medias si la
+      // respuesta sale antes: la invocación sigue viva hasta que termine. Fuera de Vercel no hace nada. Carril P.
       try {
-        await cliente.query('BEGIN');
-        const resultado = await hacer({
-          async consultar(sql, parametros = []) {
-            const r = await cliente.query(sql, parametros as any[]);
-            return r.rows;
-          },
-        });
-        await cliente.query('COMMIT');
-        return resultado;
-      } catch (e) {
-        await cliente.query('ROLLBACK').catch(() => {});
-        throw e;
-      } finally {
-        cliente.release();
+        waitUntil(corrida.catch(() => undefined));
+      } catch {
+        /* sin contexto de Vercel */
       }
+      return corrida;
     },
   };
   await aplicarEsquema(base);

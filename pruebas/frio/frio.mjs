@@ -51,7 +51,7 @@ const entornoServidor = {
   ...(AGUANTE ? { SEGUNDOS_TRABAJO: '40' } : {}),
 };
 delete entornoServidor.ANTHROPIC_API_KEY; // IA simulada siempre: sin costo
-const servidor = fork(path.join(AQUI, 'servidor.mjs'), [`--puerto=${PUERTO}`, ...(bandera('sin-armar') ? ['--sin-armar'] : []), `--modo=${arg('modo', 'nuevo')}`], { env: entornoServidor, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+const servidor = fork(path.join(AQUI, 'servidor.mjs'), [`--puerto=${PUERTO}`, ...(bandera('sin-armar') ? ['--sin-armar'] : []), `--modo=${arg('modo', 'nuevo')}`, ...(arg('max-vivos') ? [`--max-vivos=${arg('max-vivos')}`] : [])], { env: entornoServidor, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
 servidor.stdout.on('data', (d) => process.stdout.write(`      [frío] ${d}`));
 servidor.stderr.on('data', (d) => process.stdout.write(`      [frío!] ${d}`));
 let servidorVivo = true;
@@ -140,7 +140,8 @@ for (const a of fila.avisos) console.log(`   aviso: ${a}`);
 for (const g of fila.graves) console.log(`   GRAVE: ${g}`);
 mal += fila.graves.length;
 if (estado) {
-  console.log(`\nServidor frío: ${estado.procesos} procesos para ${estado.peticiones} peticiones (${estado.internas} trabajos despachados) · hasta ${estado.maxVivos} vivos a la vez · carga ${estado.cargaMsPromedio} ms y ${estado.memoriaMBPromedio} MB por proceso`);
+  console.log(`\nServidor frío: ${estado.procesos} procesos para ${estado.peticiones} peticiones (${estado.internas} llamadas internas, ${estado.internasVacias ?? 0} sin trabajo que correr) · hasta ${estado.maxVivos} vivos a la vez · carga ${estado.cargaMsPromedio} ms y ${estado.memoriaMBPromedio} MB por proceso`);
+  console.log(`   lo que pide el dueño: ${estado.duenoMsPromedio ?? '?'} ms en promedio, ${estado.duenoMsP95 ?? '?'} ms el 95 % · espera por un proceso libre (solo de esta máquina): ${estado.esperaMsPromedio ?? '?'} ms en promedio`);
   console.log(`   respuestas: ${JSON.stringify(estado.porEstado)} · se acabó el tiempo: ${estado.agotados} · matados a propósito: ${estado.matados} · sin poder crear proceso: ${estado.sinCrear}`);
   const choques = [...estado.escrituras.map((x) => `ESCRITURA EN DISCO: ${x}`), ...estado.mayusculas.map((x) => `MAYÚSCULAS: ${x}`), ...estado.noCargo.map((x) => `NO CARGÓ: ${x}`), ...estado.tronaron.map((x) => `TRONÓ: ${x}`)];
   for (const x of choques.slice(0, 20)) console.log(`   ${x.slice(0, 400)}`);

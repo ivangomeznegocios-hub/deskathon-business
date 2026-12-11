@@ -1,88 +1,157 @@
 /**
- * Constructora P1 · Plantillas de publicación e historia (`plantillas`, carril E).
- * Genera 3 plantillas de publicación y 2 de historia listas para reutilizar con la marca del dueño.
+ * Constructora P1 · Plantillas de publicación e historia (`plantillas`, carril E; segunda vuelta E2).
+ * 3 publicaciones y 2 historias YA LLENAS con datos del negocio (nada de "pon aquí tu texto" dentro de la imagen):
+ * presentación, cómo pedir, una opinión real de Google (si hay) o el eslogan, el estreno de imagen y el horario
+ * confirmado (o los pasos para pedir si no hay horario). Los canales que se mencionan son solo los que existen.
  */
 import { imagen } from '../../ia/tipos';
 import { motorPlantillas } from '../../render';
-import type { Constructora, ResultadoConstruccion } from '../../tipos';
-import { guardarMiniaturaMarca, nombreNegocio, slugificar } from './apoyo';
+import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
+import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, nombreReal, queHaceNegocio, slugificar } from './apoyo';
+import { vozDeGiro } from './voz';
+
+interface Pieza {
+  archivo: string;
+  pie: string;
+  formato: 'cuadrado' | 'vertical' | 'historia';
+  plantilla: string;
+  etiqueta: string;
+  titulo: string;
+  texto: string;
+  llamada: string;
+  foto: Uint8Array | null;
+  variante: number;
+}
+
+/** La mejor opinión real y pública (Google), corta y de 4 o 5 estrellas. */
+function opinionReal(ctx: ContextoConstruccion): { texto: string; autor: string } | null {
+  const resenas = ctx.lecturas.google?.resenas ?? [];
+  const buenas = resenas
+    .filter((r) => (r.estrellas ?? 0) >= 4 && typeof r.texto === 'string' && r.texto.trim().length >= 20 && r.texto.trim().length <= 160)
+    .sort((a, b) => (b.estrellas ?? 0) - (a.estrellas ?? 0));
+  const r = buenas[0];
+  if (!r?.texto) return null;
+  return { texto: r.texto.trim(), autor: r.autor?.trim() || 'Cliente en Google' };
+}
+
+function canal(ctx: ContextoConstruccion): { llamada: string; paso: string } {
+  if (ctx.negocio.whatsapp) return { llamada: 'Escríbenos por WhatsApp', paso: 'Escríbenos por WhatsApp' };
+  if (ctx.negocio.perfil?.direccion && ctx.negocio.tipo !== 'en_linea') return { llamada: 'Visítanos o escríbenos', paso: 'Visítanos o mándanos mensaje' };
+  return { llamada: 'Mándanos mensaje', paso: 'Mándanos mensaje' };
+}
 
 export const construirPlantillasMarca: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
   await ctx.avance('Armando tus plantillas de marca…', 0.2);
 
   const nombre = nombreNegocio(ctx);
+  const real = nombreReal(ctx);
   const slug = slugificar(nombre);
-  const giro = ctx.negocio.giro ?? ctx.negocio.frase ?? 'general';
-  const queVende = ctx.negocio.perfil?.queVende?.trim() || ctx.negocio.giro?.trim() || 'Lo que ofrecemos para ti';
+  const giro = giroDelNegocio(ctx);
+  const voz = vozDeGiro(giro);
+  const queHace = queHaceNegocio(ctx);
   const ciudad = ctx.negocio.ciudad?.trim();
+  const enCiudad = ciudad ? ` en ${ciudad}` : '';
+  const eslogan = ctx.kit.eslogan?.trim() || voz.esloganes[0];
+  const c = canal(ctx);
+  const opinion = opinionReal(ctx);
+  const horario = ctx.negocio.perfil?.horario?.trim() || null;
+  const empresas = ctx.negocio.cliente === 'empresas';
 
   const [arte0, arte1, arte2] = await Promise.all([
-    motorPlantillas.arteDe(giro, 0),
-    motorPlantillas.arteDe(giro, 1),
-    motorPlantillas.arteDe(giro, 2),
+    motorPlantillas.arteDe(giro.clave, 0),
+    motorPlantillas.arteDe(giro.clave, 1),
+    motorPlantillas.arteDe(giro.clave, 2),
   ]);
 
-  const piezas = [
+  const pasos = [c.paso, empresas ? 'Cuéntanos de tu proyecto' : voz.invitacion.replace(/ y te cotizamos$/, ''), empresas ? 'Te mandamos tu cotización' : 'Te confirmamos los detalles'];
+
+  const piezas: Pieza[] = [
     {
-      archivo: `plantilla-publicacion-1-producto-${slug}.png`,
-      pie: 'Publicación 1 · Producto o servicio (1080×1080)',
-      formato: 'cuadrado' as const,
+      archivo: `plantilla-publicacion-1-presentacion-${slug}.png`,
+      pie: 'Publicación 1 · Preséntate (1080×1080)',
+      formato: 'cuadrado',
       plantilla: 'foto_marco',
-      etiqueta: 'Destacado',
-      titulo: `Conoce lo que hacemos en ${nombre}`,
-      texto: `${queVende}${ciudad ? ` en ${ciudad}` : ''}. Cambia la foto por una tuya y listo.`,
-      llamada: 'Escríbenos por WhatsApp',
-      foto: arte0?.bytes,
+      etiqueta: real ? `Somos ${real}` : giro.clave !== 'general' ? giro.etiqueta : 'Mucho gusto',
+      titulo: eslogan,
+      texto: queHace ? `${queHace}${enCiudad}.` : voz.oficio,
+      llamada: c.llamada,
+      foto: arte0?.bytes ?? null,
       variante: 0,
     },
     {
-      archivo: `plantilla-publicacion-2-tip-${slug}.png`,
-      pie: 'Publicación 2 · Consejo práctico (1080×1080)',
-      formato: 'cuadrado' as const,
+      archivo: `plantilla-publicacion-2-como-pedir-${slug}.png`,
+      pie: 'Publicación 2 · Cómo pedir (1080×1080)',
+      formato: 'cuadrado',
       plantilla: 'tip',
-      etiqueta: 'Tip rápido',
-      titulo: 'Comparte un consejo útil para tus clientes',
-      texto: 'Usa esta tarjeta para responder la pregunta que más te hacen antes de comprar.',
-      llamada: 'Guarda este consejo',
-      foto: null,
-      variante: 1,
-    },
-    {
-      archivo: `plantilla-publicacion-3-testimonio-${slug}.png`,
-      pie: 'Publicación 3 · Opinión de cliente (1080×1350)',
-      formato: 'vertical' as const,
-      plantilla: 'cita',
-      etiqueta: 'Clientes felices',
-      titulo: 'Pon aquí la frase más bonita que te haya dejado un cliente real.',
-      texto: `Nombre del cliente · ${nombre}`,
+      etiqueta: 'Así de fácil',
+      titulo: empresas ? 'Cómo cotizar con nosotros' : 'Cómo pedir',
+      texto: pasos.map((p, i) => `${i + 1}. ${p}`).join('\n'),
       llamada: '',
       foto: null,
-      variante: 0,
-    },
-    {
-      archivo: `plantilla-historia-1-promo-${slug}.png`,
-      pie: 'Historia 1 · Aviso o temporada (1080×1920)',
-      formato: 'historia' as const,
-      plantilla: 'promocion',
-      etiqueta: 'Agenda abierta',
-      titulo: 'Anuncia fechas disponibles o algo nuevo',
-      texto: 'Ideal para recordar cómo hacer un pedido o apartar lugar sin rodeos.',
-      llamada: 'Mándanos mensaje',
-      foto: arte1?.bytes,
       variante: 1,
     },
+    opinion
+      ? {
+          archivo: `plantilla-publicacion-3-opinion-${slug}.png`,
+          pie: 'Publicación 3 · Lo que dicen tus clientes (1080×1350)',
+          formato: 'vertical',
+          plantilla: 'cita',
+          etiqueta: 'Lo que dicen en Google',
+          titulo: opinion.texto,
+          texto: opinion.autor,
+          llamada: '',
+          foto: null,
+          variante: 0,
+        }
+      : {
+          archivo: `plantilla-publicacion-3-frase-${slug}.png`,
+          pie: 'Publicación 3 · Tu frase (1080×1350)',
+          formato: 'vertical',
+          plantilla: 'cita',
+          etiqueta: real ?? 'Nuestra frase',
+          titulo: eslogan,
+          texto: voz.oficio,
+          llamada: '',
+          foto: null,
+          variante: 0,
+        },
     {
-      archivo: `plantilla-historia-2-horario-${slug}.png`,
-      pie: 'Historia 2 · Horario o recordatorio (1080×1920)',
-      formato: 'historia' as const,
-      plantilla: 'fecha_horario',
-      etiqueta: 'Cómo pedir',
-      titulo: `Atendemos tus pedidos${ciudad ? ` en ${ciudad}` : ''}`,
-      texto: ctx.negocio.perfil?.horario || 'Coloca aquí tu horario confirmado o los días en que recibes pedidos.',
-      llamada: 'Cotiza hoy',
-      foto: arte2?.bytes,
-      variante: 0,
+      archivo: `plantilla-historia-1-estreno-${slug}.png`,
+      pie: 'Historia 1 · Estrena tu imagen (1080×1920)',
+      formato: 'historia',
+      plantilla: 'promocion',
+      etiqueta: 'Nueva imagen',
+      titulo: '¡Estrenamos imagen!',
+      texto: `${real ? `${real} de siempre` : 'El negocio de siempre'}, con nueva cara. ${voz.invitacion}.`,
+      llamada: c.llamada,
+      foto: arte1?.bytes ?? null,
+      variante: 1,
     },
+    horario
+      ? {
+          archivo: `plantilla-historia-2-horario-${slug}.png`,
+          pie: 'Historia 2 · Tu horario (1080×1920)',
+          formato: 'historia',
+          plantilla: 'fecha_horario',
+          etiqueta: 'Horario',
+          titulo: `Te esperamos${enCiudad}`,
+          texto: horario,
+          llamada: c.llamada,
+          foto: arte2?.bytes ?? null,
+          variante: 0,
+        }
+      : {
+          archivo: `plantilla-historia-2-como-pedir-${slug}.png`,
+          pie: 'Historia 2 · Cómo pedir (1080×1920)',
+          formato: 'historia',
+          plantilla: 'tip',
+          etiqueta: 'Así de fácil',
+          titulo: empresas ? 'Cómo cotizar' : 'Cómo pedir',
+          texto: pasos.map((p, i) => `${i + 1}. ${p}`).join('\n'),
+          llamada: '',
+          foto: null,
+          variante: 2,
+        },
   ];
 
   await ctx.avance('Dibujando publicaciones e historias…', 0.6);
@@ -118,13 +187,13 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
   const miniatura = await guardarMiniaturaMarca(ctx, {
     nombreArchivo: 'miniatura-plantillas.png',
     kit: ctx.kit,
-    etiqueta: '5 plantillas',
-    titulo: 'Posts e historias',
+    etiqueta: '5 diseños',
+    titulo: 'Publicaciones e historias',
     barrasColores: [ctx.kit.colores.primario, ctx.kit.colores.secundario, ctx.kit.colores.acento],
   });
 
   return {
-    titulo: 'Tus plantillas de publicación e historia',
+    titulo: 'Tus publicaciones e historias de marca',
     contenido: piezas.map((p, i) => ({
       archivo: p.archivo,
       formato: p.formato,
@@ -135,11 +204,13 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
       {
         tipo: 'aviso',
         tono: 'info',
-        texto: 'Aquí tienes 3 diseños para publicaciones y 2 para historias con tus colores, tus letras y tu logo, listos para usar en tus redes.',
+        texto: opinion
+          ? 'Te dejamos 3 publicaciones y 2 historias ya llenas con tu marca. La opinión es real: la dejó un cliente en Google.'
+          : 'Te dejamos 3 publicaciones y 2 historias ya llenas con tu marca, listas para subir cuando quieras.',
       },
       {
         tipo: 'galeria',
-        titulo: '3 publicaciones y 2 historias listas',
+        titulo: '3 publicaciones y 2 historias',
         imagenes: refs.map((ref, i) => ({
           url: ref.url,
           alt: piezas[i].pie,
@@ -153,11 +224,12 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
     salidas: { descargar: true, conectar: 'no' },
     inspeccion: {
       rubrica: [
-        '3 plantillas de publicación y 2 de historia coherentes con la paleta y tipografías de marca.',
-        'Márgenes seguros respetados (especialmente arriba y abajo en historias 1080×1920).',
-        'Sin textos encimados ni datos inventados del negocio.',
+        '3 publicaciones y 2 historias con la paleta, las letras y el nombre del negocio.',
+        'Márgenes seguros respetados (sobre todo arriba y abajo en las historias 1080×1920).',
+        'Sin textos encimados ni cortados, y sin datos inventados (ni precios, ni horarios, ni canales que no existan).',
+        opinion ? `La opinión citada es real y textual: "${opinion.texto}" (${opinion.autor}).` : 'No se cita ninguna opinión de cliente (no hay reseñas reales).',
       ].join('\n'),
-      material: [imagen(compuestas[0].bytes, 'image/png'), imagen(compuestas[3].bytes, 'image/png')],
+      material: [imagen(compuestas[0].bytes, compuestas[0].mime), imagen(compuestas[3].bytes, compuestas[3].mime)],
     },
   };
 };

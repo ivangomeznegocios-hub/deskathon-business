@@ -6,6 +6,7 @@ import type { ArchivoRef } from '../../../shared/contrato';
 import type { ContextoConstruccion, KitMarca } from '../../tipos';
 import { normalizarHex, oscurecer, sanearColoresKit, textoSobre } from '../../render/color';
 import { resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
+import { GIRO_GENERAL, giroSeguroDe, type Giro } from '../../render/giros';
 import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
 
 export const REGLAS_MARCA_COMUNES = [
@@ -27,7 +28,40 @@ export function slugificar(texto: string): string {
 }
 
 export function nombreNegocio(ctx: ContextoConstruccion): string {
-  return ctx.negocio.nombre?.trim() || ctx.kit.nombre?.trim() || 'Tu negocio';
+  return nombreReal(ctx) || 'Tu negocio';
+}
+
+/** El nombre que dio el dueño, o null si todavía no tiene (nunca "Tu negocio"). */
+export function nombreReal(ctx: ContextoConstruccion): string | null {
+  const n = ctx.negocio.nombre?.trim() || ctx.kit.nombre?.trim() || '';
+  return n && !/^tu negocio$/i.test(n) ? n : null;
+}
+
+/** El giro de la tabla (íconos, paleta, letras y voz) que mejor describe al negocio. */
+export function giroDelNegocio(ctx: ContextoConstruccion): Giro {
+  const n = ctx.negocio;
+  return (
+    giroSeguroDe(n.giro, n.perfil?.queVende, n.frase, ctx.kit.estiloVisual, n.nombre) ??
+    giroSeguroDe(ctx.lecturas.google?.categoria, ctx.lecturas.instagram?.descripcion, ctx.lecturas.facebook?.descripcion) ??
+    GIRO_GENERAL
+  );
+}
+
+/**
+ * Qué hace el negocio, en palabras limpias y sin primera persona ("Pasteles de boda", "Taller de bicicletas").
+ * Nunca usa la frase cruda del dueño ("vendo pasteles, se llama…"). null si no hay nada confiable.
+ */
+export function queHaceNegocio(ctx: ContextoConstruccion): string | null {
+  const candidatos = [ctx.negocio.perfil?.queVende, ctx.negocio.giro];
+  for (const c of candidatos) {
+    const t = (c ?? '').replace(/\s+/g, ' ').trim().replace(/[.;]+$/, '');
+    if (!t || t.length > 90) continue;
+    if (/^(vendo|hago|tengo|soy|somos|arreglo|reparo|preparo|doy|ofrezco|trabajo)\b/i.test(t)) continue;
+    if (/se llama|mi negocio|mi tienda/i.test(t)) continue;
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const g = giroDelNegocio(ctx);
+  return g.clave !== 'general' ? g.etiqueta : null;
 }
 
 /** Resume SOLO datos confirmados para pasárselos a `ctx.ia.generarEstructurado`. */
@@ -36,7 +70,12 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   const p = n.perfil ?? {};
   const lineas: string[] = [];
 
-  lineas.push(`Nombre: ${nombreNegocio(ctx)}`);
+  const nombre = nombreReal(ctx);
+  lineas.push(
+    nombre
+      ? `Nombre: ${nombre}`
+      : 'Nombre: TODAVÍA NO TIENE NOMBRE. No inventes uno ni uses "Tu negocio" como si fuera el nombre: escribe sin nombre.',
+  );
   if (n.frase) lineas.push(`Cómo lo describió el dueño: ${n.frase}`);
   if (n.giro) lineas.push(`Giro: ${n.giro}`);
   if (n.tipo) lineas.push(`Tipo de operación: ${n.tipo}`);

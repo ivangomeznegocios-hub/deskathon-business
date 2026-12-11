@@ -215,6 +215,26 @@ describe('redes', () => {
     expect(redesSugeridas({ giro: 'Impresión 3D a pedido', tipo: 'en_linea', cliente: 'personas', frase: '' }).redes).toContain('pinterest');
   });
 
+  it('H-25: si el dueño no dijo dónde atiende ni a quién le vende, no se afirma ("un negocio local que le vende a personas")', () => {
+    expect(redesSugeridas({ giro: 'Tamales', tipo: null, cliente: null, frase: 'Vendo tamales ricos' }).uno).toBe('un negocio como el tuyo');
+    expect(redesSugeridas({ giro: 'Tamales', tipo: 'fisico', cliente: null, frase: '' }).uno).toBe('un negocio local como el tuyo');
+    expect(redesSugeridas({ giro: 'Tamales', tipo: null, cliente: 'personas', frase: '' }).uno).toBe('un negocio que le vende a personas');
+    expect(redesSugeridas({ giro: 'Tamales', tipo: 'mixto', cliente: 'personas', frase: '' }).uno).toBe('un negocio local que le vende a personas');
+  });
+
+  it('H-26: sin nombre no se propone usuario con un nombre que no existe', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    delete l.tiktok;
+    delete l.sitio;
+    const r = await correr('redes', { lecturas: l, activos: [], negocio: { nombre: null, whatsapp: null, perfil: { atiendeEnZona: true, notas: { omitido_nombre: 'sin_nombre' } } } });
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-redes.usuario');
+    expect(h?.resumen ?? '').not.toMatch(/tu negocio"/i);
+    if (h) expect(h.resumen).toMatch(/cuando elijas el nombre/);
+    comprobarReglas(r);
+  });
+
   it('reconoce cuando una publicación invita a comprar', () => {
     expect(invitaAComprar('Pídelo por WhatsApp 222 123 4567')).toBe(true);
     expect(invitaAComprar('Link en bio para tus pedidos')).toBe(true);
@@ -223,6 +243,18 @@ describe('redes', () => {
 });
 
 describe('visibilidad', () => {
+  it('direcciones distintas solo entre lugares públicos (pueden ser sucursales): amarillo, sin alerta, y lo que salió de Google no se cita como dicho por el dueño', async () => {
+    const l = lecturasFrescas();
+    l.facebook = { ...l.facebook!, telefono: null, direccion: 'Calle 5 de Mayo 400, Centro, Puebla, Pue.' } as never;
+    const r = await correr('visibilidad', { lecturas: l, negocio: { whatsapp: null, perfil: { atiendeEnZona: true, direccion: l.google!.direccion!, telefono: l.google!.telefono! } } });
+    expect(r.cierres.get('visibilidad.datos')?.semaforo).toBe('amarillo');
+    expect(r.alertas.some((a) => a.tipo === 'datos_distintos')).toBe(false);
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-visibilidad.datos')!;
+    expect(h.detalle).toMatch(/sucursal/);
+    expect(h.evidencias.some((e) => e.tipo === 'dato_del_dueno')).toBe(false);
+    comprobarReglas(r);
+  });
+
   it('teléfono distinto en Facebook → datos en rojo con alerta', async () => {
     const l = lecturasFrescas();
     l.facebook = { ...l.facebook!, telefono: '222 999 8888', direccion: null } as never;
@@ -331,6 +363,42 @@ describe('infraestructura', () => {
     for (const c of ['infra.cotizador', 'infra.whatsapp', 'infra.liga']) expect(r.cierres.get(c)?.semaforo, c).toBe('gris');
     comprobarReglas(r);
   });
+
+  it('si el registro de dominios no contesta, su dominio no se da por inexistente: verde por su página, sin fecha inventada', async () => {
+    const { revisarDominio } = await import('../herramientas/dominio');
+    vi.mocked(revisarDominio).mockImplementationOnce(async () => {
+      throw new Error('El registro no contestó.');
+    });
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    const web = 'https://dulcelupita.mx/';
+    l.sitio = { ...sitioQueEnlaza(web, []), motivoVelocidad: 'Google limitó las mediciones por hoy.' } as never;
+    const activos: Activo[] = [{ id: 'act-web', tipo: 'sitio', url: web, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null }];
+    const r = await correr('infraestructura', { lecturas: l, activos, negocio: { whatsapp: null, perfil: { atiendeEnZona: true } } });
+    expect(r.cierres.get('infra.dominio')?.semaforo).toBe('verde');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-infra.dominio')!;
+    expect(h.resumen).toMatch(/dulcelupita\.mx/);
+    expect(h.resumen).not.toMatch(/pagado|vence|No encontramos/);
+    expect(h.evidencias[0].tipo).toBe('enlace');
+    comprobarReglas(r);
+  });
+
+  it('una dirección prestada (wixsite) no se consulta como si fuera su dominio', async () => {
+    const { revisarDominio } = await import('../herramientas/dominio');
+    vi.mocked(revisarDominio).mockClear();
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    const web = 'https://dulcelupita.wixsite.com/pasteles';
+    l.sitio = { ...sitioQueEnlaza(web, []), subdominioGratis: true, motivoVelocidad: 'Google limitó las mediciones por hoy.' } as never;
+    const activos: Activo[] = [{ id: 'act-web', tipo: 'sitio', url: web, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null }];
+    const r = await correr('infraestructura', { lecturas: l, activos, negocio: { whatsapp: null, perfil: { atiendeEnZona: true } } });
+    expect(r.cierres.get('infra.dominio')?.semaforo).toBe('amarillo');
+    expect(r.hallazgos.find((x) => x.camaraId === 'cam-infra.dominio')?.resumen).toMatch(/prestada/);
+    expect(vi.mocked(revisarDominio).mock.calls.some(([x]) => /wixsite/.test(String(x)))).toBe(false);
+    comprobarReglas(r);
+  });
 });
 
 describe('publicidad', () => {
@@ -345,6 +413,51 @@ describe('publicidad', () => {
     expect(r.cierres.get('publicidad.anuncios')?.semaforo).toBe('verde');
     const h = r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.anuncios')!;
     expect(h.evidencias.some((e) => e.tipo === 'enlace' && /píxel de Meta/.test(e.cita ?? ''))).toBe(true);
+    comprobarReglas(r);
+  });
+});
+
+describe('negocio sin nombre (H-26)', () => {
+  it('Marca no pregunta por el IMPI ni revisa un nombre que no existe; Visibilidad no pide buscar "tu negocio"', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    delete l.tiktok;
+    delete l.sitio;
+    delete l.google;
+    const negocio = { nombre: null, giro: 'Tamales', ciudad: null, whatsapp: null, perfil: { atiendeEnZona: true, notas: { omitido_nombre: 'sin_nombre' } } };
+    const marca = await correr('marca', { lecturas: structuredClone(l), activos: [], negocio });
+    expect(marca.cierres.get('marca.registro')?.semaforo).toBe('gris');
+    expect(marca.cierres.get('marca.registro')?.necesita ?? null).toBeNull();
+    expect(marca.mensajes.some((m) => /IMPI/.test(String(m)))).toBe(false);
+    if (marca.cierres.has('marca.nombre')) expect(marca.cierres.get('marca.nombre')?.porque).toMatch(/cuando lo elijas/);
+    comprobarReglas(marca);
+
+    const vis = await correr('visibilidad', { lecturas: structuredClone(l), activos: [], negocio });
+    const google = vis.cierres.get('visibilidad.google');
+    expect(google?.semaforo).toBe('gris');
+    expect(google?.necesita?.texto ?? '').not.toMatch(/tu negocio/i);
+    expect(google?.necesita?.texto ?? '').toMatch(/tamales/);
+    comprobarReglas(vis);
+  });
+});
+
+describe('capturas del dueño (H-10)', () => {
+  it('si su captura no se pudo leer, la hormiguita lo dice y la vuelve a pedir (nunca se queda callada)', async () => {
+    const l = lecturasFrescas();
+    delete l.instagram;
+    delete l.facebook;
+    delete l.tiktok;
+    const r = await correr('marca', {
+      lecturas: l,
+      activos: [],
+      negocio: { perfil: { atiendeEnZona: true, marcaRegistrada: 'si' } },
+      capturas: [{ nombre: 'mis-publicaciones.png', bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }],
+    });
+    const acuse = r.mensajes.find((m) => /Recibí tu captura/.test(m));
+    expect(acuse, r.mensajes.join(' | ')).toMatch(/no alcancé a leer lo que necesitaba/);
+    expect(r.cierres.get('marca.plantillas')?.semaforo).toBe('gris');
+    expect(r.cierres.get('marca.plantillas')?.necesita?.tipo).toBe('captura');
     comprobarReglas(r);
   });
 });

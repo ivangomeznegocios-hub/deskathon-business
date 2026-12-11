@@ -5,6 +5,7 @@
  */
 import { inflateSync } from 'node:zlib';
 import { hayRecurso, leerRecurso } from '../nucleo/recursos';
+import { giroDe } from './giros';
 
 export type EstiloFuente = 'serif' | 'sans' | 'display' | 'manuscrita' | 'pixel';
 
@@ -269,18 +270,7 @@ export function cargarFuentesSatori(familias: (string | null | undefined)[]): Fu
   return resultado;
 }
 
-/** Sugerencia determinista de par tipográfico según el giro del negocio. */
+/** Sugerencia determinista de par tipográfico según el giro del negocio (de la tabla de giros). */
 export function parTipograficoPorGiro(giro: string | null | undefined): { titulos: string; cuerpo: string } {
-  const g = normalizarClave(giro ?? '');
-  if (/pastel|repost|panad|postre|dulce|boda/.test(g)) return { titulos: 'Playfair Display', cuerpo: 'Nunito' };
-  if (/cafe|tostad|te|bistro/.test(g)) return { titulos: 'Fraunces', cuerpo: 'Plus Jakarta Sans' };
-  if (/restaur|taco|cocin|comida|marisc|pizza|hamburg/.test(g)) return { titulos: 'DM Serif Display', cuerpo: 'Plus Jakarta Sans' };
-  if (/estet|salon|belleza|unas|spa|maquill/.test(g)) return { titulos: 'Playfair Display', cuerpo: 'Quicksand' };
-  if (/barber|taller|mecanic|herrer|carpint|maquil|manuf|industr/.test(g)) return { titulos: 'Oswald', cuerpo: 'Inter' };
-  if (/ropa|moda|boutiq|joyer|calzad/.test(g)) return { titulos: 'Josefin Sans', cuerpo: 'Raleway' };
-  if (/music|guitarr|audio|sonido|estudio/.test(g)) return { titulos: 'Bebas Neue', cuerpo: 'Montserrat' };
-  if (/3d|tecnol|softw|electr|comput|digital/.test(g)) return { titulos: 'Montserrat', cuerpo: 'Inter' };
-  if (/salud|dental|medic|nutric|psicol|fisio|veterin|bienest|yoga|gimn/.test(g)) return { titulos: 'Lora', cuerpo: 'Plus Jakarta Sans' };
-  if (/consult|despach|contab|legal|abog|inmobil|arquit|agenc/.test(g)) return { titulos: 'Libre Baskerville', cuerpo: 'Inter' };
-  return { titulos: 'Poppins', cuerpo: 'Plus Jakarta Sans' };
+  return { ...giroDe(giro).tipografias };
 }

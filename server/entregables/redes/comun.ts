@@ -382,6 +382,24 @@ export function truncar(texto: string, max: number): string {
   return `${(ultimoEspacio > max * 0.6 ? corte.slice(0, ultimoEspacio) : corte).trim()}…`;
 }
 
+const MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** "2026-08-19" → "tu última publicación fue el 19 de agosto, hace casi 4 meses". null si no hay fecha. */
+export function textoUltimaPublicacion(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!m) return null;
+  const fecha = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const hoy = new Date();
+  const dias = Math.floor((hoy.getTime() - fecha.getTime()) / 86_400_000);
+  const cuando = `${Number(m[3])} de ${MESES_ES[Number(m[2]) - 1]}${fecha.getFullYear() !== hoy.getFullYear() ? ` de ${m[1]}` : ''}`;
+  if (dias < 0) return `tu última publicación fue el ${cuando}`;
+  if (dias <= 7) return `publicaste hace poco, el ${cuando}`;
+  if (dias < 45) return `tu última publicación fue el ${cuando}, hace ${Math.round(dias / 7)} semanas`;
+  const meses = Math.round(dias / 30);
+  return `tu última publicación fue el ${cuando}, hace ${meses >= 12 ? 'más de un año' : `${dias % 30 > 20 ? 'casi ' : ''}${meses} ${meses === 1 ? 'mes' : 'meses'}`}`;
+}
+
 /** Determina de forma determinista las redes recomendadas según plan.md §5 (respaldo y simulado). */
 export function redesBasePorPerfil(ctx: ContextoConstruccion): { red: string; clave: string; paraQue: string; accion: string }[] {
   const { tipo, cliente, giro } = ctx.negocio;
@@ -392,10 +410,8 @@ export function redesBasePorPerfil(ctx: ContextoConstruccion): { red: string; cl
   const estadoDe = (clave: string, accionSiNo: string, accionSiExiste: string) => {
     if (!confirmadas.has(clave)) return accionSiNo;
     const lec = lecturas[clave] as LecturaPerfil | undefined;
-    if (lec?.ultimaPublicacion) {
-      return `${accionSiExiste} (última publicación: ${lec.ultimaPublicacion}).`;
-    }
-    return `${accionSiExiste}.`;
+    const ultima = textoUltimaPublicacion(lec?.ultimaPublicacion);
+    return ultima ? `${accionSiExiste} (${ultima}).` : `${accionSiExiste}.`;
   };
 
   if (/notici|medio|periodi|revista|blog/.test(g)) {
@@ -443,7 +459,7 @@ export function redesBasePorPerfil(ctx: ContextoConstruccion): { red: string; cl
   return [
     { red: 'Instagram', clave: 'instagram', paraQue: 'Tu vitrina principal: la gente decide con los ojos antes de escribirte.', accion: estadoDe('instagram', 'Abrir cuenta de negocio y arrancar con tu semana 1', 'Reactivarla con tu semana 1 y poner tu enlace') },
     { red: 'TikTok', clave: 'tiktok', paraQue: 'Donde más gente nueva de tu ciudad te puede descubrir sin pagar anuncios.', accion: estadoDe('tiktok', 'Abrir cuenta y subir 2 videos cortos del día a día', 'Subir videos cortos mostrando tu trabajo real') },
-    { red: 'Facebook', clave: 'facebook', paraQue: 'Muy fuerte para clientes locales, familias y recomendaciones de boca en boca.', accion: estadoDe('facebook', 'Abrir página con horario, dirección y WhatsApp', 'Dejarla al día con los mismos datos que Google') },
+    { red: 'Facebook', clave: 'facebook', paraQue: 'Muy fuerte para clientes locales, familias y recomendaciones de boca en boca.', accion: estadoDe('facebook', 'Abrir tu página con tus datos de contacto', 'Dejarla al día con los mismos datos que Google') },
     { red: 'WhatsApp Business', clave: 'whatsapp', paraQue: 'Donde realmente cierras cotizaciones y pedidos en un toque.', accion: estadoDe('whatsapp', 'Poner perfil de negocio, catálogo y saludo automático', 'Agregar tu enlace directo en todos tus perfiles') },
   ];
 }

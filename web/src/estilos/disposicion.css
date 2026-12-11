@@ -103,6 +103,19 @@
   border: 0;
   background: transparent;
 }
+/* H-15 · La manija se ve delgadita, pero se toca en 44 px de alto (el área extra baja hacia el cajón). */
+.cajon__asa-boton {
+  position: relative;
+}
+.cajon__asa-boton::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: max(100%, var(--toque));
+  height: var(--toque);
+  transform: translateX(-50%);
+}
 .cajon__asa-boton span {
   width: 44px;
   height: 5px;
@@ -494,6 +507,31 @@
   animation: brinco 460ms ease-out;
 }
 
+/* H-29 · En celular caben las 6 hormiguitas sin deslizar: menos relleno y nombres un poco más chicos (el
+   retrato con su accesorio y color es lo que las distingue; el nombre completo va en su etiqueta). */
+.app--celular .dock__lista {
+  gap: 1px;
+  padding: 4px 2px 6px;
+}
+.app--celular .dock__boton {
+  min-width: 46px;
+  padding: 5px 3px 6px;
+}
+.app--celular .dock__nombre {
+  font-size: 11px;
+}
+@media (max-width: 370px) {
+  .app--celular .dock__boton {
+    min-width: 44px;
+  }
+  .app--celular .dock__nombre {
+    max-width: 46px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+  }
+}
+
 .app--amplio .dock__boton {
   flex-direction: row;
   gap: 10px;
@@ -826,4 +864,32 @@
   gap: 10px;
   padding: 28px 0;
   font-weight: 700;
+}
+
+/* ───────────── No pudimos abrir tu negocio (inicio/Reabrir.tsx) ───────────── */
+
+.reabrir {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.reabrir__cabeza {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.reabrir__titulo {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.reabrir__texto {
+  margin: 0;
+  color: var(--texto-2);
+}
+.reabrir__estado {
+  margin: 0;
+  font-weight: 600;
+  color: var(--texto-2);
 }

@@ -55,7 +55,7 @@ export function Resumen({ amplio }: { amplio: boolean }) {
       <Alertas alertas={estado.alertas} camaras={estado.camaras} />
       <Competidores competidores={estado.competidores} />
       <Asesor items={estado.asesor} contacto={estado.cierre?.contactoAsesor ?? null} />
-      <Finales negocio={negocio} />
+      <Finales negocio={negocio} id={estado.negocio.id} />
       <OtroNegocio negocio={negocio} />
     </Panel>
   );
@@ -343,7 +343,17 @@ function Asesor({ items, contacto }: { items: AsesorItem[]; contacto: CierreResu
 
 /* ───────────── Botones finales ───────────── */
 
-function Finales({ negocio }: { negocio: string }) {
+/**
+ * Liga privada para volver a este negocio desde el calendario (H-31). Solo en la web publicada (https): en
+ * el panel de Deska se vuelve desde Deska y en pruebas locales la dirección no le serviría a nadie.
+ */
+function ligaParaVolver(id: string): string | null {
+  const origen = globalThis.location?.origin ?? '';
+  if (plataforma.nombre !== 'web' || !/^https:\/\//.test(origen)) return null;
+  return `${origen}/?n=${encodeURIComponent(id)}`;
+}
+
+function Finales({ negocio, id }: { negocio: string; id: string }) {
   const [paquete, setPaquete] = useState<'listo' | 'armando' | 'hecho' | 'vacio'>('listo');
   const [revision, setRevision] = useState<'listo' | 'hecho' | 'fallo'>('listo');
 
@@ -355,8 +365,7 @@ function Finales({ negocio }: { negocio: string }) {
 
   async function programarRevision() {
     try {
-      const direccion = plataforma.nombre === 'web' && /^https:\/\//.test(globalThis.location?.origin ?? '') ? globalThis.location.origin : null;
-      const ics = calendarioRevision({ negocio, direccion });
+      const ics = calendarioRevision({ negocio, direccion: ligaParaVolver(id) });
       await plataforma.guardarArchivo(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), `revision-mensual-${nombreArchivo(negocio)}.ics`);
       setRevision('hecho');
     } catch {
@@ -370,13 +379,18 @@ function Finales({ negocio }: { negocio: string }) {
         <IconoCaja tamano={20} />
         <span aria-live="polite">{paquete === 'armando' ? 'Armando tu paquete…' : paquete === 'hecho' ? 'Descargar otra vez mi paquete' : 'Descargar todo mi paquete'}</span>
       </button>
-      {paquete === 'hecho' && <p className="finales__nota">Listo: revisa tus descargas. Ahí viene todo lo que ya aprobaste.</p>}
+      {paquete === 'hecho' && <p className="finales__nota">Listo: revisa tus descargas. Ahí viene todo lo que te dejamos hecho, en una carpeta por hormiguita.</p>}
       {paquete === 'vacio' && <p className="finales__nota">Todavía no hay nada listo para llevarte. Aprueba alguna solución y vuelve a intentarlo.</p>}
       <button type="button" className="boton boton--suave boton--grande boton--ancho" onClick={programarRevision}>
         <IconoCalendario tamano={20} />
         Programar revisión mensual
       </button>
-      {revision === 'hecho' && <p className="finales__nota">Listo: abre el archivo que se descargó y agrégalo a tu calendario. Te avisa cada mes.</p>}
+      {revision === 'hecho' && (
+        <p className="finales__nota">
+          Listo: abre el archivo que se descargó y agrégalo a tu calendario. Te avisa cada mes
+          {ligaParaVolver(id) ? ' y trae tu liga privada para volver a tu negocio (no la compartas).' : '.'}
+        </p>
+      )}
       {revision === 'fallo' && <p className="finales__nota">No se pudo guardar esta vez. Inténtalo otra vez en un momento.</p>}
     </section>
   );

@@ -199,7 +199,11 @@ export function dibujarLanding(
   /* ── Logo ── */
   const logoSvgLimpio = sanitizarSvgLogo(kitOriginal.logo.svg);
   const logoImgUrl = kitOriginal.logo.colorId ? propia(`/f/${encodeURIComponent(kitOriginal.logo.colorId)}/logo.png`) : null;
-  const marcaHtml = logoImgUrl
+  // El ícono solo (sin letras) se lee mejor en tamaños chicos: encabezado y sello del arco.
+  const iconoImgUrl = kitOriginal.logo.iconoId ? propia(`/f/${encodeURIComponent(kitOriginal.logo.iconoId)}/logo.png`) : null;
+  const marcaHtml = iconoImgUrl
+    ? `<img src="${escaparAtributo(iconoImgUrl)}" alt="" class="marca-icono" width="40" height="40"><span class="marca-nombre">${escaparHtml(nombreNegocio)}</span>`
+    : logoImgUrl
     ? `<img src="${escaparAtributo(logoImgUrl)}" alt="${escaparAtributo(nombreNegocio)}" class="marca-img" height="40">`
     : logoSvgLimpio
       ? `<span class="marca-svg" role="img" aria-label="${escaparAtributo(nombreNegocio)}">${logoSvgLimpio}</span>`
@@ -310,8 +314,8 @@ export function dibujarLanding(
   if (visual === 'productos' && productosVisual.length < 2) visual = 'arco';
   if (visual === 'lista' && !mostrarCotizador) visual = 'arco';
 
-  const selloHtml = logoImgUrl
-    ? `<img class="sello-img" src="${escaparAtributo(logoImgUrl)}" alt="">`
+  const selloHtml = iconoImgUrl || logoImgUrl
+    ? `<img class="sello-img" src="${escaparAtributo((iconoImgUrl || logoImgUrl) as string)}" alt="">`
     : logoSvgLimpio
       ? `<span class="sello-svg" aria-hidden="true">${logoSvgLimpio}</span>`
       : `<span class="sello-monograma" aria-hidden="true">${escaparHtml(iniciales)}</span>`;
@@ -794,6 +798,7 @@ section{scroll-margin-top:72px}
 .encabezado-fila{display:flex;align-items:center;gap:16px;min-height:64px}
 .marca{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:var(--texto);min-height:44px;min-width:0;flex:1 1 auto}
 .marca-img{height:40px;width:auto;max-width:170px;object-fit:contain}
+.marca-icono{width:40px;height:40px;object-fit:contain;flex-shrink:0}
 .marca-svg{display:inline-flex;height:40px;max-width:170px}
 .marca-svg svg{height:100%;width:auto;max-width:170px}
 .marca-monograma{width:38px;height:38px;border-radius:${Math.min(forma.radio, 12)}px;background:var(--boton);color:var(--sobre-boton);display:inline-flex;align-items:center;justify-content:center;font-family:var(--f-t);font-weight:${pesoT};font-size:16px;flex-shrink:0;letter-spacing:0}
@@ -1075,8 +1080,9 @@ ${
 }
 @media (max-width: 380px){
   .contenedor{padding:0 16px}
-  .encabezado-cta span{display:none}
-  .encabezado-cta{width:44px;padding:0}
+  .encabezado-cta.btn-wa span{display:none}
+  .encabezado-cta.btn-wa{width:44px;padding:0}
+  .encabezado-cta{padding:0 14px}
 }
 @media (prefers-reduced-motion: reduce){
   html{scroll-behavior:auto}

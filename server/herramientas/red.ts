@@ -132,12 +132,32 @@ async function leerCuerpo(r: Response, maxBytes: number): Promise<{ bytes: Uint8
   return { bytes, truncado };
 }
 
-/** Baja una dirección pública. Nunca lanza: devuelve `Respuesta` o `Fallo`. */
+/**
+ * Baja una dirección pública. Nunca lanza y nunca se queda esperando: devuelve `Respuesta` o `Fallo`.
+ * El tope es doble: la señal que corta la conexión y, por si la red se queda colgada sin avisar (pasó con
+ * el servidor ocupado), un reloj aparte que contesta "no respondió a tiempo" pase lo que pase.
+ */
 export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respuesta | Fallo> {
   const inicio = Date.now();
   const tiempoMs = o.tiempoMs ?? 15_000;
+  const control = new AbortController();
+  // Al vencer deja pasar una vuelta: si el servidor estuvo ocupado, la respuesta que ya llegó se aprovecha.
+  const reloj = setTimeout(() => setImmediate(() => control.abort(new DOMException('Se acabó el tiempo.', 'TimeoutError'))), tiempoMs);
+  try {
+    const r = await conTope<Respuesta | Fallo | null>(traerConSenal(url, o, control.signal, inicio), tiempoMs + 2_000, null);
+    if (r) return r;
+    rastro('traer', url, 'tope duro', `${Date.now() - inicio} ms`);
+    return { ok: false, motivo: 'tiempo', detalle: `No respondió en ${Math.round(tiempoMs / 1000)} s.`, ms: Date.now() - inicio };
+  } finally {
+    clearTimeout(reloj);
+    // Si algo quedó pendiente (cabeceras o cuerpo), se suelta la conexión.
+    control.abort();
+  }
+}
+
+async function traerConSenal(url: string, o: OpcionesTraer, senal: AbortSignal, inicio: number): Promise<Respuesta | Fallo> {
+  const tiempoMs = o.tiempoMs ?? 15_000;
   const maxBytes = o.maxBytes ?? 3_000_000;
-  const senal = AbortSignal.timeout(tiempoMs);
   const redirecciones: string[] = [];
   let actual = normalizarDireccion(url);
   if (!actual) return { ok: false, motivo: 'direccion_invalida', detalle: `No es una dirección web: ${url}`, ms: 0 };
@@ -146,7 +166,6 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
       const u = new URL(actual);
       if (!o.permitirInternas) {
         const donde = await revisarDireccion(u);
-        rastro('traer', u.hostname, `dirección ${donde}`, `${Date.now() - inicio} ms`);
         if (donde === 'privada') return { ok: false, motivo: 'direccion_privada', detalle: `${u.hostname} no es una dirección pública.`, ms: Date.now() - inicio };
         if (donde === 'lenta') return { ok: false, motivo: 'tiempo', detalle: `No encontramos el servidor de ${u.hostname} a tiempo.`, ms: Date.now() - inicio };
       }
@@ -162,7 +181,6 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
           ...(o.cabeceras ?? {}),
         },
       });
-      rastro('traer', u.hostname, `cabeceras ${r.status}`, `${Date.now() - inicio} ms`);
       const destino: string | null = r.headers.get('location');
       if (r.status >= 300 && r.status < 400 && destino) {
         await r.body?.cancel().catch(() => undefined);
@@ -171,7 +189,6 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
         continue;
       }
       const { bytes, truncado } = o.metodo === 'HEAD' ? { bytes: new Uint8Array(0), truncado: false } : await leerCuerpo(r, maxBytes);
-      rastro('traer', u.hostname, `cuerpo ${bytes.byteLength} B`, `${Date.now() - inicio} ms`);
       const declarado = Number(r.headers.get('content-length'));
       return {
         ok: true,
@@ -190,7 +207,6 @@ export async function traer(url: string, o: OpcionesTraer = {}): Promise<Respues
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
     const tiempo = err.name === 'TimeoutError' || err.name === 'AbortError';
-    rastro('traer', url, `falló: ${err.name} ${err.cause?.code ?? ''}`, `${Date.now() - inicio} ms`);
     return {
       ok: false,
       motivo: tiempo ? 'tiempo' : 'sin_respuesta',

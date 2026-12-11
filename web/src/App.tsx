@@ -12,13 +12,14 @@
  *
  *  ?bloques  → galería con un ejemplo de cada tipo de bloque de vista previa.
  */
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Barra } from './barra/Barra';
 import { Dock } from './dock/Dock';
 import { acciones, useEstado, useVista, vista } from './estado';
 import { Guia } from './guia/Guia';
 import { Hormiguero } from './hormiguero';
 import { Inicio } from './inicio/Inicio';
+import { Reabrir, negocioSinAbrir } from './inicio/Reabrir';
 import { GaleriaBloques } from './trabajo/bloques/Galeria';
 import { Cajon } from './trabajo/Cajon';
 import { anotarVista, restaurarVista, vistaLista } from './trabajo/memoria';
@@ -26,6 +27,7 @@ import { Trabajo, objetivoDe } from './trabajo/Trabajo';
 import { Avisos, FranjaSinConexion } from './ui/Avisos';
 import { ANCHO_DIVIDIDA, useMedida } from './ui/medida';
 import { Resguardo } from './ui/Resguardo';
+import { vigilarTeclado } from './ui/teclado';
 import './estilos/base.css';
 import './estilos/disposicion.css';
 import './estilos/tarjetas.css';
@@ -65,17 +67,42 @@ function Aplicacion() {
   const amplio = ancho >= ANCHO_DIVIDIDA;
 
   // Al abrir: retoma el negocio de la liga privada (o de la memoria) y vuelve a abrir lo que estaba abierto.
+  // Si había uno pero no se pudo llegar al servidor, no se muestra el inicio (parecería perdido): se dice
+  // qué pasa y se vuelve a intentar solo (inicio/Reabrir.tsx).
+  const [sinAbrir, setSinAbrir] = useState<string | null>(null);
   useEffect(() => {
     void acciones
       .retomar()
-      .then((ok) => (ok ? restaurarVista() : undefined))
+      .then(async (ok) => {
+        if (ok) return restaurarVista();
+        setSinAbrir(await negocioSinAbrir());
+      })
       .catch(() => undefined)
       .finally(vistaLista);
   }, []);
+  const alReabrir = () => {
+    setSinAbrir(null);
+    void restaurarVista();
+  };
 
   // Lo que está abierto y los borradores se recuerdan por negocio (para recargar sin perder nada).
   const negocioId = estado?.negocio.id ?? null;
   useEffect(() => anotarVista(negocioId, v), [negocioId, v]);
+
+  // El marco de foco de los encabezados solo cuando se usa el teclado (H-32).
+  useEffect(() => vigilarTeclado(), []);
+
+  // La app nunca se desplaza completa: si el navegador la corre (al enfocar un campo con el teclado del
+  // celular abierto, por ejemplo), vuelve a su lugar para no dejar un hueco vacío abajo.
+  useEffect(() => {
+    const el = raiz.current;
+    if (!el) return;
+    const volver = () => {
+      if (el.scrollTop !== 0 || el.scrollLeft !== 0) el.scrollTo(0, 0);
+    };
+    el.addEventListener('scroll', volver, { passive: true });
+    return () => el.removeEventListener('scroll', volver);
+  }, []);
 
   // En celular el cajón sigue mostrando lo último mientras baja (no salta a otra cosa).
   const abierto = !!estado && (v.resumenAbierto || v.hormiga !== null || v.camaraId !== null);
@@ -105,7 +132,7 @@ function Aplicacion() {
           {estado && amplio && <Guia amplio />}
         </section>
         {!estado ? (
-          <Inicio />
+          sinAbrir ? <Reabrir alAbrir={alReabrir} alEmpezarOtro={() => setSinAbrir(null)} /> : <Inicio />
         ) : amplio ? (
           <div className="app__trabajo">
             <Trabajo amplio objetivo={objetivo} />

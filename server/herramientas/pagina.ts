@@ -659,7 +659,6 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
     o.velocidad === false ? Promise.resolve(null) : conTope(medir(direccion, { tiempoMs: Math.max(5_000, tope - 3_000) }), tope - 1_000, null);
 
   let r = await traer(direccion, { tiempoMs: Math.min(15_000, tope), maxBytes: 2_500_000, permitirInternas: o.permitirInternas });
-  rastro('página', direccion, r.ok ? `respondió ${r.estado}` : r.motivo, `${Date.now() - inicio} ms`);
   // Si dio https y no abrió, probamos http (algunas páginas viejas no tienen candado).
   if (!r.ok && /^https:/i.test(direccion) && r.motivo === 'sin_respuesta') {
     const alterna = direccion.replace(/^https:/i, 'http:');
@@ -690,7 +689,6 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
       return x.ok && x.estado < 400 ? decodificar(x) : '';
     }),
   );
-  rastro('página', direccion, `hojas de estilo (${hojas.length})`, `${Date.now() - inicio} ms`);
   const css = `${a.cssEnLinea}\n${hojas.join('\n')}`;
   const colores = coloresDePagina(a.temaColor, css);
   const tipografias = tipografiasDe(html, css);
@@ -731,14 +729,15 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
     datosNegocio: a.datosNegocio,
   };
 
-  // Logo (si hay dónde guardarlo).
+  // Logo (si hay dónde guardarlo). Lo que llegue tarde ya no cambia la lectura entregada.
   const tareas: Promise<unknown>[] = [];
+  let entregada = false;
   if (o.archivos && a.logoUrl) {
     tareas.push(
       o.archivos
         .traer(a.logoUrl, `logo-sitio.${extension(null, a.logoUrl)}`)
         .then((ref) => {
-          if (ref && /^image\//.test(ref.mime)) lectura.logoId = ref.id;
+          if (!entregada && ref && /^image\//.test(ref.mime)) lectura.logoId = ref.id;
         })
         .catch(() => undefined),
     );
@@ -747,7 +746,6 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
   // Velocidad.
   const restante = Math.max(1_000, tope - (Date.now() - inicio));
   const v = await conTope(velocidad, restante, null);
-  rastro('página', direccion, `velocidad: ${v ? (v.ok ? v.medicion.puntaje : v.motivo) : 'sin respuesta'}`, `${Date.now() - inicio} ms`);
   if (v?.ok) {
     const m: MedicionVelocidad = v.medicion;
     lectura.velocidadMovil = m.puntaje;
@@ -758,7 +756,7 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
         o.archivos
           .guardar({ nombre: 'tu-pagina-en-celular.jpg', mime: 'image/jpeg', bytes: m.captura, origen: 'leido', fuenteUrl: lectura.urlFinal ?? direccion })
           .then((ref) => {
-            lectura.capturaId = ref.id;
+            if (!entregada) lectura.capturaId = ref.id;
           })
           .catch(() => undefined),
       );
@@ -766,8 +764,10 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
   } else {
     lectura.motivoVelocidad = v ? v.detalle : o.velocidad === false ? 'No se pidió medir la velocidad.' : 'La medición de velocidad no terminó a tiempo.';
   }
-  await Promise.all(tareas);
-  rastro('página', direccion, `logo y captura guardados`, `${Date.now() - inicio} ms`);
+  // Con tope: si guardar el logo o la captura se atora, la lectura sale sin ellos (nunca se queda esperando).
+  const guardados = await conTope(Promise.all(tareas).then(() => true), Math.max(5_000, Math.min(20_000, tope - (Date.now() - inicio))), false);
+  if (!guardados) rastro('página', direccion, 'el logo o la captura no se guardaron a tiempo', `${Date.now() - inicio} ms`);
+  entregada = true;
   lectura.leidoEn = new Date().toISOString();
   return lectura;
 }

@@ -196,3 +196,43 @@ export function pathTextoIzquierda(
     altoFinal,
   };
 }
+
+/**
+ * Texto a trazos sobre un arco (para sellos). `radio` es el de la línea base: arriba las letras crecen
+ * hacia afuera; abajo (`abajo: true`) se leen derechas y crecen hacia el centro. Centro en (0, 0).
+ */
+export function textoEnArco(
+  texto: string,
+  familia: string,
+  peso: 400 | 700,
+  tamano: number,
+  opciones: { radio: number; abajo?: boolean; tracking?: number; fill: string; decimales?: number },
+): { svg: string; grados: number } {
+  const fuente = cargarOpentype(familia, peso);
+  const escala = tamano / fuente.unitsPerEm;
+  const tracking = opciones.tracking ?? 0;
+  const glifos: { g: opentype.Glyph; ancho: number; kern: number }[] = [];
+  let anterior: opentype.Glyph | null = null;
+  for (const ch of texto) {
+    const g = fuente.charToGlyph(ch);
+    const kern = anterior ? fuente.getKerningValue(anterior, g) * escala : 0;
+    glifos.push({ g, ancho: (g.advanceWidth ?? fuente.unitsPerEm * 0.5) * escala, kern });
+    anterior = g;
+  }
+  const largo = glifos.reduce((s, x, i) => s + x.ancho + x.kern + (i < glifos.length - 1 ? tracking : 0), 0);
+  const r = opciones.radio;
+  const total = largo / r;
+  let s = 0;
+  const partes: string[] = [];
+  for (let i = 0; i < glifos.length; i++) {
+    const { g, ancho, kern } = glifos[i];
+    s += kern;
+    const centro = s + ancho / 2;
+    const ang = opciones.abajo ? total / 2 - centro / r : -total / 2 + centro / r;
+    const ruta = g.getPath(-ancho / 2, opciones.abajo ? r : -r, tamano);
+    const d = ruta.toPathData(opciones.decimales ?? 2);
+    if (d) partes.push(`<path d="${d}" fill="${opciones.fill}" transform="rotate(${((ang * 180) / Math.PI).toFixed(3)})"/>`);
+    s += ancho + tracking;
+  }
+  return { svg: partes.join(''), grados: (total * 180) / Math.PI };
+}

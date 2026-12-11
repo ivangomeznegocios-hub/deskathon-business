@@ -15,23 +15,25 @@ import {
   perfilesLeidos,
   redesActivasConfirmadas,
   redesBasePorPerfil,
+  textoUltimaPublicacion,
+  unirListaEs,
 } from './comun';
 import { crearMiniaturaMarca } from './imagenes';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaRecomendacion = z.object({
-  resumen: z.string().min(20).max(500),
+  resumen: z.string().describe('1 o 2 frases.'),
   redes: z
     .array(
       z.object({
-        red: z.string().min(2).max(40),
-        paraQue: z.string().min(10).max(220),
-        queHacerHoy: z.string().min(10).max(220),
+        red: z.string().describe('Nombre de la red, por ejemplo "Instagram" o "WhatsApp Business".'),
+        paraQue: z.string().describe('Para qué le sirve a ESTE negocio, una frase, máximo 160 caracteres.'),
+        queHacerHoy: z.string().describe('Una acción concreta para hoy, máximo 160 caracteres.'),
       }),
     )
-    .min(1)
-    .max(4),
-  sobreTusRedesActuales: z.string().min(15).max(500),
-  cualesNoPorAhora: z.string().min(10).max(320),
+    .describe('De 1 a 4 redes, la más importante primero.'),
+  sobreTusRedesActuales: z.string().describe('Qué hacer con las que ya tiene (o cuál abrir primero). Máximo 400 caracteres.'),
+  cualesNoPorAhora: z.string().describe('Qué redes no le convienen por ahora y por qué, una frase.'),
 });
 
 type DatoRecomendacion = z.infer<typeof EsquemaRecomendacion>;
@@ -48,13 +50,12 @@ function construirSimulado(ctx: ContextoConstruccion): DatoRecomendacion {
   } else {
     const detalles = confirmadas.map((c) => {
       const lec = leidos.find((p) => p.red === c.red);
-      if (lec?.ultimaPublicacion) {
-        return `${nombreRed(c.red)} (última publicación: ${lec.ultimaPublicacion})`;
-      }
-      return nombreRed(c.red);
+      const ultima = textoUltimaPublicacion(lec?.ultimaPublicacion);
+      return ultima ? `${nombreRed(c.red)} (${ultima})` : nombreRed(c.red);
     });
     const faltantes = base.filter((b) => !confirmadas.some((c) => c.red === b.clave));
-    sobreActuales = `Ya tienes presencia en ${detalles.join(' y ')}. Conviene dejarlas al día con los mismos datos y tu enlace de contacto${faltantes.length > 0 ? `, y abrir ${faltantes[0].red} para llegar a gente nueva` : ''}.`;
+    const una = confirmadas.length === 1;
+    sobreActuales = `Ya tienes ${una ? 'cuenta' : 'cuentas'} en ${unirListaEs(detalles)}. Conviene ${una ? 'dejarla' : 'dejarlas'} al día con los mismos datos y una forma clara de contactarte${faltantes.length > 0 ? `, y abrir ${faltantes[0].red} para llegar a gente nueva` : ''}.`;
   }
 
   const elegidas = new Set(base.map((b) => b.red.toLowerCase()));
@@ -99,15 +100,34 @@ ${REGLAS_COMUNES_F}`;
     'Entrega entre 1 y 4 redes con su porqué concreto y qué acción tomar hoy en cada una.',
   );
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  const respaldo = construirSimulado(ctx);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaRecomendacion,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 15_000),
+    esfuerzo: 'low',
+    maxTokens: 4000,
     etiqueta: 'construir:recomendacion_redes',
-    simulado: () => construirSimulado(ctx),
+    reservaMs: 20_000,
+    maxMs: 80_000,
+    respaldo: () => respaldo,
   });
+  const redes = (Array.isArray(ia.dato.redes) ? ia.dato.redes : [])
+    .map((r) => ({ red: limpiarTexto(r.red), paraQue: recortarFrase(limpiarTexto(r.paraQue), 220), queHacerHoy: recortarFrase(limpiarTexto(r.queHacerHoy), 220) }))
+    .filter((r) => r.red.length >= 2 && r.red.length <= 40 && r.paraQue.length >= 10 && r.queHacerHoy.length >= 8)
+    .slice(0, 4);
+  const texto = (v: string | undefined, alt: string, max: number) => {
+    const t = limpiarTexto(v ?? '');
+    return t.length >= 10 ? recortarFrase(t, max) : alt;
+  };
+  const dato: DatoRecomendacion = {
+    resumen: texto(ia.dato.resumen, respaldo.resumen, 500),
+    redes: redes.length > 0 ? redes : respaldo.redes,
+    sobreTusRedesActuales: texto(ia.dato.sobreTusRedesActuales, respaldo.sobreTusRedesActuales, 500),
+    cualesNoPorAhora: texto(ia.dato.cualesNoPorAhora, respaldo.cualesNoPorAhora, 320),
+  };
+  const enGris = ctx.camaras.some((c) => c.clave === 'redes.cuales' && c.semaforo === 'gris');
 
   await ctx.avance('Armando tu guía de redes…', 0.7);
 
@@ -133,7 +153,10 @@ ${REGLAS_COMUNES_F}`;
     crearMiniaturaMarca(ctx, 'miniatura-recomendacion-redes.png', 'Redes ideales', `${dato.redes.length} redes clave`),
   ]);
 
-  const vista: BloqueVista[] = [
+  const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  if (enGris) vista.push({ tipo: 'aviso', tono: 'info', texto: 'No pude leer tus redes, así que lo armé con lo que me contaste. Si ya tienes alguna, pégame su enlace y la tomo en cuenta.' });
+  vista.push(
     {
       tipo: 'tabla',
       titulo: 'Las redes que te convienen',
@@ -145,13 +168,13 @@ ${REGLAS_COMUNES_F}`;
       titulo: 'Tu plan sencillo',
       texto: `${dato.resumen}\n\nSobre tus redes actuales:\n${dato.sobreTusRedesActuales}\n\nQué dejar fuera por ahora:\n${dato.cualesNoPorAhora}`,
     },
-  ];
+  );
 
   await ctx.avance('Listo tu plan de redes', 1);
 
   return {
     titulo: 'Las redes que te convienen',
-    contenido: dato,
+    contenido: { ...dato, deIA: ia.deIA },
     vista,
     archivos: [archivo],
     miniatura,

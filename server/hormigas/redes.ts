@@ -11,7 +11,7 @@ import { conTope } from '../herramientas/red';
 import { diasDesde, fechaLarga, miles, sinAcentos, usuarioComparable } from '../herramientas/texto';
 import { revisarUsuario, usuarioValido, type EstadoUsuario, type RedConUsuario } from '../herramientas/usuario';
 import { capturasParaModelo, leerCapturas, perfilDeCaptura, type CapturaLeida } from './capturas';
-import { correrRevisora, ev, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarRed, asegurarSitio, completarPerfil, esDePagina, perfilParaModelo } from './lecturas';
 import type { EvidenciaNueva } from '../tipos';
 
@@ -44,6 +44,8 @@ const PORQUE: Record<RedSocial, string> = {
 export interface Sugerencia {
   /** Qué tipo de negocio se reconoció (fila de la tabla del plan). */
   tipo: string;
+  /** Cómo nombrarlo en una frase ("un negocio local que le vende a personas"); nunca afirma lo que el dueño no dijo. */
+  uno: string;
   /** De la más importante a la menos (de 1 a 4). */
   redes: RedSocial[];
 }
@@ -56,13 +58,16 @@ const ES_A_PEDIDO = /a pedido|a la medida|personaliz|impresion 3d|\b3d\b|grabado
 /** Redes que le convienen según su giro, su tipo y a quién le vende (tabla del plan, §5). */
 export function redesSugeridas(n: Pick<FilaNegocio, 'giro' | 'tipo' | 'cliente' | 'frase'> & { queVende?: string | null }): Sugerencia {
   const texto = sinAcentos(`${n.giro ?? ''} ${n.queVende ?? ''} ${n.frase ?? ''}`);
-  if (ES_MEDIO.test(texto)) return { tipo: 'medio o noticias', redes: ['facebook', 'x', 'youtube'] };
-  if (ES_MAQUILA.test(texto)) return { tipo: 'maquila o manufactura', redes: ['linkedin', 'facebook', 'whatsapp'] };
-  if (n.cliente === 'empresas' || (n.cliente !== 'personas' && ES_EMPRESAS.test(texto))) return { tipo: 'servicio a empresas', redes: ['linkedin', 'youtube', 'whatsapp'] };
+  if (ES_MEDIO.test(texto)) return { tipo: 'medio o noticias', uno: 'un medio de noticias', redes: ['facebook', 'x', 'youtube'] };
+  if (ES_MAQUILA.test(texto)) return { tipo: 'maquila o manufactura', uno: 'un negocio de maquila o manufactura', redes: ['linkedin', 'facebook', 'whatsapp'] };
+  if (n.cliente === 'empresas' || (n.cliente !== 'personas' && ES_EMPRESAS.test(texto))) return { tipo: 'servicio a empresas', uno: 'un negocio que le da servicio a empresas', redes: ['linkedin', 'youtube', 'whatsapp'] };
   const local = n.tipo === 'fisico' || n.tipo === 'mixto';
-  if (!local && ES_A_PEDIDO.test(texto)) return { tipo: 'hecho a pedido', redes: ['instagram', 'tiktok', 'pinterest'] };
-  if (n.tipo === 'en_linea') return { tipo: 'producto en línea', redes: ['instagram', 'tiktok', 'youtube', 'facebook'] };
-  return { tipo: 'negocio local que le vende a personas', redes: ['instagram', 'facebook', 'tiktok', 'whatsapp'] };
+  if (!local && ES_A_PEDIDO.test(texto)) return { tipo: 'hecho a pedido', uno: 'un negocio que hace cosas a pedido', redes: ['instagram', 'tiktok', 'pinterest'] };
+  if (n.tipo === 'en_linea') return { tipo: 'producto en línea', uno: 'un negocio que vende en línea', redes: ['instagram', 'tiktok', 'youtube', 'facebook'] };
+  // Solo se afirma lo que el dueño dijo: dónde atiende (tipo) y a quién le vende (cliente).
+  const aPersonas = n.cliente === 'personas' || n.cliente === 'ambos';
+  const uno = local ? (aPersonas ? 'un negocio local que le vende a personas' : 'un negocio local como el tuyo') : aPersonas ? 'un negocio que le vende a personas' : 'un negocio como el tuyo';
+  return { tipo: local ? 'negocio local' : 'negocio (sin saber todavía dónde atiende)', uno, redes: ['instagram', 'facebook', 'tiktok', 'whatsapp'] };
 }
 
 const ALIAS: [RegExp, RedSocial][] = [
@@ -154,7 +159,7 @@ async function leer(r: Revision): Promise<void> {
     if (c && cap) {
       d.perfiles.push(cap);
       d.capturaDe.set(cap, c.archivo.id);
-      if (!r.ctx.lecturas[x.red]) await r.ctx.guardarLectura(x.red, cap).catch(() => undefined);
+      if (!r.ctx.lecturas[x.red]) await r.guardarLectura(x.red, cap);
     } else d.sinLeer.push({ red: x.red, url: x.activo.url, motivo: x.motivo });
   }
   // Redes confirmadas que no se leen con código: se pide captura si hace falta.
@@ -265,7 +270,7 @@ function dictamenCuales(r: Revision, d: DatosRedes): Dictamen {
   evidencias.push(
     ev.medicion(
       'Revisión de tus redes',
-      `Revisamos tus enlaces${d.sitio?.abre ? ' y tu página' : ''} el ${r.fecha}: ${tiene.length ? `estás en ${lista(tiene.map((x) => nombreRed(x.red)))}` : 'no encontramos perfiles tuyos'}. Para un ${d.sugerencia.tipo} convienen ${lista(sug.map(nombreRed))}.`,
+      `Revisamos tus enlaces${d.sitio?.abre ? ' y tu página' : ''} el ${r.fecha}: ${tiene.length ? `estás en ${lista(tiene.map((x) => nombreRed(x.red)))}` : 'no encontramos perfiles tuyos'}. Para ${d.sugerencia.uno} convienen ${lista(sug.map(nombreRed))}.`,
     ),
   );
   const detalle = sug.map((x) => `${conjunto.has(x) ? '✓' : '·'} ${nombreRed(x)}: ${PORQUE[x]}.`).join('\n');
@@ -275,8 +280,8 @@ function dictamenCuales(r: Revision, d: DatosRedes): Dictamen {
       camara: 'redes.cuales',
       semaforo: 'rojo',
       resumen: tiene.length
-        ? `Estás en ${lista(tiene.map((x) => nombreRed(x.red)))}, pero a un ${d.sugerencia.tipo} le conviene más ${lista(sug.slice(0, 3).map(nombreRed))}.`
-        : `Todavía no encontramos tus redes. A un ${d.sugerencia.tipo} le conviene empezar por ${lista(sug.slice(0, 2).map(nombreRed))}.`,
+        ? `Estás en ${lista(tiene.map((x) => nombreRed(x.red)))}, pero a ${d.sugerencia.uno} le conviene más ${lista(sug.slice(0, 3).map(nombreRed))}.`
+        : `Todavía no encontramos tus redes. A ${d.sugerencia.uno} le conviene empezar por ${lista(sug.slice(0, 2).map(nombreRed))}.`,
       detalle,
       evidencias,
       firmeza: 'sugerido',
@@ -297,7 +302,7 @@ function dictamenCuales(r: Revision, d: DatosRedes): Dictamen {
   return {
     camara: 'redes.cuales',
     semaforo: 'amarillo',
-    resumen: `Ya estás en ${lista(enLasQueSirven.map(nombreRed))}; te falta ${lista(faltan.slice(0, 2).map(nombreRed))}, que a un ${d.sugerencia.tipo} le ayuda mucho.`,
+    resumen: `Ya estás en ${lista(enLasQueSirven.map(nombreRed))}; te falta ${lista(faltan.slice(0, 2).map(nombreRed))}, que a ${d.sugerencia.uno} le ayuda mucho.`,
     detalle,
     evidencias,
     firmeza: 'sugerido',
@@ -655,7 +660,13 @@ export function dictamenUsuario(r: Revision, d: DatosRedes): Dictamen | null {
   const us = usuarios(d);
   if (us.length === 0) {
     if (hayRedes(d)) return null;
-    return sinRedes(r, 'redes.usuario', 'No encontramos perfiles tuyos: te proponemos un usuario que parezca libre para que lo uses igual en todas.');
+    return sinRedes(
+      r,
+      'redes.usuario',
+      nombreReal(r)
+        ? 'No encontramos perfiles tuyos: te proponemos un usuario que parezca libre para que lo uses igual en todas.'
+        : 'No encontramos perfiles tuyos: cuando elijas el nombre de tu negocio, buscamos un usuario libre para usarlo igual en todas.',
+    );
   }
   const evidencias: EvidenciaNueva[] = us
     .slice(0, 3)
@@ -691,10 +702,24 @@ export function dictamenUsuario(r: Revision, d: DatosRedes): Dictamen | null {
   if (distintos.size === 1) {
     return { camara: 'redes.usuario', semaforo: 'verde', resumen: `Usas el mismo usuario en ${lista(us.map((u) => nombreRed(u.red)))}: @${us[0].usuario}. Así es fácil encontrarte.${nota}`, evidencias, firmeza: 'sugerido', alertas };
   }
+  // Mayúsculas y puntos no cuentan (@PasteleriaIdeal y @pasteleriaideal son el mismo): se agrupan por usuario.
+  const grupos = new Map<string, { usuario: string; redes: string[] }>();
+  for (const u of us) {
+    const k = usuarioComparable(u.usuario);
+    const g = grupos.get(k) ?? { usuario: u.usuario, redes: [] };
+    g.redes.push(nombreRed(u.red));
+    grupos.set(k, g);
+  }
+  const orden = [...grupos.values()].sort((a, b) => b.redes.length - a.redes.length);
+  const enRedes = (g: { usuario: string; redes: string[] }) => `@${g.usuario} en ${lista(g.redes)}`;
   return {
     camara: 'redes.usuario',
     semaforo: 'amarillo',
-    resumen: `Usas usuarios distintos: ${us.map((u) => `@${u.usuario} en ${nombreRed(u.red)}`).join(', ')}. Con uno solo te encuentran más fácil.`,
+    resumen:
+      orden[0].redes.length > 1
+        ? `Usas ${enRedes(orden[0])}, pero ${lista(orden.slice(1).map(enRedes))}. Con uno solo te encuentran más fácil.`
+        : `Usas usuarios distintos: ${orden.map(enRedes).join(', ')}. Con uno solo te encuentran más fácil.`,
+    detalle: ocupados.length ? `En ${lista(ocupados.map((e) => nombreRed(e.red)))} ya existe una cuenta @${ocupados[0].usuario}: si no es tuya, cuando abras la tuya usa una variante.` : undefined,
     evidencias,
     firmeza: 'sugerido',
     alertas,
@@ -718,9 +743,11 @@ export function dictamenHistorias(r: Revision, d: DatosRedes): Dictamen | null {
   const videosRecientes = leidos.reduce((s, p) => s + p.publicaciones.filter((x) => x.tipo === 'video' && (diasDesde(x.fecha, r.hoy) ?? 999) <= 30).length, 0);
   const destacadas = ig?.destacadas ?? null;
   const evidencias: EvidenciaNueva[] = [];
-  if (ig) evidencias.push(evPerfil(d, ig, `${destacadas != null ? `Historias destacadas: ${destacadas}. ` : ''}Videos entre tus ${ig.publicaciones.length} publicaciones más recientes: ${ig.publicaciones.filter((x) => x.tipo === 'video').length}.`));
+  const recientesDe = (p: LecturaPerfilAmplia) => p.publicaciones.filter((x) => x.tipo === 'video' && (diasDesde(x.fecha, r.hoy) ?? 999) <= 30).length;
+  if (ig) evidencias.push(evPerfil(d, ig, `${destacadas != null ? `Historias destacadas: ${destacadas}. ` : ''}Videos entre tus ${ig.publicaciones.length} publicaciones más recientes: ${ig.publicaciones.filter((x) => x.tipo === 'video').length} (${recientesDe(ig)} del último mes).`));
   if (tiktok) evidencias.push(evPerfil(d, tiktok, `Videos leídos: ${tiktok.publicaciones.length}; el más reciente del ${tiktok.ultimaPublicacion ? fechaLarga(tiktok.ultimaPublicacion) : 'sin fecha'}.`));
-  if (!ig && !tiktok) evidencias.push(ev.medicion('Lectura de tus perfiles', `Leímos ${total} publicaciones recientes el ${r.fecha}: ${videos} son video.`));
+  // La cuenta completa (todas las redes leídas), para que el número del resumen tenga de dónde salir.
+  evidencias.push(ev.medicion('Lectura de tus perfiles', `Leímos ${total} publicaciones recientes el ${r.fecha}: ${videos} son video, ${videosRecientes} del último mes.`));
   const detalle = 'Las historias del día solo se ven entrando a tu cuenta; revisamos tus historias destacadas y tus videos.';
   const activoEnVideo = videosRecientes >= 2 || (!!tiktok && (diasDesde(tiktok.ultimaPublicacion, r.hoy) ?? 999) <= 14);
   if (activoEnVideo && ig && destacadas === 0) {

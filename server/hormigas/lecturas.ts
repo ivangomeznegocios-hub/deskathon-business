@@ -172,7 +172,7 @@ export async function asegurarSitio(r: Revision, o: { velocidad: boolean }): Pro
   }
   sitioDeLaCorrida.set(r, l);
   registrarSitio(r, l);
-  await r.ctx.guardarLectura('sitio', l).catch(() => undefined);
+  await r.guardarLectura('sitio', l);
   rastro(r.hormiga, 'sitio: lectura guardada');
   r.nota(
     l.abre
@@ -244,7 +244,7 @@ export async function asegurarRed(r: Revision, red: RedApify, o: { sitio?: Promi
   const l = res.lectura;
   await bajarImagenes(r, l, IMAGENES[red]);
   registrarPerfil(r, l);
-  await r.ctx.guardarLectura(red, l as LecturaPerfil).catch(() => undefined);
+  await r.guardarLectura(red, l as LecturaPerfil);
   r.nota(`${NOMBRE_RED[red]} (${l.url}): leído. ${l.seguidores ?? '?'} seguidores, ${l.publicaciones.length} publicaciones recientes leídas, última: ${l.ultimaPublicacion ?? 'sin fecha'}.`);
   return { red, activo, lectura: l, motivo: null };
 }
@@ -320,7 +320,7 @@ export async function asegurarFicha(
     }
     r.leida(f.url, f.nombre);
     r.leida(activo.url, f.nombre);
-    await r.ctx.guardarLectura('google', f).catch(() => undefined);
+    await r.guardarLectura('google', f);
     r.nota(`Google Maps: ficha "${f.nombre}" leída. ${f.calificacion ?? '?'} ★ con ${f.totalResenas ?? '?'} reseñas; ${f.resenas.length} reseñas recientes leídas.`);
     return { ...vacia, ficha: f, como: 'enlace' };
   }
@@ -338,7 +338,7 @@ export async function asegurarFicha(
     const c = f ? fichaCoincide(f, datosNegocio) : null;
     if (f && c?.coincide) {
       r.leida(f.url, f.nombre);
-      await r.ctx.guardarLectura('google', f).catch(() => undefined);
+      await r.guardarLectura('google', f);
       r.nota(`Google Maps: abrí el enlace de tu página y la ficha "${f.nombre}" coincide por ${c.por.join(' y ')}.`);
       return { ...vacia, ficha: f, como: 'enlace', coincidePor: c.por };
     }
@@ -358,7 +358,7 @@ export async function asegurarFicha(
     const c = fichaCoincide(f, datosNegocio);
     if (c.coincide) {
       r.leida(f.url, f.nombre);
-      await r.ctx.guardarLectura('google', f).catch(() => undefined);
+      await r.guardarLectura('google', f);
       r.nota(`Google Maps: encontré "${f.nombre}" al buscar "${busqueda}" y coincide por ${c.por.join(' y ')}.`);
       return { ...vacia, ficha: f, como: 'busqueda', coincidePor: c.por, busqueda };
     }
@@ -433,7 +433,7 @@ export async function completarPerfil(
     if (m) parche.marca = m;
   }
   if (Object.keys(parche).length === 0) return;
-  await r.ctx.guardarPerfil(parche).catch(() => undefined);
+  await r.guardarPerfil(parche);
   r.nota(`Perfil completado con lo leído: ${Object.keys(parche).join(', ')}.`);
 }
 

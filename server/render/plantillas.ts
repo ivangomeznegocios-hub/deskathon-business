@@ -488,7 +488,9 @@ function plantillaCita(c: Contexto): NodoSatori {
   const minWH = Math.min(c.W, c.H);
   const portada = c.formato === 'portada';
   const anchoCaja = c.W - c.m.izq - c.m.der;
-  const anchoTexto = c.ancho ? anchoCaja * (portada ? 0.8 : 0.84) : anchoCaja;
+  // En horizontal (1200×628) el dibujo del giro ocupa el lado derecho: así no queda medio lienzo vacío.
+  const iconoLado = c.ancho && !portada && Boolean(c.giro);
+  const anchoTexto = c.ancho ? anchoCaja * (portada ? 0.8 : iconoLado ? 0.64 : 0.84) : anchoCaja;
   const tamComillas = Math.round((c.ancho ? 150 : 230) * c.u);
   const fir = firma(c, sup, M.firmaH, anchoTexto * 0.5);
   const et = c.etiqueta ? etiquetaNodo(c, c.etiqueta, sup.enfasis, M.tamK, anchoTexto) : null;
@@ -502,15 +504,26 @@ function plantillaCita(c: Contexto): NodoSatori {
     peso: serif ? 400 : 700,
     anchoMax: anchoTexto,
     altoMax: Math.max(80, altoCaja - fijo),
-    tamMax: Math.round((c.ancho ? 56 : c.historia ? 92 : 80) * (c.ancho ? 1 : 1)),
+    tamMax: Math.round(c.ancho ? (portada ? 60 : 70) : c.historia ? 92 : 80),
     tamMin: Math.round((c.ancho ? 22 : 34) * (c.ancho ? 1 : 1)),
     interlineado: Math.max(1.16, c.interTitulo + 0.06),
     maxLineas: c.ancho ? 5 : 9,
   });
   const deco: Hijo[] = [];
-  if (v === 0) deco.push(circulo(c.W - minWH * 0.36, -minWH * 0.16, minWH * 0.5, sup.detalle));
-  if (v === 1) deco.push(anillo(c.W - minWH * 0.42, c.H - minWH * 0.36, minWH * 0.62, 'rgba(255,255,255,0.16)', minWH * 0.02));
-  if (v === 2) deco.push(iconoGiro(c, 0, minWH * 0.42, { a: p.acento, b: p.acento, mono: p.acento }, { position: 'absolute', right: -minWH * 0.08, bottom: -minWH * 0.06, opacity: 0.14 }));
+  if (iconoLado) {
+    const d = Math.round(c.H * 0.66);
+    const cx = c.W - c.m.der - d / 2 + d * 0.06;
+    const cy = c.H / 2;
+    const claro = sup.tono === 'claro' || sup.tono === 'suave';
+    deco.push(circulo(cx - d / 2, cy - d / 2, d, claro ? p.suave : 'rgba(255,255,255,0.10)'));
+    deco.push(anillo(cx - d * 0.6, cy - d * 0.6, d * 1.2, claro ? hexARgba(p.acento, 0.45) : 'rgba(255,255,255,0.14)', Math.max(2, d * 0.012)));
+    const colores = claro ? { a: p.primarioBloque, b: p.acento } : { a: '#FFFFFF', b: p.acento };
+    deco.push(iconoGiro(c, 0, d * 0.56, colores, { position: 'absolute', left: cx - d * 0.28, top: cy - d * 0.28 }));
+  } else {
+    if (v === 0) deco.push(circulo(c.W - minWH * 0.36, -minWH * 0.16, minWH * 0.5, sup.detalle));
+    if (v === 1) deco.push(anillo(c.W - minWH * 0.42, c.H - minWH * 0.36, minWH * 0.62, 'rgba(255,255,255,0.16)', minWH * 0.02));
+    if (v === 2) deco.push(iconoGiro(c, 0, minWH * 0.42, { a: p.acento, b: p.acento, mono: p.acento }, { position: 'absolute', right: -minWH * 0.08, bottom: -minWH * 0.06, opacity: 0.14 }));
+  }
   return raiz(
     c,
     sup.fondo,
@@ -551,8 +564,11 @@ function plantillaTip(c: Contexto): NodoSatori {
   const altoDisponible = altoCaja - filaAbajo - M.gap * 1.6;
 
   // Lista (o párrafo) primero: el título toma lo que sobre.
-  const circ = Math.round((c.ancho ? 46 : 70) * c.u * (c.historia ? 1.12 : 1));
-  const tamPaso = Math.round(M.tamB * (c.ancho ? 1 : 1.06));
+  // Pasos cortos y pocos: más grandes (en historia sobra alto y se veían chiquitos).
+  const largoMax = pasos ? Math.max(...pasos.map((t) => t.length)) : 0;
+  const factorPaso = c.ancho ? 1 : (c.historia ? 1.24 : 1.06) * (pasos && pasos.length <= 4 && largoMax <= 34 ? 1.14 : 1);
+  const circ = Math.round((c.ancho ? 46 : 70) * c.u * (c.historia ? 1.2 : 1) * (factorPaso > 1.2 ? 1.08 : 1));
+  const tamPaso = Math.round(M.tamB * factorPaso);
   const altoLista = c.ancho ? altoDisponible : altoDisponible * (pasos ? 0.56 : 0.42);
   let lista: NodoSatori | null = null;
   let altoListaReal = 0;

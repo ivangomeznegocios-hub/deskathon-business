@@ -52,11 +52,12 @@ export function escapar(texto: string): string {
   return texto.replace(/</g, '‹').replace(/>/g, '›');
 }
 
-/** Mensaje del dueño → texto marcado para la IA. */
-export function mensajeParaIA(m: MensajeVisible, boton?: string | null, contesta?: string | null): string {
+/** Mensaje del dueño → texto marcado para la IA. `guardado`: lo que ya se guardó de él antes de la IA. */
+export function mensajeParaIA(m: MensajeVisible, boton?: string | null, contesta?: string | null, guardado?: string | null): string {
   const attrs = [`id="${m.id}"`];
   if (contesta) attrs.push(`contesta="${contesta}"`);
   if (boton) attrs.push(`boton="${escapar(boton).replace(/"/g, "'")}"`);
+  if (guardado) attrs.push(`ya_guardado="${escapar(guardado).replace(/"/g, "'")}"`);
   if (m.camaraId) attrs.push(`camara="${m.camaraId}"`);
   if (m.adjuntos.length) attrs.push(`adjuntos="${m.adjuntos.map((a) => `${a.id} (${a.nombre})`).join(', ')}"`);
   return `<mensaje ${attrs.join(' ')}>${escapar(m.texto)}</mensaje>`;

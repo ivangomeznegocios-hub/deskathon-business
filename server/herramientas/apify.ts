@@ -14,6 +14,9 @@
  * Sin APIFY_TOKEN, o si algo falla → null (la cámara va en gris pidiendo captura). Nunca lanza.
  * El token viaja en la cabecera Authorization: nunca en la dirección ni en la bitácora.
  */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { LecturaFichaGoogle, LecturaPerfil } from '../tipos';
 import { decodificar, traer } from './red';
 import { limpiar, parecido, telefonoMx } from './texto';
@@ -30,6 +33,12 @@ export const ACTORES = {
   anunciosMeta: 'apify~facebook-ads-scraper',
 } as const;
 
+/**
+ * Actores que cobran por resultado: Apify pide un tope de cobro por corrida de al menos US$0.50 (es un techo; lo
+ * que se cobra de verdad son centavos por los pocos resultados que pedimos).
+ */
+const TOPE_COBRO_USD: Record<string, number> = { [ACTORES.googleBusqueda]: 0.5, [ACTORES.anunciosMeta]: 0.5 };
+
 /** Memoria por actor (MB): baja para que quepan varias corridas a la vez en la capa gratuita (8 GB). */
 const MEMORIA: Record<string, number> = {
   [ACTORES.instagram]: 512,
@@ -37,7 +46,7 @@ const MEMORIA: Record<string, number> = {
   [ACTORES.facebookPublicaciones]: 1024,
   [ACTORES.tiktok]: 1024,
   [ACTORES.googleMaps]: 2048,
-  [ACTORES.googleBusqueda]: 512,
+  [ACTORES.googleBusqueda]: 1024,
   [ACTORES.anunciosMeta]: 1024,
 };
 
@@ -62,22 +71,62 @@ export async function correrActor<T = Record<string, unknown>>(
   const clave = `${actor}:${JSON.stringify(entrada)}:${o.maxItems ?? ''}`;
   const previo = cache.get(clave);
   if (previo && previo.hasta > Date.now()) return previo.promesa as Promise<ResultadoActor<T>>;
+  const enDisco = leerGuardado<T>(clave);
+  if (enDisco) return { ok: true, items: enDisco, ms: 0 };
   const promesa = (async (): Promise<ResultadoActor<T>> => {
     const inicio = Date.now();
     const total = Math.max(15_000, o.tiempoMs ?? 70_000);
     // La capa gratuita tiene un tope de memoria para corridas simultáneas: si está llena, se espera un poco y se reintenta.
+    let cobro = TOPE_COBRO_USD[actor];
     for (let intento = 1; ; intento++) {
       const tiempoMs = total - (Date.now() - inicio);
-      const res = await unaCorrida<T>(actor, entrada, token, tiempoMs, o.maxItems);
+      const res = await unaCorrida<T>(actor, entrada, token, tiempoMs, o.maxItems, cobro);
       const quedan = total - (Date.now() - inicio);
-      if (res.ok || !res.ocupado || intento >= 4 || quedan < 30_000) return { ...res, ms: Date.now() - inicio };
+      // Si el actor pide un tope de cobro mayor (hasta US$1), se repite una vez con ese tope.
+      if (!res.ok && res.minimoUsd && res.minimoUsd <= 1 && cobro !== res.minimoUsd && quedan > 20_000) {
+        cobro = res.minimoUsd;
+        continue;
+      }
+      if (res.ok || !res.ocupado || intento >= 4 || quedan < 30_000) return { ok: res.ok, ...(res.ok ? { items: res.items } : { motivo: res.motivo }), ms: Date.now() - inicio } as ResultadoActor<T>;
       await new Promise((listo) => setTimeout(listo, 5_000 + Math.floor(Math.random() * 4_000)));
     }
   })();
   cache.set(clave, { hasta: Date.now() + 15 * 60_000, promesa: promesa as Promise<ResultadoActor<unknown>> });
   const res = await promesa;
   if (!res.ok) cache.delete(clave);
+  else guardarEnDisco(clave, actor, entrada, res.items);
   return res;
+}
+
+/*
+ * Solo para pruebas (DESKANT_APIFY_GUARDADO=<carpeta>): guarda cada respuesta buena y la reusa después, para no
+ * gastar créditos repitiendo la misma lectura. Sin esa variable (como en producción) no se toca el disco.
+ */
+function archivoGuardado(clave: string): string | null {
+  const carpeta = process.env.DESKANT_APIFY_GUARDADO?.trim();
+  return carpeta ? join(carpeta, `${createHash('sha1').update(clave).digest('hex').slice(0, 16)}.json`) : null;
+}
+
+function leerGuardado<T>(clave: string): T[] | null {
+  const ruta = archivoGuardado(clave);
+  if (!ruta || !existsSync(ruta)) return null;
+  try {
+    const x = JSON.parse(readFileSync(ruta, 'utf8')) as { items?: T[] };
+    return Array.isArray(x.items) ? x.items : null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarEnDisco(clave: string, actor: string, entrada: Record<string, unknown>, items: unknown[]): void {
+  const ruta = archivoGuardado(clave);
+  if (!ruta) return;
+  try {
+    mkdirSync(process.env.DESKANT_APIFY_GUARDADO!.trim(), { recursive: true });
+    writeFileSync(ruta, JSON.stringify({ actor, entrada, guardadoEn: new Date().toISOString(), items }, null, 1));
+  } catch {
+    /* es solo para pruebas */
+  }
 }
 
 async function unaCorrida<T>(
@@ -86,10 +135,12 @@ async function unaCorrida<T>(
   token: string,
   tiempoMs: number,
   maxItems: number | undefined,
-): Promise<({ ok: true; items: T[] } | { ok: false; motivo: string }) & { ocupado?: boolean }> {
+  cobroUsd?: number,
+): Promise<({ ok: true; items: T[] } | { ok: false; motivo: string }) & { ocupado?: boolean; minimoUsd?: number }> {
   const segundos = Math.max(10, Math.floor(tiempoMs / 1000) - 8);
   const params = new URLSearchParams({ timeout: String(segundos), memory: String(MEMORIA[actor] ?? 1024), format: 'json', clean: '1' });
   if (maxItems) params.set('maxItems', String(maxItems));
+  if (cobroUsd) params.set('maxTotalChargeUsd', String(cobroUsd));
   const r = await traer(`https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?${params}`, {
     metodo: 'POST',
     cuerpo: JSON.stringify(entrada),
@@ -108,6 +159,10 @@ async function unaCorrida<T>(
     const err = (dato as { error?: { type?: string; message?: string } } | null)?.error;
     const todo = `${err?.type ?? `estado ${r.estado}`} ${err?.message ?? ''}`;
     if (/memory|concurrent/i.test(todo)) return { ok: false, motivo: 'El lector está ocupado con otras lecturas.', ocupado: true };
+    if (err?.type === 'max-total-charge-usd-below-minimum') {
+      const minimo = Number(/\$\s*([\d.]+)/.exec(err.message ?? '')?.[1]);
+      return { ok: false, motivo: 'El lector no aceptó el tope de cobro.', minimoUsd: Number.isFinite(minimo) && minimo > 0 ? minimo : undefined };
+    }
     const motivo = /usage|credit|limit|payment|quota/i.test(todo)
       ? 'Se acabaron los créditos del lector por este mes.'
       : r.estado === 408
@@ -572,23 +627,34 @@ export interface ResultadoBusqueda {
 /** Búsqueda real en Google (primera página, México, español). null si no hay token o falla. */
 export async function buscarEnGoogle(consultas: string[], o: { tiempoMs?: number } = {}): Promise<ResultadoBusqueda[] | null> {
   if (!hayApify() || consultas.length === 0) return null;
-  const r = await correrActor<Record<string, any>>(
-    ACTORES.googleBusqueda,
-    { queries: consultas.join('\n'), maxPagesPerQuery: 1, countryCode: 'mx', languageCode: 'es', searchLanguage: 'es', mobileResults: false, saveHtml: false, saveHtmlToKeyValueStore: false, includeUnfilteredResults: false },
-    { tiempoMs: o.tiempoMs ?? 60_000, maxItems: consultas.length },
+  // Una corrida por búsqueda, en paralelo: dos búsquedas en una sola corrida no terminan a tiempo (~26 s cada una).
+  const corridas = await Promise.all(
+    consultas.slice(0, 2).map((q) =>
+      correrActor<Record<string, any>>(
+        ACTORES.googleBusqueda,
+        // Entrada mínima: con idioma forzado (hl/lr) Google devolvió una página casi vacía (11 dic 2026).
+        { queries: q, maxPagesPerQuery: 1, countryCode: 'mx', resultsPerPage: 10 },
+        { tiempoMs: o.tiempoMs ?? 60_000, maxItems: 1 },
+      ),
+    ),
   );
-  if (!r.ok) return null;
+  const items = corridas.flatMap((r) => (r.ok ? r.items : []));
+  if (items.length === 0) return null;
   const ahora = new Date().toISOString();
-  return r.items
+  const res = items
     .filter((i) => i?.searchQuery?.term)
     .map((i) => ({
       consulta: String(i.searchQuery.term),
       url: txt(i.searchQuery.url) ?? `https://www.google.com/search?q=${encodeURIComponent(String(i.searchQuery.term))}`,
       resultados: (Array.isArray(i.organicResults) ? i.organicResults : [])
-        .filter((x: Record<string, any>) => x?.url)
+        // Ligas internas de Google ("Mapa", "Más lugares") no son resultados.
+        .filter((x: Record<string, any>) => x?.url && !/^https?:\/\/(www\.)?google\.[a-z.]+\/(search|maps)\b/i.test(String(x.url)))
         .map((x: Record<string, any>, n: number) => ({ posicion: num(x.position) ?? n + 1, titulo: txt(x.title, 200) ?? '', url: String(x.url), descripcion: txt(x.description, 300) })),
       buscadoEn: ahora,
-    }));
+    }))
+    // Una página con menos de 3 resultados es una lectura rota: no sirve para decir "no apareces".
+    .filter((b) => b.resultados.length >= 3);
+  return res.length ? res : null;
 }
 
 /* ───────────── Anuncios (biblioteca pública de Meta) ───────────── */

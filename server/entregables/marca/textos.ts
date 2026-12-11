@@ -8,118 +8,161 @@ import { motorPlantillas } from '../../render';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   REGLAS_MARCA_COMUNES,
+  giroDelNegocio,
   guardarMiniaturaMarca,
   nombreNegocio,
+  nombreReal,
+  queHaceNegocio,
   resumenNegocioConfirmado,
   slugificar,
 } from './apoyo';
+import { vozDeGiro } from './voz';
 
 const EsquemaTextosMarca = z.object({
-  eslogan: z.string().min(3).max(120),
-  descripcionCorta: z.string().min(10).max(240),
-  descripcionLarga: z.string().min(20).max(700),
-  bioRedes: z.string().min(10).max(240),
+  eslogan: z.string().describe('Corto y memorable: máximo 45 caracteres, sin el nombre del negocio si se puede.'),
+  descripcionCorta: z.string().describe('Máximo 150 caracteres: qué hace el negocio, para quién y dónde (solo datos confirmados).'),
+  descripcionLarga: z.string().describe('De 2 a 4 oraciones, máximo 600 caracteres.'),
+  bioRedes: z.string().describe('Máximo 150 caracteres, lista para Instagram o Facebook.'),
   voz: z.object({
-    tono: z.string().min(5).max(160),
-    comoHabla: z.string().min(15).max(360),
-    palabrasSi: z.array(z.string().min(2).max(50)).min(2).max(8),
-    palabrasNo: z.array(z.string().min(2).max(50)).min(2).max(8),
+    tono: z.string().describe('3 a 6 palabras: cómo suena la marca.'),
+    comoHabla: z.string().describe('1 o 2 frases prácticas: cómo escribir mensajes y publicaciones.'),
+    palabrasSi: z.array(z.string()).describe('De 3 a 6 palabras o frases cortas que sí van con la marca.'),
+    palabrasNo: z.array(z.string()).describe('De 3 a 6 palabras o frases que conviene evitar.'),
   }),
 });
 
 type PropuestaTextos = z.infer<typeof EsquemaTextosMarca>;
 
+const PROHIBIDAS = /\b(scraping|prompt|pipeline|api|deploy|token|backend|render|bug|seo|engagement|landing|cta)\b/i;
+const CLICHES = /(l[ií]deres en|excelencia|calidad superior|soluciones integrales|clase mundial|n[uú]mero uno)/i;
+
 function recortarSeguro(texto: string, max: number): string {
   const limpio = texto.replace(/\s+/g, ' ').trim();
   if (limpio.length <= max) return limpio;
   const corte = limpio.slice(0, max - 1);
+  const punto = corte.lastIndexOf('. ');
+  if (punto > max * 0.55) return corte.slice(0, punto + 1);
   const esp = corte.lastIndexOf(' ');
-  return `${esp > max * 0.6 ? corte.slice(0, esp) : corte}.`;
+  return `${(esp > max * 0.6 ? corte.slice(0, esp) : corte).replace(/[,;:]$/, '')}.`;
+}
+
+function minusculaInicial(t: string): string {
+  return /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+}
+
+/** Cómo invitar al cliente según los canales que de verdad tiene el negocio (nunca un WhatsApp que no existe). */
+function invitacion(ctx: ContextoConstruccion, base: string): { larga: string; corta: string } {
+  if (ctx.negocio.whatsapp) return { larga: `${base} por WhatsApp.`, corta: 'Escríbenos por WhatsApp.' };
+  if (ctx.negocio.perfil?.direccion && ctx.negocio.tipo !== 'en_linea') return { larga: `${base}: pásate o mándanos mensaje.`, corta: 'Pásate o mándanos mensaje.' };
+  return { larga: `${base} por mensaje.`, corta: 'Mándanos mensaje.' };
 }
 
 function textosSimulados(ctx: ContextoConstruccion): PropuestaTextos {
-  const nombre = nombreNegocio(ctx);
+  const nombre = nombreReal(ctx);
+  const giro = giroDelNegocio(ctx);
+  const voz = vozDeGiro(giro);
   const ciudad = ctx.negocio.ciudad?.trim();
-  const queVende = ctx.negocio.perfil?.queVende?.trim() || ctx.negocio.giro?.trim() || ctx.negocio.frase;
+  const queHace = queHaceNegocio(ctx);
   const enCiudad = ciudad ? ` en ${ciudad}` : '';
   const instr = (ctx.instruccion ?? '').toLowerCase();
-
   const masSerio = /serio|formal|ejecutiv|profesional/.test(instr);
   const masCorto = /corto|breve|directo/.test(instr);
+  const otro = Boolean(ctx.anterior) && !masSerio && !masCorto;
+  const inv = invitacion(ctx, voz.invitacion);
 
-  const eslogan = masSerio
-    ? `${nombre}: calidad y cumplimiento en cada entrega`
-    : masCorto
-      ? `Hecho a tu medida${enCiudad}`
-      : /pastel|repost|boda/.test(queVende.toLowerCase())
-        ? 'Pasteles que cuentan tu historia'
-        : `Calidad pensada para ti${enCiudad}`;
-
-  const descripcionCorta = recortarSeguro(
-    `${queVende}${enCiudad}. Escríbenos para cotizar o resolver cualquier duda.`,
-    150,
-  );
-
-  const bioRedes = recortarSeguro(
-    `${nombre} · ${queVende}${enCiudad}. Pide informes por WhatsApp.`,
-    145,
-  );
-
-  const descripcionLarga = [
-    `En ${nombre} nos dedicamos a ${queVende.charAt(0).toLowerCase() + queVende.slice(1)}${enCiudad}.`,
-    ctx.negocio.perfil?.publico
-      ? `Acompañamos a ${ctx.negocio.perfil.publico.charAt(0).toLowerCase() + ctx.negocio.perfil.publico.slice(1)} cuidando cada detalle desde el primer mensaje hasta la entrega.`
-      : 'Atendemos de manera directa y cuidamos cada detalle desde el primer mensaje hasta la entrega.',
-    'Si quieres saber disponibilidad o pedir una cotización a tu medida, escríbenos y con gusto te atendemos.',
-  ].join(' ');
+  const eslogan = otro ? voz.esloganes[1] ?? voz.esloganes[0] : masCorto ? voz.esloganes[voz.esloganes.length - 1] : voz.esloganes[0];
+  const queHaceFrase = queHace ? `${queHace}${enCiudad}` : nombre ? `${nombre}${enCiudad}` : '';
+  const descripcionCorta = recortarSeguro([queHaceFrase ? `${queHaceFrase}.` : '', inv.larga].filter(Boolean).join(' '), 150);
+  const bioRedes = recortarSeguro([eslogan + '.', queHaceFrase ? `${queHaceFrase}.` : '', inv.corta].filter(Boolean).join(' '), 150);
+  const presentacion = nombre
+    ? queHace
+      ? `${nombre}: ${minusculaInicial(queHace)}${enCiudad}.`
+      : `Somos ${nombre}${enCiudad}.`
+    : queHace
+      ? `${queHace}${enCiudad}.`
+      : '';
+  const descripcionLarga = [presentacion, voz.oficio, inv.larga].filter(Boolean).join(' ');
 
   return {
-    eslogan: recortarSeguro(eslogan, 70),
+    eslogan,
     descripcionCorta,
     descripcionLarga,
     bioRedes,
     voz: masSerio
       ? {
           tono: 'Clara, respetuosa y confiable',
-          comoHabla: `Habla de tú con serenidad y precisión. Explica qué incluye cada servicio sin vueltas y siempre deja un paso claro para contactarte.`,
-          palabrasSi: ['a tu medida', 'puntual', 'claro', 'garantizado', 'con gusto'],
-          palabrasNo: ['barato', 'oferta relámpago', 'los mejores del mundo'],
+          comoHabla: 'Habla de tú con serenidad y precisión. Explica qué incluye cada servicio sin vueltas y siempre deja un paso claro para contactarte.',
+          palabrasSi: voz.si,
+          palabrasNo: voz.no,
         }
-      : {
-          tono: 'Cercana, cálida y confiable',
-          comoHabla: `Habla de tú, como cuando atiendes a un cliente en persona: frases cortas, amables y directas, siempre invitando a escribir o preguntar sin pena.`,
-          palabrasSi: ['a tu medida', 'hecho con cuidado', 'cuéntanos tu idea', 'con gusto'],
-          palabrasNo: ['barato', 'remate', 'soluciones integrales'],
-        },
+      : { tono: voz.tono, comoHabla: voz.comoHabla, palabrasSi: voz.si, palabrasNo: voz.no },
+  };
+}
+
+/** Deja los textos de la IA dentro de los límites y, si algo no sirve, usa el de respaldo campo por campo. */
+function sanear(dato: PropuestaTextos, respaldo: PropuestaTextos): PropuestaTextos {
+  const ok = (t: string | undefined, min: number) => typeof t === 'string' && t.trim().length >= min && !PROHIBIDAS.test(t) && !CLICHES.test(t);
+  const lista = (l: string[] | undefined, r: string[]) => {
+    const limpia = (l ?? []).map((p) => p.replace(/["“”]/g, '').trim()).filter((p) => p.length >= 2 && p.length <= 40).slice(0, 6);
+    return limpia.length >= 2 ? limpia : r;
+  };
+  const eslogan = ok(dato.eslogan, 6) ? recortarSeguro(dato.eslogan.replace(/^["“]|["”]$/g, '').replace(/\.$/, ''), 60) : respaldo.eslogan;
+  return {
+    eslogan,
+    descripcionCorta: ok(dato.descripcionCorta, 30) ? recortarSeguro(dato.descripcionCorta, 150) : respaldo.descripcionCorta,
+    descripcionLarga: ok(dato.descripcionLarga, 60) ? recortarSeguro(dato.descripcionLarga, 650) : respaldo.descripcionLarga,
+    bioRedes: ok(dato.bioRedes, 20) ? recortarSeguro(dato.bioRedes, 150) : respaldo.bioRedes,
+    voz: {
+      tono: ok(dato.voz?.tono, 5) ? recortarSeguro(dato.voz.tono, 90).replace(/\.$/, '') : respaldo.voz.tono,
+      comoHabla: ok(dato.voz?.comoHabla, 20) ? recortarSeguro(dato.voz.comoHabla, 320) : respaldo.voz.comoHabla,
+      palabrasSi: lista(dato.voz?.palabrasSi, respaldo.voz.palabrasSi),
+      palabrasNo: lista(dato.voz?.palabrasNo, respaldo.voz.palabrasNo),
+    },
   };
 }
 
 export const construirTextosMarca: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
   await ctx.avance('Escribiendo tu eslogan…', 0.25);
 
+  const giro = giroDelNegocio(ctx);
+  const vozGiro = vozDeGiro(giro);
   const sistema = [
-    'Eres la redactora de marca de DeskANT.',
+    'Eres la redactora de marca de DeskANT: escribes como una persona de México que conoce el negocio, no como agencia.',
     REGLAS_MARCA_COMUNES,
-    'Entrega un eslogan memorable, una descripción corta de MÁXIMO 150 caracteres (ideal para perfil y buscadores), una bio lista para redes, una descripción larga de 2 a 4 oraciones, y una guía práctica de voz de marca.',
-    'Cero clichés vacíos ("líderes en el mercado", "excelencia y calidad superior", "soluciones integrales").',
-    'No inventes horarios, ubicaciones, años de historia, ingredientes, garantías ni precios que no estén en los datos confirmados.',
-  ].join('\n\n');
+    'Entrega: un eslogan corto y memorable (máximo 45 caracteres), una descripción corta de MÁXIMO 150 caracteres (para perfiles y Google), una bio lista para redes (máximo 150), una descripción larga de 2 a 4 oraciones y una guía práctica de voz.',
+    'Cero clichés vacíos ("líderes en el mercado", "excelencia", "calidad superior", "soluciones integrales") y nada de emojis.',
+    'No inventes horarios, ubicaciones, años de historia, ingredientes, garantías, precios, entregas a domicilio ni canales de contacto que no estén en los datos. Si no hay WhatsApp confirmado, no lo menciones.',
+    `Pista de tono para este giro (${giro.etiqueta}): ${vozGiro.tono}. Ejemplos de eslogan con buen tono (no los copies tal cual si puedes hacerlo mejor): ${vozGiro.esloganes.join(' / ')}.`,
+    ctx.negocio.cliente === 'empresas' ? 'Le vende a empresas: tono de proveedor serio y confiable, sin perder el "tú".' : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
-  const { dato } = await ctx.ia.generarEstructurado({
-    rol: 'constructora',
-    sistema,
-    entrada: resumenNegocioConfirmado(ctx),
-    esquema: EsquemaTextosMarca,
-    limite: Math.max(Date.now() + 10_000, ctx.limite - 15_000),
-    etiqueta: 'construir:textos_marca',
-    simulado: () => textosSimulados(ctx),
-  });
+  const respaldo = textosSimulados(ctx);
+  let dato: PropuestaTextos;
+  let sinIA = false;
+  try {
+    const r = await ctx.ia.generarEstructurado({
+      rol: 'constructora',
+      sistema,
+      entrada: resumenNegocioConfirmado(ctx),
+      esquema: EsquemaTextosMarca,
+      esfuerzo: 'medium',
+      limite: Math.min(ctx.limite - 60_000, Date.now() + 90_000),
+      etiqueta: 'construir:textos_marca',
+      simulado: respaldo,
+    });
+    dato = sanear(r.dato, respaldo);
+  } catch {
+    dato = respaldo;
+    sinIA = true;
+  }
 
   const nombre = nombreNegocio(ctx);
-  const eslogan = recortarSeguro(dato.eslogan, 75);
-  const descripcionCorta = recortarSeguro(dato.descripcionCorta, 150);
-  const bioRedes = recortarSeguro(dato.bioRedes, 150);
-  const descripcionLarga = dato.descripcionLarga.replace(/\s+/g, ' ').trim();
+  const eslogan = dato.eslogan;
+  const descripcionCorta = dato.descripcionCorta;
+  const bioRedes = dato.bioRedes;
+  const descripcionLarga = dato.descripcionLarga;
   const voz = {
     tono: dato.voz.tono.trim(),
     palabrasSi: dato.voz.palabrasSi.map((p) => p.trim()).filter(Boolean),
@@ -130,7 +173,7 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
 
   const kitConVoz: KitMarca = {
     ...ctx.kit,
-    nombre,
+    nombre: nombreReal(ctx) ?? ctx.kit.nombre,
     eslogan,
     voz,
   };
@@ -227,6 +270,15 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
         alt: `Tarjeta con el eslogan de ${nombre}`,
         fondo: 'claro',
       },
+      ...(sinIA
+        ? [
+            {
+              tipo: 'aviso' as const,
+              tono: 'info' as const,
+              texto: 'Te dejamos estos textos con lo que ya sabemos de tu negocio. Si quieres otra versión, pide "Hazlo de nuevo" y la afinamos.',
+            },
+          ]
+        : []),
     ],
     archivos: [archivoTxt, tarjetaRef],
     miniatura,

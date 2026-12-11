@@ -23,7 +23,9 @@
 .panel__cabeza:focus {
   outline: none;
 }
-.panel__cabeza:focus-visible {
+/* H-32 · El foco llega solo al encabezado al abrir algo: el marco se ve únicamente si se usa el teclado
+   (ui/teclado.ts pone `data-teclado` en <html>). */
+:root[data-teclado] .panel__cabeza:focus-visible {
   outline: 3px solid #1d4ed8;
   outline-offset: -3px;
 }

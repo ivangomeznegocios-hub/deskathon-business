@@ -23,7 +23,8 @@ import { leerFuenteTtf, resolverFuente, resolverFuenteCuerpo } from '../../rende
 import { renderizarArbolSatori, satoriDiv, satoriImg } from '../../render/plantillas';
 import { svgAPng } from '../../render/svg';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import { guardarMiniaturaMarca, nombreNegocio, slugificar } from './apoyo';
+import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, queHaceNegocio, slugificar } from './apoyo';
+import { vozDeGiro } from './voz';
 import { renderizarSvgsLogo, type ConceptoLogo } from './logo';
 
 function recortarPalabra(texto: string, max: number): string {
@@ -146,17 +147,16 @@ async function obtenerPngsLogo(
   }
 
   // Respaldo limpio a trazos si el manual corre antes de que el dueño confirme el logo
+  const giro = giroDelNegocio(ctx);
   const respaldoConcepto: ConceptoLogo = {
     id: 'a',
-    titulo: 'Identidad',
-    descripcion: 'Identidad base',
+    titulo: 'Emblema',
+    descripcion: 'Emblema con el dibujo de tu giro',
     disposicion: 'emblema',
-    simbolo: 'estrella',
+    simbolo: giro.iconos[0],
     fuente: kit.tipografias.titulos,
     mayusculas: false,
     incluirSubtitulo: false,
-    colorPrincipal: kit.colores.primario,
-    colorAcento: kit.colores.acento,
   };
   const svgs = renderizarSvgsLogo(nombre, respaldoConcepto, kit);
   const [color, blanco, icono] = await Promise.all([
@@ -175,6 +175,7 @@ interface DatosManual {
   titulos: string;
   cuerpo: string;
   tono: string;
+  comoHabla: string;
   palabrasSi: string[];
   palabrasNo: string[];
   reglas: string[];
@@ -189,8 +190,9 @@ function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosMa
     | { colores?: { rol?: string; nombre?: string; hex?: string; uso?: string }[] }
     | undefined;
   const otroTextos = ctx.otros.find((o) => o.tipo === 'textos_marca')?.contenido as
-    | { eslogan?: string; descripcionCorta?: string }
+    | { eslogan?: string; descripcionCorta?: string; voz?: { comoHabla?: string } }
     | undefined;
+  const voz = vozDeGiro(giroDelNegocio(ctx));
 
   const rolesBase: { rol: keyof KitMarca['colores']; etiqueta: string; usoDef: string }[] = [
     { rol: 'primario', etiqueta: 'Primario', usoDef: 'Botones y acentos' },
@@ -213,12 +215,11 @@ function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosMa
     };
   });
 
-  const eslogan = kit.eslogan?.trim() || otroTextos?.eslogan?.trim() || `${nombre}, hecho a tu medida`;
+  const eslogan = kit.eslogan?.trim() || otroTextos?.eslogan?.trim() || voz.esloganes[0];
+  const queHace = queHaceNegocio(ctx);
+  const ciudad = ctx.negocio.ciudad?.trim();
   const descripcionCorta =
-    otroTextos?.descripcionCorta?.trim() ||
-    ctx.negocio.perfil?.queVende?.trim() ||
-    ctx.negocio.giro?.trim() ||
-    ctx.negocio.frase;
+    otroTextos?.descripcionCorta?.trim() || [queHace ? `${queHace}${ciudad ? ` en ${ciudad}` : ''}.` : '', voz.oficio].filter(Boolean).join(' ');
 
   return {
     nombre,
@@ -227,12 +228,13 @@ function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosMa
     colores,
     titulos: resolverFuente(kit.tipografias.titulos, 'Plus Jakarta Sans').familia,
     cuerpo: resolverFuenteCuerpo(kit.tipografias.cuerpo).familia,
-    tono: kit.voz?.tono || 'Cercana, clara y confiable, hablando de tú sin tecnicismos.',
-    palabrasSi: kit.voz?.palabrasSi?.length ? kit.voz.palabrasSi.slice(0, 5) : ['a tu medida', 'con gusto', 'hecho con cuidado', 'claro'],
-    palabrasNo: kit.voz?.palabrasNo?.length ? kit.voz.palabrasNo.slice(0, 4) : ['barato', 'remate', 'soluciones integrales'],
+    tono: kit.voz?.tono || voz.tono,
+    comoHabla: otroTextos?.voz?.comoHabla?.trim() || voz.comoHabla,
+    palabrasSi: (kit.voz?.palabrasSi?.length ? kit.voz.palabrasSi : voz.si).slice(0, 4),
+    palabrasNo: (kit.voz?.palabrasNo?.length ? kit.voz.palabrasNo : voz.no).slice(0, 4),
     reglas: [
       'Usa el logo a color sobre fondos claros y el logo en blanco sobre fotos o fondos oscuros.',
-      'Respeta los 5 códigos HEX de tu paleta en redes, página, tarjetas e impresiones.',
+      'Usa siempre los mismos 5 colores de tu paleta en redes, página, tarjetas e impresiones.',
       'Deja siempre espacio libre alrededor del logo; nunca lo estires, gires ni cambies de color.',
       'Usa el ícono cuadrado como foto de perfil en WhatsApp, Instagram, Facebook y Google.',
     ],
@@ -583,11 +585,21 @@ async function construirPdfManual(
     anchoMax: wTip - 28,
     tamano: 9.5,
     interlineado: 13,
-    maxLineas: 3,
+    maxLineas: 2,
     fuente: fCueBold,
     color: '#1A1618',
   });
-  yCursor -= 8;
+  yCursor = dibujarBloqueTexto(page, datos.comoHabla, {
+    x: M + 14,
+    y: yCursor - 3,
+    anchoMax: wTip - 28,
+    tamano: 8.6,
+    interlineado: 11.5,
+    maxLineas: 3,
+    fuente: fCueReg,
+    color: '#3A3436',
+  });
+  yCursor -= 6;
   page.drawText(limpiarParaPdf('Palabras que SÍ van contigo:', fCueBold), {
     x: M + 14,
     y: yCursor,
@@ -601,7 +613,7 @@ async function construirPdfManual(
     anchoMax: wTip - 28,
     tamano: 8.8,
     interlineado: 12,
-    maxLineas: 2,
+    maxLineas: 1,
     fuente: fCueReg,
     color: '#2A2628',
   });
@@ -676,8 +688,8 @@ async function construirPdfManual(
     font: fCueBold,
     color: hexAPdfColor(tintaSobreFondo),
   });
-  page.drawText(limpiarParaPdf(`Contraste texto/fondo: ${contraste(c.texto, c.fondo).toFixed(1)}:1 · Listo para imprenta y redes`, fCueReg), {
-    x: W - M - 230,
+  page.drawText(limpiarParaPdf('Listo para imprenta, letreros y redes', fCueReg), {
+    x: W - M - fCueReg.widthOfTextAtSize('Listo para imprenta, letreros y redes', 7.5),
     y: 31,
     size: 7.5,
     font: fCueReg,
@@ -913,6 +925,7 @@ async function construirVistaPreviaManualPng(
             },
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, 'CÓMO HABLA TU MARCA'),
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 17, color: '#1A1618', lineHeight: 1.35 }, `Tono: ${datos.tono.slice(0, 110)}`),
+            satoriDiv({ fontFamily: datos.cuerpo, fontSize: 15, color: '#3A3436', lineHeight: 1.4 }, recortarPalabra(datos.comoHabla, 190)),
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#166534' }, `Sí usar: ${datos.palabrasSi.map((p) => `"${p}"`).join(' · ')}`),
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#991B1B' }, `Mejor evitar: ${datos.palabrasNo.map((p) => `"${p}"`).join(' · ')}`),
           ),
@@ -993,7 +1006,7 @@ export const construirManualMarca: Constructora = async (ctx): Promise<Resultado
     guardarMiniaturaMarca(ctx, {
       nombreArchivo: 'miniatura-manual.png',
       kit,
-      etiqueta: 'PDF 1 pág.',
+      etiqueta: '1 página',
       titulo: 'Manual de marca',
       barrasColores: datos.colores.map((c) => c.hex),
     }),
@@ -1012,7 +1025,7 @@ export const construirManualMarca: Constructora = async (ctx): Promise<Resultado
       },
       {
         tipo: 'archivo',
-        titulo: 'Descarga tu manual en PDF',
+        titulo: 'Tu manual, listo para imprimir o mandar',
         archivo: pdfRef,
         vistaUrl: vistaRef.url,
       },

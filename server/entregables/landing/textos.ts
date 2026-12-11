@@ -481,3 +481,24 @@ export function pareceInventado(texto: string | null | undefined, confirmado: st
   }
   return false;
 }
+
+/* ═══════════════════════════ Comentarios del dueño ("Hazlo de nuevo") ═══════════════════════════ */
+
+/**
+ * Cuando el dueño pidió cambios ("Hazlo de nuevo") y los textos no se pudieron reescribir,
+ * se le dice con calma qué sí se aplicó, para que no crea que no se le hizo caso.
+ */
+export function avisoDelComentario(instruccion: string | null | undefined, textosReescritos: boolean): string | null {
+  const instr = (instruccion ?? '').trim().toLowerCase();
+  if (!instr || textosReescritos) return null;
+  const aplicado: string[] = [];
+  if (/quita.*pregunta|sin.*pregunta|ocult.*pregunta/.test(instr)) aplicado.push('quitar las preguntas frecuentes');
+  if (/quita.*mapa|sin.*mapa|ocult.*mapa/.test(instr)) aplicado.push('quitar el mapa');
+  if (/quita.*rese[ñn]a|sin.*rese[ñn]a/.test(instr)) aplicado.push('quitar las reseñas');
+  if (/quita.*cotizador|sin.*cotizador/.test(instr)) aplicado.push('quitar el cotizador');
+  if (aplicado.length === 0) {
+    return 'Esta versión quedó casi igual: para lo que me pediste tengo que reescribir los textos y ahorita solo pude armarla con tus datos confirmados. Pídemelo de nuevo en un rato.';
+  }
+  const lista = aplicado.length > 1 ? `${aplicado.slice(0, -1).join(', ')} y ${aplicado[aplicado.length - 1]}` : aplicado[0];
+  return `De tu comentario apliqué ${lista}. Si pediste algo más en los textos, pídemelo de nuevo en un rato.`;
+}

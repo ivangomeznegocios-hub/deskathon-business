@@ -15,7 +15,7 @@ import { elementoDe } from '../../shared/catalogo';
 import { ELENCO, type Camara, type ClaveRama, type Hallazgo, type PeticionDueno, type Semaforo, type TipoAlerta } from '../../shared/contrato';
 import type { FuenteWeb, HerramientaIA, OpcionesAgente, ParteIA } from '../ia/tipos';
 import { normalizarUrl } from '../nucleo/evidencia';
-import type { ContextoRevision, EvidenciaNueva, HallazgoNuevo } from '../tipos';
+import type { ContextoRevision, EvidenciaNueva, HallazgoNuevo, Lecturas, PerfilNegocio } from '../tipos';
 import { conTope, fechaCorta } from '../herramientas/red';
 
 /* ═══════════════════════════ Dictamen ═══════════════════════════ */
@@ -62,6 +62,8 @@ export class Revision {
   readonly sugeridos = new Map<string, Dictamen>();
   /** Qué se intentó leer y cómo salió (para el modelo y para las mediciones). */
   readonly notas: string[] = [];
+  /** Cámaras que quedaron con una captura del dueño como evidencia en esta vuelta. */
+  readonly conCaptura = new Set<string>();
   readonly hoy = new Date();
   private readonly avisos = new Set<string>();
   private readonly pedidos = new Set<string>();
@@ -116,9 +118,18 @@ export class Revision {
   /** Ya se entregó la revisión: lo que siga corriendo por detrás ya no mueve la pantalla. */
   terminada = false;
 
+  /** Avisos y guardados con tope: si la base de datos está ocupada, la revisión sigue (nunca se queda esperando). */
   async avance(texto: string, progreso?: number): Promise<void> {
     if (this.terminada) return;
-    await this.ctx.avance(texto, progreso).catch(() => undefined);
+    await conTope(this.ctx.avance(texto, progreso), 5_000, undefined);
+  }
+
+  async guardarLectura<K extends keyof Lecturas & string>(nombre: K, datos: Lecturas[K]): Promise<void> {
+    await conTope(this.ctx.guardarLectura(nombre, datos), 15_000, undefined);
+  }
+
+  async guardarPerfil(parche: Partial<PerfilNegocio>): Promise<void> {
+    await conTope(this.ctx.guardarPerfil(parche), 15_000, undefined);
   }
 
   async enTurno(clave: string, frase: string): Promise<void> {
@@ -130,6 +141,7 @@ export class Revision {
     if (!this.tiene(h.camara)) throw new Error(`La cámara "${h.camara}" no es de esta revisión. Usa: ${this.ctx.camaras.map((c) => c.clave).join(', ')}.`);
     if (this.cerradas.has(h.camara)) throw new Error(`La cámara "${h.camara}" ya está cerrada.`);
     const guardado = await this.ctx.guardarHallazgo({ ...h, resumen: h.resumen.trim(), detalle: h.detalle?.trim() || undefined });
+    if (h.evidencias.some((e) => e.tipo === 'captura' && (this.ctx.capturas ?? []).some((c) => c.id === e.archivoId))) this.conCaptura.add(h.camara);
     const lista = this.hallazgos.get(h.camara) ?? [];
     lista.push(guardado);
     this.hallazgos.set(h.camara, lista);
@@ -163,17 +175,45 @@ export class Revision {
     if (!this.porPedir.some((p) => p.peticion.texto === peticion.texto)) this.porPedir.push({ camara: clave, peticion, mensaje });
   }
 
-  /** Manda en UN solo mensaje todo lo que esta hormiguita necesita del dueño. */
+  /**
+   * Si el dueño mandó capturas para esta vuelta, siempre se le contesta: qué se revisó con ellas o que no se
+   * alcanzaron a leer (nunca se queda en "dame un momento").
+   */
+  private acuseDeCapturas(): { usadas: boolean; texto: string } | null {
+    if (!(this.ctx.capturas ?? []).length) return null;
+    const plural = (this.ctx.capturas ?? []).length > 1;
+    if (this.conCaptura.size) {
+      const titulos = [...this.conCaptura].map((k) => this.ctx.camaras.find((c) => c.clave === k)?.titulo ?? k).map((t) => `"${t}"`);
+      const juntos = titulos.length > 1 ? `${titulos.slice(0, -1).join(', ')} y ${titulos[titulos.length - 1]}` : titulos[0];
+      return { usadas: true, texto: `¡Gracias por ${plural ? 'tus capturas' : 'tu captura'}! Con ${plural ? 'ellas' : 'ella'} ya revisé ${juntos}.` };
+    }
+    return { usadas: false, texto: `Recibí ${plural ? 'tus capturas' : 'tu captura'}, pero esta vez no alcancé a leer lo que necesitaba.` };
+  }
+
+  /** Manda en UN solo mensaje todo lo que esta hormiguita necesita del dueño (y el acuse de sus capturas). */
   async enviarPedidos(): Promise<void> {
     const lista = this.porPedir.splice(0);
-    if (lista.length === 0) return;
+    const acuse = this.acuseDeCapturas();
+    if (lista.length === 0) {
+      if (!acuse) return;
+      if (acuse.usadas) {
+        await this.decir(acuse.texto);
+        return;
+      }
+      // No se pudo leer y no quedó un pedido nuevo: se le deja la puerta abierta con la petición original.
+      const original = this.ctx.camaras.find((c) => c.necesita?.tipo === 'captura' || c.necesita?.tipo === 'foto');
+      await this.decir(`${acuse.texto} Si quieres, mándame otra más clara; si no, lo dejamos para después.`, { pide: original?.necesita ?? null, camara: original?.clave ?? null });
+      return;
+    }
+    const antes = acuse ? `${acuse.texto} ` : '';
     if (lista.length === 1) {
       const p = lista[0];
-      await this.decir(p.mensaje ?? `${p.peticion.texto}. Si hoy no puedes, no pasa nada: lo dejamos para después.`, { pide: p.peticion, camara: p.camara });
+      const pedido = acuse && !acuse.usadas ? `Si puedes, inténtalo otra vez: ${minuscula(p.peticion.texto)}.` : `${p.peticion.texto}.`;
+      await this.decir(p.mensaje ? `${antes}${p.mensaje}` : `${antes}${pedido} Si hoy no puedes, no pasa nada: lo dejamos para después.`, { pide: p.peticion, camara: p.camara });
       return;
     }
     const principal = lista.find((p) => p.peticion.tipo === 'captura') ?? lista[0];
-    const texto = `Para terminar de revisar me ayudarían estas cosas, cuando puedas y sin prisa:\n${lista.map((p) => `• ${p.peticion.texto}`).join('\n')}\nSi hoy no puedes, no pasa nada: lo dejamos para después.`;
+    const texto = `${antes}Para terminar de revisar me ayudarían estas cosas, cuando puedas y sin prisa:\n${lista.map((p) => `• ${p.peticion.texto}`).join('\n')}\nSi hoy no puedes, no pasa nada: lo dejamos para después.`;
     await this.decir(texto, { pide: principal.peticion, camara: principal.camara });
   }
 
@@ -235,6 +275,20 @@ export function peorSemaforo(lista: Semaforo[]): Semaforo {
 }
 
 /* ═══════════════════════════ Evidencias de atajo ═══════════════════════════ */
+
+function minuscula(t: string): string {
+  return t ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+}
+
+/**
+ * El nombre del negocio, solo si de verdad tiene uno (no vacío ni "Tu negocio"). Sin nombre no se busca, no se
+ * proponen usuarios ni se pregunta por su registro: nunca se usa un nombre que el dueño no dio.
+ */
+export function nombreReal(r: Revision): string | null {
+  const n = r.ctx.negocio.nombre?.trim();
+  if (!n || /^(tu|mi|el|un|este) negocio$/i.test(n) || /^sin nombre$/i.test(n)) return null;
+  return n;
+}
 
 export const ev = {
   enlace(fuente: string, url: string, cita: string): EvidenciaNueva {

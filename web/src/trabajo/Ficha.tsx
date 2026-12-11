@@ -268,14 +268,38 @@ function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) 
   );
 }
 
+/**
+ * H-16 · Huella del contenido de cada versión que se vio en esta visita (sin direcciones de archivos, que
+ * cambian aunque el contenido sea el mismo). Si la versión nueva salió igual a la anterior, se dice.
+ */
+const huellas = new Map<string, Map<number, string>>();
+
+function salioIgual(e: Entregable): boolean {
+  if (e.estado !== 'listo' && e.estado !== 'aprobado' && e.estado !== 'publicado') return false;
+  let porVersion = huellas.get(e.id);
+  if (!porVersion) huellas.set(e.id, (porVersion = new Map()));
+  const huella = JSON.stringify(e.vista, (k, v) => (/url$/i.test(k) ? undefined : v));
+  porVersion.set(e.version, huella);
+  return porVersion.get(e.version - 1) === huella;
+}
+
 function Version({ entregable }: { entregable: Entregable }) {
   const vigente = entregable.versiones.find((v) => v.numero === entregable.version);
+  const igual = salioIgual(entregable);
   if (entregable.version <= 1 && !vigente?.comentarioDueno) return null;
+  const nombre = ELENCO[entregable.hormiga]?.nombre ?? 'tu hormiguita';
   return (
-    <p className="ficha__version">
-      Versión {entregable.version}
-      {vigente?.comentarioDueno ? <> · con lo que pediste: “{vigente.comentarioDueno}”</> : null}
-    </p>
+    <>
+      <p className="ficha__version">
+        Versión {entregable.version}
+        {vigente?.comentarioDueno ? <> · con lo que pediste: “{vigente.comentarioDueno}”</> : null}
+      </p>
+      {igual && (
+        <p className="ficha__version ficha__version--igual" role="status">
+          Esta versión quedó igual a la anterior. Si quieres otro cambio, cuéntaselo a {nombre} con otras palabras en su plática.
+        </p>
+      )}
+    </>
   );
 }
 

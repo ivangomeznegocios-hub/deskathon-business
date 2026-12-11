@@ -9,7 +9,7 @@ import type { LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope } from '../herramientas/red';
 import { diasDesde, fechaLarga, formatoTelefono, nombreContenido, palabras, parecido, sinAcentos, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
 import { capturasParaModelo, fichaDeCaptura, leerCapturas, type CapturaLeida } from './capturas';
-import { correrRevisora, ev, seguro, type AlertaNueva, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { correrRevisora, ev, nombreReal, seguro, type AlertaNueva, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, perfilParaModelo, sitioParaModelo, type FichaLeida } from './lecturas';
 
 /* ═══════════════════════════ Datos de la corrida ═══════════════════════════ */
@@ -30,6 +30,8 @@ interface DatosVisibilidad {
   facebook: LecturaPerfilAmplia | null;
   capturas: CapturaLeida[];
   busquedas: ResultadoBusqueda[] | null;
+  /** La búsqueda por su nombre (null si todavía no tiene nombre). */
+  consultaNombre?: string | null;
   asistente: PruebaAsistente | null;
 }
 
@@ -67,10 +69,11 @@ async function leer(r: Revision): Promise<void> {
   d.sitio = sitio.lectura;
   const s = d.sitio?.abre ? d.sitio : null;
 
-  const nombre = n.nombre?.trim();
+  const nombre = nombreReal(r);
   const ciudad = n.ciudad?.trim();
   const giro = queBuscaria(r);
-  const consultas = [nombre ? [nombre, ciudad].filter(Boolean).join(' ') : null, giro && ciudad ? `${giro} en ${ciudad}` : null].filter((x): x is string => !!x);
+  d.consultaNombre = nombre ? [nombre, ciudad].filter(Boolean).join(' ') : null;
+  const consultas = [d.consultaNombre, giro && ciudad ? `${giro} en ${ciudad}` : null].filter((x): x is string => !!x);
 
   const [ficha, ig, fb, busquedas, asistente] = await Promise.all([
     necesitaFicha ? seguro(r, 'Google Maps', () => asegurarFicha(r, { buscar: true, telefonos: s?.telefonos ?? [], sitios: s ? [s.urlFinal ?? s.url] : [], desdeSitio: s?.mapas ?? [] }), null) : Promise.resolve(null),
@@ -97,7 +100,7 @@ async function leer(r: Revision): Promise<void> {
     if (c && f) {
       d.ficha = { ...d.ficha, ficha: f, como: d.ficha.activo ? 'enlace' : null };
       d.fichaCaptura = c.archivo.id;
-      if (!r.ctx.lecturas.google) await r.ctx.guardarLectura('google', f).catch(() => undefined);
+      if (!r.ctx.lecturas.google) await r.guardarLectura('google', f);
       r.nota('Google Maps: uso la captura que mandaste de tu ficha.');
     }
   }
@@ -111,7 +114,8 @@ async function probarAsistente(r: Revision): Promise<PruebaAsistente | null> {
   const n = r.ctx.negocio;
   const giro = queBuscaria(r);
   // Sin IA real no hay prueba: nunca se inventa una respuesta.
-  if (r.ctx.ia.modo !== 'real' || !giro || !n.nombre) return null;
+  const nombre = nombreReal(r);
+  if (r.ctx.ia.modo !== 'real' || !giro || !nombre) return null;
   const pregunta = n.ciudad ? `¿Qué ${giro} me recomiendas en ${n.ciudad}? Dame 3 a 5 opciones con su nombre.` : `¿Qué ${giro} me recomiendas en México para comprar en línea? Dame 3 a 5 opciones con su nombre.`;
   const limite = Math.min(r.ctx.limite - 90_000, Date.now() + 60_000);
   if (limite - Date.now() < 20_000) return null;
@@ -129,7 +133,7 @@ async function probarAsistente(r: Revision): Promise<PruebaAsistente | null> {
   if (!res?.texto?.trim()) return null;
   const respuesta = res.texto.trim();
   const usuarios = activosDe(r, ['instagram', 'facebook', 'tiktok', 'sitio']).map((a) => a.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase());
-  const menciona = nombreContenido(n.nombre, respuesta) || respuesta.split(/\n|\.|;/).some((l) => parecido(n.nombre, l) >= 0.75) || usuarios.some((u) => u.length > 6 && respuesta.toLowerCase().includes(u));
+  const menciona = nombreContenido(nombre, respuesta) || respuesta.split(/\n|\.|;/).some((l) => parecido(nombre, l) >= 0.75) || usuarios.some((u) => u.length > 6 && respuesta.toLowerCase().includes(u));
   r.nota(`Asistente de IA (${fechaLarga(new Date())}): "${pregunta}" → ${menciona ? 'sí te menciona' : 'no te menciona'}.`);
   return { pregunta, respuesta, menciona, hechaEn: new Date().toISOString() };
 }
@@ -386,48 +390,83 @@ function fuentesDeDatos(r: Revision, d: DatosVisibilidad): FuenteDatos[] {
   return res.filter((x) => x.url || x.donde === 'Google Maps');
 }
 
+/**
+ * Lo que dio el dueño: su WhatsApp y lo de su perfil que NO salió de una lectura (las revisoras llenan los huecos
+ * del perfil con lo leído en Google, su página o sus redes; eso no se cita como "tú nos lo dijiste").
+ */
+function datosDelDueno(r: Revision, fuentes: FuenteDatos[]): { telefonos: string[]; direccion: string | null } {
+  const n = r.ctx.negocio;
+  const tels = new Set<string>();
+  const dirs: string[] = [];
+  for (const x of fuentes) {
+    for (const t of x.telefonos) tels.add(t);
+    if (x.direccion) dirs.push(x.direccion);
+  }
+  const lec = r.ctx.lecturas as Record<string, { telefono?: string | null; telefonos?: string[]; direccion?: string | null; datosNegocio?: { telefono?: string | null; direccion?: string | null } | null } | undefined>;
+  for (const l of [lec.google, lec.sitio, lec.facebook, lec.instagram, lec.tiktok]) {
+    if (!l) continue;
+    for (const t of [l.telefono, ...(l.telefonos ?? []), l.datosNegocio?.telefono]) {
+      const m = telefonoMx(t ?? null);
+      if (m) tels.add(m);
+    }
+    for (const x of [l.direccion, l.datosNegocio?.direccion]) if (x) dirs.push(x);
+  }
+  const telPerfil = telefonoMx(n.perfil.telefono ?? null);
+  const dirPerfil = n.perfil.direccion?.trim() || null;
+  return {
+    telefonos: [telPerfil && !tels.has(telPerfil) ? telPerfil : null, telefonoMx(n.whatsapp)].filter((x): x is string => !!x),
+    direccion: dirPerfil && !dirs.some((x) => x === dirPerfil || mismaDireccion(x, dirPerfil) === true) ? dirPerfil : null,
+  };
+}
+
 export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null {
   const fuentes = fuentesDeDatos(r, d);
-  const n = r.ctx.negocio;
-  const delDueno = [telefonoMx(n.perfil.telefono), telefonoMx(n.whatsapp)].filter((x): x is string => !!x);
+  const dueno = datosDelDueno(r, fuentes);
+  const delDueno = dueno.telefonos;
   const conDatos = fuentes.filter((x) => x.telefonos.length || x.direccion || x.nombre);
-  if (conDatos.length < 2 && !(conDatos.length === 1 && (delDueno.length || n.perfil.direccion))) {
+  if (conDatos.length < 2 && !(conDatos.length === 1 && (delDueno.length || dueno.direccion))) {
     if (d.ficha && !d.ficha.ficha) return sinFicha(r, d, 'visibilidad.datos', 'Tus datos no aparecen en Google Maps, que es donde más te buscan: no encontramos tu ficha.');
     return null;
   }
-  const diferencias: { que: string; texto: string; fuentes: FuenteDatos[] }[] = [];
+  // `firme`: choca con lo que dio el dueño. Si solo difieren lugares públicos entre sí, pueden ser sucursales.
+  const diferencias: { que: string; texto: string; fuentes: FuenteDatos[]; firme?: boolean }[] = [];
   // Teléfonos: cada lugar que muestra teléfono debería tener al menos uno de los del negocio.
   const referencia = new Set([...delDueno, ...(fuentes.find((x) => x.donde === 'Google Maps')?.telefonos ?? [])]);
   if (referencia.size) {
     for (const x of fuentes) {
       if (x.telefonos.length && !x.telefonos.some((t) => referencia.has(t))) {
-        diferencias.push({ que: 'teléfono', texto: `en ${x.donde} aparece ${x.telefonos.map(formatoTelefono).join(' / ')}, distinto al de ${delDueno.length ? 'tu WhatsApp o el que nos diste' : 'tu ficha de Google'}`, fuentes: [x] });
+        diferencias.push({ que: 'teléfono', texto: `en ${x.donde} aparece ${x.telefonos.map(formatoTelefono).join(' / ')}, distinto al de ${delDueno.length ? 'tu WhatsApp o el que nos diste' : 'tu ficha de Google'}`, fuentes: [x], firme: delDueno.length > 0 });
       }
     }
   }
   // Dirección: contra la de la ficha o la que dio el dueño.
-  const dirRef = n.perfil.direccion ?? fuentes.find((x) => x.donde === 'Google Maps')?.direccion ?? null;
+  const dirRef = dueno.direccion ?? fuentes.find((x) => x.donde === 'Google Maps')?.direccion ?? null;
   if (dirRef) {
+    const contra = dueno.direccion ? 'la que nos diste' : 'la de tu ficha de Google';
     for (const x of fuentes) {
-      if (x.direccion && x.direccion !== dirRef && mismaDireccion(x.direccion, dirRef) === false) diferencias.push({ que: 'dirección', texto: `en ${x.donde} dice "${recorte(x.direccion, 80)}"`, fuentes: [x] });
+      if (x.direccion && x.direccion !== dirRef && mismaDireccion(x.direccion, dirRef) === false) diferencias.push({ que: 'dirección', texto: `en ${x.donde} dice "${recorte(x.direccion, 80)}", distinta a ${contra}`, fuentes: [x], firme: !!dueno.direccion });
     }
   }
   // Nombre: que se reconozca el mismo negocio.
-  if (n.nombre) {
+  const nombre = nombreReal(r);
+  if (nombre) {
     for (const x of fuentes) {
-      if (x.nombre && !nombreContenido(n.nombre, x.nombre) && !nombreContenido(x.nombre, n.nombre) && parecido(n.nombre, x.nombre) < 0.5) diferencias.push({ que: 'nombre', texto: `en ${x.donde} apareces como "${recorte(x.nombre, 60)}"`, fuentes: [x] });
+      if (x.nombre && !nombreContenido(nombre, x.nombre) && !nombreContenido(x.nombre, nombre) && parecido(nombre, x.nombre) < 0.5) diferencias.push({ que: 'nombre', texto: `en ${x.donde} apareces como "${recorte(x.nombre, 60)}"`, fuentes: [x] });
     }
   }
   const cita = (x: FuenteDatos) =>
     [x.nombre ? `Nombre: "${recorte(x.nombre, 60)}"` : null, x.telefonos.length ? `teléfono: ${x.telefonos.map(formatoTelefono).join(' / ')}` : 'sin teléfono', x.direccion ? `dirección: "${recorte(x.direccion, 90)}"` : null].filter(Boolean).join('; ') + '.';
   const evidencias: EvidenciaNueva[] = (diferencias.length ? [...new Set(diferencias.flatMap((x) => x.fuentes))] : conDatos).slice(0, 3).map((x) => x.evidencia(cita(x)));
-  if (delDueno.length || n.perfil.direccion) evidencias.push(ev.dueno(`Tus datos: ${[delDueno.length ? `teléfono ${delDueno.map(formatoTelefono).join(' / ')}` : null, n.perfil.direccion ? `dirección "${n.perfil.direccion}"` : null].filter(Boolean).join('; ')}.`));
+  if (delDueno.length || dueno.direccion) evidencias.push(ev.dueno(`Tus datos: ${[delDueno.length ? `teléfono ${delDueno.map(formatoTelefono).join(' / ')}` : null, dueno.direccion ? `dirección "${dueno.direccion}"` : null].filter(Boolean).join('; ')}.`));
+  // Sin referencia del dueño, la dirección de la ficha se cita para que la comparación se pueda ver.
+  const ficha = fuentes.find((x) => x.donde === 'Google Maps');
+  if (diferencias.some((x) => x.que === 'dirección' && !x.firme) && ficha && !evidencias.some((e) => e.url === ficha.url)) evidencias.push(ficha.evidencia(cita(ficha)));
   const huecos = fuentes.flatMap((x) => [x.sinTelefono ? `en ${x.donde} falta tu teléfono` : null, x.sinDireccion ? `en ${x.donde} falta tu dirección` : null]).filter((x): x is string => !!x);
   if (diferencias.length === 0) {
     const comparado = [
       'nombre',
       fuentes.filter((x) => x.telefonos.length).length + (delDueno.length ? 1 : 0) >= 2 ? 'teléfono' : null,
-      fuentes.filter((x) => x.direccion).length + (n.perfil.direccion ? 1 : 0) >= 2 ? 'dirección' : null,
+      fuentes.filter((x) => x.direccion).length + (dueno.direccion ? 1 : 0) >= 2 ? 'dirección' : null,
     ].filter((x): x is string => !!x);
     const lugares = lista(conDatos.map((x) => x.donde));
     if (huecos.length) {
@@ -449,12 +488,21 @@ export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null
       firmeza: 'sugerido',
     };
   }
-  const alertas: AlertaNueva[] = [{ tipo: 'datos_distintos', titulo: `Tus datos no coinciden en ${lista([...new Set(diferencias.map((x) => x.fuentes[0].donde))])}`, texto: `${diferencias.map((x) => x.texto).slice(0, 2).join('; ')}. Un cliente que ve datos distintos no sabe a cuál llamar.` }];
+  // Rojo y alerta solo cuando choca con lo que dio el dueño; entre lugares públicos puede ser otra sucursal.
+  const graves = diferencias.filter((x) => x.firme && (x.que === 'teléfono' || x.que === 'dirección'));
+  const alertas: AlertaNueva[] | undefined = graves.length
+    ? [{ tipo: 'datos_distintos', titulo: `Tus datos no coinciden en ${lista([...new Set(graves.map((x) => x.fuentes[0].donde))])}`, texto: `${graves.map((x) => x.texto).slice(0, 2).join('; ')}. Un cliente que ve datos distintos no sabe a cuál llamar.` }]
+    : undefined;
+  const sucursales = diferencias.some((x) => !x.firme && (x.que === 'teléfono' || x.que === 'dirección'));
+  const lineas = [
+    ...(diferencias.length > 1 ? diferencias.map((x) => `· ${x.texto}`) : []),
+    ...(sucursales ? ['Si tienes más de una sucursal, puede estar bien; si no, corrige la que esté mal para que nadie llegue o llame al lugar equivocado.'] : []),
+  ];
   return {
     camara: 'visibilidad.datos',
-    semaforo: diferencias.some((x) => x.que === 'teléfono' || x.que === 'dirección') ? 'rojo' : 'amarillo',
+    semaforo: graves.length ? 'rojo' : 'amarillo',
     resumen: `Tus datos no coinciden en todos lados: ${diferencias[0].texto}.`,
-    detalle: diferencias.length > 1 ? diferencias.map((x) => `· ${x.texto}`).join('\n') : undefined,
+    detalle: lineas.length ? lineas.join('\n') : undefined,
     evidencias,
     firmeza: 'sugerido',
     alertas,
@@ -469,13 +517,21 @@ function esSuyo(r: Revision, d: DatosVisibilidad, url: string, titulo: string): 
   const u = limpia(url);
   const propios = [...r.ctx.activos.map((a) => a.url), d.sitio?.urlFinal ?? null, d.ficha?.ficha?.url ?? null].filter((x): x is string => !!x).map(limpia);
   if (propios.some((p) => p && (u === p || u.startsWith(`${p}/`) || (p.split('/')[0] === u.split('/')[0] && !/instagram|facebook|tiktok|google|youtube|linkedin|x\.com|twitter|pinterest/.test(p))))) return true;
-  return !!n.nombre && nombreContenido(n.nombre, titulo) && parecido(n.nombre, titulo) >= 0.5;
+  const nombre = nombreReal(r);
+  return !!nombre && nombreContenido(nombre, titulo) && parecido(nombre, titulo) >= 0.5;
+}
+
+/** Qué pedirle que busque si no pudimos buscar nosotros: como lo buscaría un cliente, o su nombre; nunca "tu negocio". */
+function pedirBusqueda(r: Revision): string {
+  const n = r.ctx.negocio;
+  const giro = queBuscaria(r);
+  const nombre = nombreReal(r);
+  const consulta = giro && n.ciudad ? `${giro} en ${n.ciudad}` : (nombre ?? giro);
+  return consulta ? `Busca en Google "${consulta}" y mándame una captura de lo que sale` : 'Busca en Google lo que vendes, como te buscaría un cliente, y mándame una captura de lo que sale';
 }
 
 export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | null {
-  const n = r.ctx.negocio;
   if (!d.busquedas?.length) {
-    const giro = queBuscaria(r);
     // Con IA real, el agente hace la búsqueda; si no la cierra, queda este pedido.
     return {
       camara: 'visibilidad.google',
@@ -484,15 +540,16 @@ export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | nul
       porque: 'Hoy no pude hacer la búsqueda en Google por mi cuenta.',
       evidencias: [],
       firmeza: 'sugerido',
-      necesita: { tipo: 'captura', texto: `Busca en Google "${giro && n.ciudad ? `${giro} en ${n.ciudad}` : (n.nombre ?? 'tu negocio')}" y mándame una captura de lo que sale` },
+      necesita: { tipo: 'captura', texto: pedirBusqueda(r) },
     };
   }
   const resultados = d.busquedas.map((b) => {
     const pos = b.resultados.find((x) => esSuyo(r, d, x.url, x.titulo));
     return { b, pos };
   });
-  const porNombre = resultados[0];
-  const porGiro = resultados.length > 1 ? resultados[1] : null;
+  // Cuál búsqueda fue por su nombre (si tiene nombre) y cuál por lo que vende.
+  const porNombre = resultados.find((x) => x.b.consulta === d.consultaNombre) ?? null;
+  const porGiro = resultados.find((x) => x !== porNombre) ?? null;
   const fecha = r.fecha;
   const evidencias: EvidenciaNueva[] = resultados.map(({ b, pos }) =>
     ev.medicion(
@@ -501,6 +558,20 @@ export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | nul
       b.url,
     ),
   );
+  if (!porNombre) {
+    // Sin nombre todavía: solo cuenta cómo lo encuentra un cliente nuevo.
+    if (!porGiro) return null;
+    return porGiro.pos
+      ? { camara: 'visibilidad.google', semaforo: 'verde', resumen: `Apareces en Google al buscar "${porGiro.b.consulta}" (lugar ${porGiro.pos.posicion}).`, evidencias, firmeza: 'firme' }
+      : {
+          camara: 'visibilidad.google',
+          semaforo: 'amarillo',
+          resumen: `Al buscar "${porGiro.b.consulta}" en Google todavía no apareces en la primera página.`,
+          detalle: nombreReal(r) ? 'Esta vez no pude ver bien la búsqueda por tu nombre.' : 'Cuando elijas el nombre de tu negocio, también vemos si te encuentran por él.',
+          evidencias,
+          firmeza: 'firme',
+        };
+  }
   if (!porNombre.pos) {
     return {
       camara: 'visibilidad.google',
@@ -558,7 +629,9 @@ function criterios(r: Revision, d: DatosVisibilidad): string {
   const giro = queBuscaria(r) ?? 'lo que vende';
   const busco = d.busquedas?.length
     ? '- visibilidad.google: ya está medida con una búsqueda real en Google de hoy; no la cambies.'
-    : `- visibilidad.google: haz tú la búsqueda de hoy con tu búsqueda web: "${[n.nombre, n.ciudad].filter(Boolean).join(' ')}" y "${giro}${n.ciudad ? ` en ${n.ciudad}` : ''}". Revisa si aparece su página, sus redes o su ficha. Evidencia medicion: qué buscaste, si apareció y en qué lugar, y la fecha de hoy. Di "búsqueda en internet" (no "Google"), porque tu búsqueda no es la de Google. Verde si aparece con su nombre y con lo que vende; amarillo si solo con su nombre; rojo si ni con su nombre. Si no puedes buscar, acepta la sugerencia (pide la captura).`;
+    : nombreReal(r) == null
+      ? `- visibilidad.google: el negocio todavía no tiene nombre. Haz tú la búsqueda de hoy con tu búsqueda web: "${giro}${n.ciudad ? ` en ${n.ciudad}` : ''}" y revisa si aparece su página, sus redes o su ficha. Evidencia medicion: qué buscaste, si apareció y en qué lugar, y la fecha de hoy. Di "búsqueda en internet" (no "Google"). Verde si aparece; amarillo si no aparece en la primera página. Si no puedes buscar, acepta la sugerencia (pide la captura).`
+      : `- visibilidad.google: haz tú la búsqueda de hoy con tu búsqueda web: "${[nombreReal(r), n.ciudad].filter(Boolean).join(' ')}" y "${giro}${n.ciudad ? ` en ${n.ciudad}` : ''}". Revisa si aparece su página, sus redes o su ficha. Evidencia medicion: qué buscaste, si apareció y en qué lugar, y la fecha de hoy. Di "búsqueda en internet" (no "Google"), porque tu búsqueda no es la de Google. Verde si aparece con su nombre y con lo que vende; amarillo si solo con su nombre; rojo si ni con su nombre. Si no puedes buscar, acepta la sugerencia (pide la captura).`;
   return `- visibilidad.ficha: completa = categoría, teléfono, dirección, horario, enlace, descripción y al menos 10 fotos, y reclamada por el dueño. Acepta la sugerencia salvo que los datos digan otra cosa.
 - visibilidad.resenas: ya está medida (calificación, cuántas y cuáles siguen sin respuesta).
 - visibilidad.pedir_resenas: ¿hay un enlace o QR directo para dejar reseña? Acepta la sugerencia.

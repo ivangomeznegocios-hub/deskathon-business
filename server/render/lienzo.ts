@@ -142,8 +142,11 @@ export function superficie(p: Paleta, tono: Tono): Superficie {
 
 export interface LogoListo {
   color: string;
-  /** Versión en blanco (solo para logos hechos aquí, que se pueden volver a un solo color sin perder forma). */
-  blanco: string | null;
+  /**
+   * Versiones en blanco por color de fondo (solo para logos hechos aquí, que se pueden pasar a una
+   * tinta sin perder forma: los huecos de los íconos son máscaras y lo "calado" se pinta del fondo).
+   */
+  blanco: Map<string, string> | null;
   /** Ancho ÷ alto. */
   aspecto: number;
 }
@@ -161,38 +164,50 @@ function aspectoSvg(svg: string): number {
   return w > 0 && h > 0 ? w / h : 2.2;
 }
 
-/** Vuelve todo el logo de un solo color (los huecos de los íconos son máscaras: se conservan). */
-export function logoAMono(svg: string, color: string): string {
+function pintar(svg: string, color: string): string {
   return svg
     .replace(/(fill|stroke|stop-color)\s*=\s*"(?!none|url\()[^"]*"/gi, `$1="${color}"`)
     .replace(/(fill|stroke|stop-color)\s*:\s*(?!none|url\()[^;"]+/gi, `$1:${color}`);
 }
 
-function restaurarMascaras(original: string, mono: string): string {
-  const masOrig = original.match(/<mask\b[\s\S]*?<\/mask>/gi) ?? [];
-  let i = 0;
-  return mono.replace(/<mask\b[\s\S]*?<\/mask>/gi, () => masOrig[i++] ?? '');
+/**
+ * Pasa el logo a una sola tinta. Lo marcado con <!--hueco--> toma el color del fondo donde va
+ * (p. ej. el ícono calado de una insignia) y las máscaras se conservan tal cual.
+ */
+export function logoAMono(svg: string, color: string, hueco = 'none'): string {
+  const mascaras = svg.match(/<mask\b[\s\S]*?<\/mask>/gi) ?? [];
+  const partes = svg.split(/<!--hueco-->|<!--\/hueco-->/);
+  const pintado = partes.map((parte, i) => (i % 2 === 1 ? pintar(parte, hueco) : pintar(parte, color))).join('');
+  let k = 0;
+  return pintado.replace(/<mask\b[\s\S]*?<\/mask>/gi, () => mascaras[k++] ?? '');
 }
 
-export async function prepararLogo(svg: string | null | undefined): Promise<LogoListo | null> {
+export async function prepararLogo(svg: string | null | undefined, fondosOscuros: string[] = []): Promise<LogoListo | null> {
   if (!svg || !svg.includes('<svg')) return null;
-  if (cacheLogos.has(svg)) return cacheLogos.get(svg) ?? null;
+  const clave = `${fondosOscuros.join(',')}|${svg}`;
+  if (cacheLogos.has(clave)) return cacheLogos.get(clave) ?? null;
   let listo: LogoListo | null = null;
   try {
     const aspecto = Math.min(6, Math.max(0.4, aspectoSvg(svg)));
     const anchoPx = Math.round(Math.min(1400, Math.max(320, 260 * aspecto)));
     const color = bytesADataUri(await svgAPng(svg, anchoPx), 'image/png');
-    let blanco: string | null = null;
+    let blanco: Map<string, string> | null = null;
     if (/data-deskant\s*=\s*"logo"/.test(svg)) {
-      const mono = restaurarMascaras(svg, logoAMono(svg, '#FFFFFF'));
-      blanco = bytesADataUri(await svgAPng(mono, anchoPx), 'image/png');
+      blanco = new Map();
+      const conHueco = svg.includes('<!--hueco-->');
+      for (const fondo of conHueco ? fondosOscuros : fondosOscuros.slice(0, 1)) {
+        const uri = bytesADataUri(await svgAPng(logoAMono(svg, '#FFFFFF', fondo), anchoPx), 'image/png');
+        if (conHueco) blanco.set(fondo, uri);
+        else for (const f of fondosOscuros) blanco.set(f, uri);
+      }
+      if (blanco.size === 0) blanco = null;
     }
     listo = { color, blanco, aspecto };
   } catch {
     listo = null;
   }
   if (cacheLogos.size > 40) cacheLogos.delete(cacheLogos.keys().next().value as string);
-  cacheLogos.set(svg, listo);
+  cacheLogos.set(clave, listo);
   return listo;
 }
 
@@ -306,7 +321,7 @@ export async function prepararContexto(p: PeticionPlantilla): Promise<Contexto> 
     etiqueta: p.etiqueta?.trim() ?? '',
     llamada: p.llamada?.trim() ?? '',
     variante: Math.abs(Math.trunc(p.variante ?? 0)),
-    logo: await prepararLogo(kit.logo?.svg),
+    logo: await prepararLogo(kit.logo?.svg, [paleta.primarioBloque, paleta.oscuro]),
     foto,
     arte: conocido ? { giro: conocido.giro === 'general' ? giro?.clave ?? null : conocido.giro, indice: conocido.indice } : { giro: giro?.clave ?? null, indice: Math.abs(Math.trunc(p.variante ?? 0)) },
     giro,
@@ -448,14 +463,15 @@ export function etiquetaNodo(
 export function firma(c: Contexto, sup: Superficie, alto: number, anchoMax: number, alinear: 'izquierda' | 'centro' | 'derecha' = 'izquierda'): { nodo: NodoSatori; ancho: number; alto: number } {
   const self = alinear === 'centro' ? 'center' : alinear === 'derecha' ? 'flex-end' : 'flex-start';
   if (c.logo) {
-    let h = alto;
+    // Misma presencia para cualquier forma de logo: uno apilado (emblema, sello) va más alto que uno horizontal.
+    let h = alto * Math.min(1.75, Math.max(0.9, Math.sqrt(3.4 / Math.max(0.3, c.logo.aspecto))));
     let w = h * c.logo.aspecto;
     if (w > anchoMax) {
       w = anchoMax;
       h = w / c.logo.aspecto;
     }
-    const usarBlanco = sup.logoBlanco && c.logo.blanco;
-    if (sup.logoBlanco && !c.logo.blanco) {
+    const blanco = sup.logoBlanco && c.logo.blanco ? c.logo.blanco.get(sup.fondo) ?? (c.logo.blanco.values().next().value as string) : null;
+    if (sup.logoBlanco && !blanco) {
       // Logo ajeno que no se puede pasar a blanco: va sobre una plaquita clara.
       const pad = Math.round(alto * 0.22);
       return {
@@ -464,7 +480,7 @@ export function firma(c: Contexto, sup: Superficie, alto: number, anchoMax: numb
         nodo: div({ alignSelf: self, backgroundColor: c.paleta.fondo, borderRadius: Math.round(alto * 0.22), padding: pad, flexShrink: 0 }, img(c.logo.color, w, h)),
       };
     }
-    return { ancho: w, alto: h, nodo: div({ alignSelf: self, flexShrink: 0 }, img(usarBlanco ? (c.logo.blanco as string) : c.logo.color, w, h)) };
+    return { ancho: w, alto: h, nodo: div({ alignSelf: self, flexShrink: 0 }, img(blanco ?? c.logo.color, w, h)) };
   }
   const color = sup.tono === 'claro' || sup.tono === 'suave' ? asegurarContraste(c.paleta.primarioLegible, sup.fondo, 4.5) : sup.tinta;
   const aj = ajustarTexto(c.nombre, {
