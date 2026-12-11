@@ -1,9 +1,11 @@
 # Carril G · avance
-Actualizado: 16:04
+Actualizado: 16:05
 
 ## Tareas hijas abiertas a petición del coordinador (en segundo plano, no las sigo)
 - 15:01 · E · Marca e imágenes = **T-11** (Antigravity · jigv · gemini-4-neon-xhigh)
+  - 16:05 · T-11 avisó que terminó (su detalle está en `docs/avance/E.md`). No lo revisé: no es de mi carril.
 - 15:01 · F · Redes, Google y Publicidad = **T-12** (Antigravity · Igmx · gemini-4-neon-xhigh)
+  - 16:05 · T-12 avisó que terminó (su detalle está en `docs/avance/F.md`). No lo revisé: no es de mi carril.
 - (yo soy T-10)
 
 ## Ya funciona

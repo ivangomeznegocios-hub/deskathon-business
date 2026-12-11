@@ -1,5 +1,5 @@
 # Carril B · avance
-Actualizado: 15:58
+Actualizado: 16:05
 
 ## Ya funciona
 - **15:10 · `crearIAReal()` lista** (`server/ia/real.ts`): `correrAgente`, `generarEstructurado` y `juzgar`
@@ -51,15 +51,26 @@ Actualizado: 15:58
   - La Inspectora recibe cada imagen numerada y con lo que es ("Imagen 2 (logo-blanco.png): Logo en blanco…
     se muestra sobre fondo oscuro; si la ves vacía, es normal"), para que no repruebe el logo en blanco.
   - `npx vitest run server/ia server/platica` → **54 pruebas en verde**. Tipos limpios.
+- **16:03 · La Gerenta real recibe sus pendientes al día**: lo que el dueño contesta con un botón de las
+  preguntas (`cliente:personas`) o deja para después se guarda con reglas ANTES de llamar a la IA, y cada
+  mensaje le llega con `contesta="<pregunta>"`. Si dejó para después sus enlaces, ya no se le pregunta por
+  sus redes. Recorrido completo por HTTP repetido (Gerenta → llamado → mini-chat → resumen): bien.
+  `npx vitest run server/ia server/platica` → **55 pruebas en verde**.
 
 ## En proceso
 - Esperando la llave para la prueba real (`server/ia/prueba.ts` y `server/platica/demo.ts`) y medir el costo.
 
 ## Falta / bloqueado
-- **Probar con la llave real** (bloqueado: `ANTHROPIC_API_KEY` sigue vacía a las 15:58; tengo un vigilante que
-  revisa cada minuto si ya está, sin leerla).
-  Sin llave todo corre con la IA simulada. Revisé que cada petición tenga la forma exacta que piden los
-  tipos del SDK 1.20 (betas, respaldo, búsqueda y lectura web, salida estructurada): compila.
+- **Probar con la llave real** (bloqueado: `ANTHROPIC_API_KEY` sigue vacía a las 16:05; tengo un vigilante que
+  revisa cada minuto si ya está, sin leerla). En cuanto llegue: `server/ia/prueba.ts`, luego
+  `server/platica/demo.ts` con un negocio real, mido tiempo y gasto y lo anoto aquí. Mientras, todo corre
+  con la IA simulada. Revisé que cada petición tenga la forma exacta que piden los tipos del SDK 1.20
+  (betas, respaldo, búsqueda y lectura web, salida estructurada): compila.
+- **Costo estimado (NO medido)**, con lo que mide cada petición (instrucciones + herramientas de la Gerenta
+  ≈ 4,300 tokens fijos, en caché): plática completa de la Gerenta ≈ US$0.30–0.50 (el primer turno, con
+  búsquedas, es lo caro); mini-chat ≈ US$0.02–0.05 por mensaje; resumen ≈ US$0.30–0.50; Inspectora ≈
+  US$0.08–0.12 por entregable (Opus esfuerzo alto con imágenes). Lo de mi carril en una corrida completa
+  ≈ US$2–3, sin contar las constructoras de los otros carriles.
 
 ## Decisiones (lo que otros carriles deben saber)
 - **Modelos por rol** (variable para cambiarlo sin tocar código):

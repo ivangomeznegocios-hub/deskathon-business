@@ -10,7 +10,7 @@ rompa una regla. Lo que encuentres lo arregla el dueño de ese código, no tú.
 - Escribir: `docs/pruebas/**` (tu reporte), `docs/avance/H.md` (tu bitácora), `tmp/H/**` (capturas y
   registros) y **líneas nuevas al final** de `docs/pedidos.md`.
 - **Nada más.** No edites código de nadie aunque el arreglo sea de una línea. No instales nada. Nada de git
-  que cambie algo. No abras otros agentes. (Reglas completas: `AGENTS.md`.)
+  que cambie algo. No abras otros agentes (salvo los tres que te pide tu arranque). (Reglas completas: `AGENTS.md`.)
 - Puertos: servidor **8789**, interfaz **5189**. No uses ni mates los de otros.
 
 ## Lee primero
@@ -90,6 +90,7 @@ Haz el recorrido completo en cada tamaño, tocando todo lo que un dueño tocarí
 - Evidencia: tmp/H/h07.png (y el texto del error de consola, si hay)
 - De quién es: A1 hormiguero · A2 espacio de trabajo · B plática/IA · C revisión · D landing · E marca ·
   F redes/Google/publicidad · G panel · Coordinador (servidor, estado). Si dudas, di por qué.
+  (D, E y F los atienden ahora los carriles D2, E2 y F2: en `docs/pedidos.md` escribe `[H → D]`, `[H → E]`, `[H → F]`.)
 ```
 
 GRAVE = el dueño no puede terminar el recorrido o ve algo falso. MEDIO = estorba o confunde. DETALLE = pulido.
