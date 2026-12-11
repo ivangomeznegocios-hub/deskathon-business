@@ -28,6 +28,34 @@ import path from 'node:path';
 const raiz = process.cwd();
 const dirPw = process.env.PLAYWRIGHT_DIR ?? path.join(raiz, 'tmp', 'G', 'deska-panels-examples');
 let chromium;
+/** Una foto que sube el dueño en la plática queda como `blob:`; al tocarla se abre dentro del panel. */
+const PNG_1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+let paginaActual = null;
+async function probarFoto(marco, frame) {
+  const forma = await primerVisible(marco.locator('form.redactor'));
+  if (!forma) return anotar(null, 'No encontré dónde subir una foto en la plática');
+  await forma.locator('input[type="file"]').setInputFiles({ name: 'foto-pastel.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1x1, 'base64') });
+  if (!(await esperarQue(async () => (await forma.locator('.redactor__adjunto').count()) > 0, 5000))) return anotar(false, 'La foto no apareció en «Lo que vas a mandar»');
+  await forma.locator('textarea').fill('Así se ven mis pasteles');
+  await forma.getByRole('button', { name: 'Mandar', exact: true }).click({ timeout: 5000 }).catch(() => undefined);
+  const abrirFoto = marco.getByRole('button', { name: 'Abrir foto-pastel.png', exact: true }).last();
+  if (!(await esperarQue(() => abrirFoto.isVisible(), 8000))) {
+    const salioSinFoto = await frame().evaluate(() => document.body.innerText.includes('Así se ven mis pasteles'));
+    if (salioSinFoto) return anotar(null, 'La foto se mandó, pero el simulado no la pone en el mensaje (pedido al coordinador; el adaptador se prueba abajo)');
+    if (paginaActual) await captura(paginaActual, 'foto-sin-aparecer');
+    return anotar(false, 'El mensaje con foto no apareció en la plática');
+  }
+  await abrirFoto.click({ timeout: 5000 });
+  const seVe = await frame()
+    .waitForFunction(() => {
+      const img = document.querySelector('[role="dialog"][aria-label="Tu archivo"] img');
+      return !!img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 5000 })
+    .then(() => true, () => false);
+  anotar(seVe, 'Una foto que subió el dueño (blob:) se abre dentro del panel');
+  await marco.getByRole('dialog', { name: 'Tu archivo' }).getByRole('button', { name: 'Cerrar', exact: true }).click({ timeout: 5000 }).catch(() => undefined);
+}
+
 try {
   ({ chromium } = createRequire(path.join(dirPw, 'package.json'))('playwright'));
 } catch {
@@ -282,6 +310,8 @@ try {
   }
 
   await probarSoluciones(pagina, marco);
+  paginaActual = pagina;
+  await probarFoto(marco, frame);
 
   // Resumen
   await esperar(4000);
@@ -352,6 +382,29 @@ try {
   await esperar(300);
   const aviso = await f.evaluate(() => document.getElementById('deska-aviso')?.textContent ?? null);
   anotar(/hola@ejemplo\.mx/.test(aviso ?? ''), 'Un mailto: muestra un aviso con el correo', aviso ?? '');
+
+  // d) Archivos propios en memoria (blob:): una foto se ve aquí; un PDF se guarda con files.save.
+  await f.evaluate((png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    document.getElementById('prueba-enlace').href = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+  }, PNG_1x1);
+  await marco.locator('#prueba-enlace').click();
+  const fotoSeVe = await f
+    .waitForFunction(() => {
+      const img = document.querySelector('[role="dialog"][aria-label="Tu archivo"] img');
+      return !!img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 5000 })
+    .then(() => true, () => false);
+  anotar(fotoSeVe, 'Una foto propia en memoria (blob:) se ve dentro del panel');
+  await marco.getByRole('dialog', { name: 'Tu archivo' }).getByRole('button', { name: 'Cerrar', exact: true }).click({ timeout: 5000 }).catch(() => undefined);
+  await f.evaluate(() => {
+    document.getElementById('prueba-enlace').href = URL.createObjectURL(new File(['%PDF-1.4'], 'menu.pdf', { type: 'application/pdf' }));
+  });
+  const guardadosAntes = await pagina.evaluate(() => window.__preview.guardados().length);
+  await marco.locator('#prueba-enlace').click();
+  const guardoPdf = await esperarQue(async () => (await pagina.evaluate(() => window.__preview.guardados().length)) > guardadosAntes, 4000);
+  const pdf = await pagina.evaluate(() => window.__preview.guardados().at(-1) ?? null);
+  anotar(guardoPdf && pdf?.nombre === 'menu.pdf', 'Un PDF propio en memoria (blob:) se guarda con deska.files.save', JSON.stringify(pdf));
   await f.evaluate(() => document.getElementById('prueba-enlace')?.remove());
 
   // d) Visibilidad: al ocultar el panel se pausan animaciones (y el sondeo).

@@ -118,15 +118,11 @@ button:disabled {
   border-color: transparent;
 }
 
+/* Más compacto de texto, pero igual de fácil de tocar (44 px). */
 .boton--chico {
-  min-height: 40px;
+  min-height: var(--toque);
   padding: 0 14px;
   font-size: 14px;
-}
-@media (pointer: coarse) {
-  .boton--chico {
-    min-height: var(--toque);
-  }
 }
 
 .boton--grande {

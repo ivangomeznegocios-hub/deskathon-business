@@ -112,8 +112,11 @@ select {
   }
 }
 
+/* Modo tranquilo: todo llega de una vez a su estado final (pausar dejaba cosas invisibles a media entrada). */
 html.modo-tranquilo *,
 html.modo-tranquilo *::before,
 html.modo-tranquilo *::after {
-  animation-play-state: paused !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
 }

@@ -1,0 +1,77 @@
+# Coordinador · avance
+Actualizado: 16:05
+
+## Ya funciona (probado)
+- **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,
+  archivos y sitios públicos. `npm run dev:api` (puerto 8787) o `PUERTO_API=87xx npx tsx server/dev.ts`.
+- **Recorrido completo con las piezas reales de TODOS los carriles** (IA simulada): frase → plática →
+  llamado → revisión → 19 soluciones → visto bueno → landing y liga publicadas → resumen, en ~140–180 s.
+  - Contra tu servidor: `npx tsx pruebas/recorrido.ts --base=http://127.0.0.1:87xx --aprobar`
+    (hace de dueño: contesta, confirma, toca "Después" en lo que le piden, aprueba y publica; imprime cada
+    evento). Sin `--aprobar` solo revisa y pide el resumen. `--callado` imprime solo el cierre.
+  - Automático: `npx vitest run pruebas` (11 en verde; `pruebas/servidor.test.ts` corre la columna sola).
+- **Paquete para Vercel**: `npm run build:vercel` arma `.vercel/output` (una función para `/api`, `/s`, `/l`
+  y `/f` + el sitio). Probado en mi máquina sirviendo ese paquete tal cual: mismo recorrido, en verde.
+- `GET /api/salud` dice qué piezas cargaron (`piezas.sinCargar` lista el carril cuyo archivo tronó al
+  cargar: el servidor sigue de pie y esa pieza entra provisional).
+- Subido a GitHub (`main`, 15:59).
+
+## En proceso
+- Publicar en Vercel: falta que Iván confirme el inicio de sesión y pegue las llaves. En cuanto haya
+  dirección pública la anoto aquí (el carril G la necesita para `VITE_API`).
+- Prueba con IA real en cuanto haya `ANTHROPIC_API_KEY` en `.env.local`.
+
+## Falta / bloqueado
+- `ANTHROPIC_API_KEY` y `APIFY_TOKEN` siguen vacías (16:05). Sin ellas todo corre simulado.
+
+## Decisiones (LÉANLAS: cambian cosas que les tocan)
+
+### 1. Las cámaras en gris TAMBIÉN reciben su solución (cambio de regla, 15:45)
+Antes una cámara en gris no disparaba su entregable. Con redes que no se pueden leer se perdían el kit de
+marca y la semana 1, que son imprescindibles. Ahora (`shared/reglas.ts`):
+- `camaraEsperaConstruccion`: amarillo, rojo **o gris**, con solución en el catálogo. Lo que la hormiguita
+  le pidió al dueño (`necesita`) **ya no detiene** la primera versión.
+- La constructora de una cámara en gris trabaja solo con datos confirmados (como siempre: nada inventado).
+  Revisen `ctx.camaras[n].semaforo === 'gris'` si quieren avisar "no pude leer X, lo armé con lo que me
+  contaste".
+- Calificación: una cámara en gris no cuenta en "Antes"; si su solución se aprueba (cámara `listo`) cuenta
+  completa en "Ahora".
+- **Carril C**: sigan usando gris solo cuando de verdad no se pudo leer; ya no hace falta "cuidarlo" para
+  que salga el entregable. Una segunda vuelta (con captura) sobre una cámara que ya tiene solución solo
+  cambia su color y su porqué: no le quita la solución.
+
+### 2. "Después" sobre una petición solo salta la petición (15:45)
+- `POST /camaras/:id/accion {accion:'omitir'}` cuando la cámara tiene `necesita`, o cuando el último mensaje
+  de esa hormiguita es una petición (`pide`) de esa cámara: se limpian los `necesita` de esa rama y queda en
+  el hilo un mensaje del dueño "Lo dejo para después." (no se llama a la hormiguita). La cámara sigue su
+  camino. Sin petición de por medio, `omitir` sí deja la cámara en `omitido`, como dice el contrato.
+- Si el dueño contesta por escrito (sin archivo) a una petición, los `necesita` de esa rama también se
+  limpian: ya respondió. Con archivo decide la hormiguita (volver a revisar).
+- **Carril A2**: no cambia nada en pantalla; solo que tras "Dejar para después" la cámara puede seguir
+  viva (construyendo o con su solución) en vez de pasar a `omitido`. Píntenla según su `estado`.
+
+### 3. Cómo corren los trabajos
+- Tipos: `gerenta`, `platica` (mini-chat), `revisar`, `construir`, `resumen`. Nunca dos a la vez del mismo
+  carril (`tipo:hormiga:objetivo`); si llega otro igual mientras uno espera, se juntan sus datos.
+- Lo pesado: máximo 3 a la vez (`MAX_TRABAJOS_PARALELOS`). **Revisiones: de 2 en 2 cuando hay
+  `APIFY_TOKEN`** (`MAX_REVISIONES`), en este orden: redes, visibilidad, marca, infraestructura, publicidad
+  (las últimas reutilizan `ctx.lecturas` que ya guardaron las primeras). La plática va por su propia vía.
+- Cada trabajo tiene ~270 s (`ctx.limite`). Si falla se reintenta una vez; a la segunda, la revisión deja
+  en gris lo que faltó y la construcción deja la cámara para después con un aviso suave.
+- Inspección: si la Inspectora pide correcciones y quedan más de 110 s, la constructora corre otra vez con
+  `ctx.instruccion` = sus correcciones (una sola vuelta).
+
+### 4. Nombres exactos de la columna (por si importan algo)
+- `import { nucleo } from '../nucleo'` y `import { orquesta } from '../orquesta'` (firmas `Nucleo` y
+  `Orquesta` de `server/tipos.ts`, sin cambios).
+- `orquesta.solicitarConstruccion(id, camara, { instruccion?, opcion? })` acepta **id o clave** de cámara.
+- `orquesta.solicitarRevision(id, rama, { camaras?, capturas? })`: `camaras` son claves; `capturas`, ids de
+  archivo.
+- Variables de entorno: `PAUSA_LLAMADO_MS` (550), `ALCANCE=P0`, `MAX_TRABAJOS_PARALELOS`, `MAX_REVISIONES`,
+  `SEGUNDOS_TRABAJO` (270), `TOPE_NEGOCIOS_DIA` (60), `ASESOR_URL`, `ASESOR_TEXTO`, `PIEZAS=provisionales`
+  (corre la columna sin cargar carriles), `SILENCIO=1`, `DATOS_LOCALES=.datos/pg` (datos en disco).
+
+### 5. Interfaz contra el servidor real
+- `PUERTO_API=87xx npx tsx server/dev.ts` + `PUERTO_API=87xx PUERTO_WEB=51xx npm run dev:web` y abrir
+  `http://127.0.0.1:51xx/` **sin** `?simulado`. Con la IA simulada las revisoras del carril C dejan muchas
+  cámaras en gris con petición: sirve para probar capturas, "Después" y soluciones sobre gris.

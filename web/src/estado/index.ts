@@ -239,7 +239,8 @@ export const acciones = {
       const { mensaje } = await cliente.enviarMensaje(id(), { hilo, texto, boton: extra.boton, adjuntos: extra.adjuntos?.map((a) => a.id), camaraId: extra.camaraId ?? null });
       const actual = almacenEstado.leer();
       if (actual && !actual.mensajes.some((m) => m.id === mensaje.id)) almacenEstado.poner({ ...actual, mensajes: [...actual.mensajes, mensaje] });
-      almacenVista.poner((v) => ({ ...v, borradores: { ...v.borradores, [hilo]: '' } }));
+      // Una respuesta rápida o una tarjeta no deben borrar lo que el dueño estaba escribiendo.
+      almacenVista.poner((v) => ((v.borradores[hilo] ?? '').trim() === texto.trim() ? { ...v, borradores: { ...v.borradores, [hilo]: '' } } : v));
       return true;
     } catch (e) {
       almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));

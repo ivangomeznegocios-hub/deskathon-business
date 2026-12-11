@@ -17,7 +17,7 @@
 }
 .platica__anteriores {
   align-self: center;
-  min-height: 40px;
+  min-height: var(--toque);
   padding: 0 14px;
   border: 1px solid var(--borde);
   border-radius: 999px;
@@ -332,6 +332,24 @@
 .verificacion__respuesta .enlace-suave {
   font-size: 14px;
   min-height: 32px;
+}
+
+/* Controles que se ven chiquitos pero se tocan en 44 × 44: el área extra es invisible. */
+.burbuja__sobre,
+.verificacion__enlace,
+.verificacion__respuesta .enlace-suave {
+  position: relative;
+}
+.burbuja__sobre::after,
+.verificacion__enlace::after,
+.verificacion__respuesta .enlace-suave::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--toque));
+  height: var(--toque);
+  transform: translate(-50%, -50%);
 }
 
 /* ───────────── Petición destacada ───────────── */

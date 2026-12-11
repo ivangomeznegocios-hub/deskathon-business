@@ -307,7 +307,7 @@ export const ASESOR_DEMO: AsesorItem[] = [
 
 /** Guion de la plática de la Gerenta en el simulador. Cada paso espera una respuesta del dueño. */
 export const PLATICA_DEMO: { texto: string; botones?: string[]; tarjetas?: string[]; actividad?: string }[] = [
-  { actividad: 'Buscando "Dulce Lupita pasteles"…', texto: '¡Perfecto, buenísimo! Ya te busqué en internet. Encontré esto, ¿es tu negocio?', tarjetas: ['act-ig', 'act-maps', 'act-fb'] },
+  { actividad: 'Buscando "Dulce Lupita pasteles"…', texto: '¡Perfecto, buenísimo! Ya te busqué en internet. Mira lo que encontré.', tarjetas: ['act-ig', 'act-maps', 'act-fb'] },
   { texto: '¡Gracias! ¿Dónde atiendes a tus clientes?', botones: ['En mi local', 'A domicilio', 'Solo en línea'] },
   { texto: '¿Tienes página web?', botones: ['Sí tengo', 'No tengo todavía', 'No sé'] },
   { texto: '¿Tu marca está registrada?', botones: ['Sí', 'No', 'No sé'] },

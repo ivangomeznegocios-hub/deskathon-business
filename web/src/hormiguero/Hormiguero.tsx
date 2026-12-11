@@ -325,7 +325,10 @@ export function Hormiguero({ className }: PropsHormiguero) {
 
           {estado && (
             <div className="hg-tablero" style={{ ...posicion(mapa.superficie.tablero, S), fontSize: Math.round(mapa.superficie.tablero.h * S * 0.78) }} aria-hidden="true">
-              {puntaje ?? '–'}
+              {/* La llave cambia con el número: el destello se repite cada vez que sube. */}
+              <span key={puntaje ?? 'nada'} className={puntaje != null ? 'hg-tablero__numero' : undefined}>
+                {puntaje ?? '–'}
+              </span>
             </div>
           )}
 

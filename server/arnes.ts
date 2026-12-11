@@ -192,7 +192,7 @@ export function crearArnes(o: OpcionesArnes = {}) {
       },
       async guardarHallazgo(h) {
         if (!camaras.some((c) => c.clave === h.camara)) throw new Error(`La cámara "${h.camara}" no es de esta revisión. Usa: ${camaras.map((c) => c.clave).join(', ')}`);
-        await validarHallazgo(h, { fuentesLeidas: fuentes, activos: activos.map((a) => a.url), archivoExiste: (id) => guardados.has(id) });
+        await validarHallazgo(h, { fuentesLeidas: fuentes, activos: ctx.activos.map((a) => a.url), archivoExiste: (id) => guardados.has(id) });
         const hallazgo: Hallazgo = {
           id: `hal-${hallazgos.length + 1}`,
           camaraId: `cam-${h.camara}`,

@@ -235,6 +235,8 @@ async function abrirTunel(negocioId: string, hormiga: ClaveRama, elementos: Elem
 
 /* ═══════════════════════════ Revisión ═══════════════════════════ */
 
+const ORDEN_REVISION: ClaveRama[] = ['redes', 'visibilidad', 'marca', 'infraestructura', 'publicidad'];
+
 const GRIS_SIN_REVISAR = 'Todavía no pude revisar esto. Si me mandas una captura, lo reviso enseguida.';
 
 export const manejarRevisar: ManejadorTrabajo = async (trabajo, entorno) => {
@@ -809,7 +811,9 @@ export const orquesta: Orquesta = {
       if ((etapa === 'platica' || etapa === 'llamado') && m.estado.camaras.length > 0) m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
       m.recalcular();
     });
-    for (const l of llamadas) await encolar({ negocioId, tipo: 'revisar', hormiga: l.hormiga }, { despachar: false });
+    // Primero revisan las ramas que leen redes y Google; las demás reutilizan esas lecturas ya guardadas.
+    const turno = (h: ClaveRama) => ORDEN_REVISION.indexOf(h);
+    for (const l of llamadas.slice().sort((a, b) => turno(a.hormiga) - turno(b.hormiga))) await encolar({ negocioId, tipo: 'revisar', hormiga: l.hormiga }, { despachar: false });
     await despachar(negocioId);
   },
 

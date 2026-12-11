@@ -10,10 +10,9 @@
 import type { Camara, ClaveHormiga, ClaveRama, EstadoNegocio } from '../../../shared/contrato';
 import { RAMAS } from '../../../shared/contrato';
 import type { Vista } from '../estado';
-import { domo, esquinas, globitoIcono, halo, pintarCamara, pintarCielo, pintarPozo, pintarRama, rect, spriteHormiga, type Ctx } from './dibujo';
+import { esquinas, globitoIcono, halo, pintarCamara, pintarCielo, pintarPozo, pintarRama, rect, spriteHormiga, type Ctx } from './dibujo';
 import type { CamaraUbicada, Mapa, RamaUbicada } from './escenario';
 import { ACENTO, MUNDO } from './paleta';
-import { mezclar } from './pixeles';
 import { CUADROS, type NombrePose } from './sprites';
 
 export type Accion =
@@ -30,7 +29,8 @@ export type Accion =
   | 'anotar'
   | 'lupa'
   | 'silbato'
-  | 'senalar';
+  | 'senalar'
+  | 'trofeo';
 
 interface Punto {
   x: number;
@@ -203,7 +203,13 @@ export class Director {
           const ex = this.excavaciones.get(c.hormiga);
           if (a && ex?.fase === 'lista' && !tranquilo) a.especial = { accion: 'celebrar', desde: ahora, hasta: ahora + 1500 };
         }
-        if (c.estado === 'esperando_visto_bueno' && u) this.destellos(u.sala.x + u.sala.w / 2, u.sala.y + 10, '#F5B70A');
+        if (c.estado === 'esperando_visto_bueno' && u) {
+          this.destellos(u.sala.x + u.sala.w / 2, u.sala.y + 10, '#F5B70A');
+          // Levanta su avance como trofeo: "¡quedó!".
+          const a = this.actores.get(c.hormiga);
+          const ex = this.excavaciones.get(c.hormiga);
+          if (a && ex?.fase === 'lista' && !tranquilo && !a.especial && !a.ruta.length) a.especial = { accion: 'trofeo', desde: ahora, hasta: ahora + 1300 };
+        }
       }
     }
     this.camarasPrevias = new Map(estado.camaras.map((c) => [c.id, c]));
@@ -391,7 +397,6 @@ export class Director {
   }
 
   private moverActor(a: Actor, ahora: number, dt: number): boolean {
-    const mapa = this.mapa as Mapa;
     if (a.especial && ahora >= a.especial.hasta) a.especial = null;
     const meta = this.metaDe(a);
     const cambioMeta = !a.meta || Math.abs(a.meta.x - meta.x) > 0.5 || Math.abs(a.meta.y - meta.y) > 0.5;
@@ -618,6 +623,25 @@ export class Director {
     const actores = [...this.actores.values()].sort((x, y) => x.y - y.y);
     for (const a of actores) this.pintarActor(ctx, a, ahora);
 
+    // Flechita sobre la hormiguita elegida ("aquí estás tú").
+    const elegida = this.vista?.hormiga ? this.actores.get(this.vista.hormiga) : undefined;
+    if (elegida && this.estado) {
+      const salto = this.tranquilo ? 0 : Math.round(Math.abs(Math.sin(ahora / 260)) * 2);
+      const x = Math.round(elegida.x);
+      const y = Math.round(elegida.giro ? elegida.y - 16 : elegida.y - 31) - salto;
+      rect(ctx, x - 4, y - 1, 9, 1, '#231F20');
+      rect(ctx, x - 5, y, 11, 2, '#231F20');
+      rect(ctx, x - 4, y, 9, 1, '#FFFFFF');
+      rect(ctx, x - 3, y + 1, 7, 1, '#FFFFFF');
+      rect(ctx, x - 3, y + 2, 7, 1, '#231F20');
+      rect(ctx, x - 2, y + 2, 5, 1, '#FFFFFF');
+      rect(ctx, x - 2, y + 3, 5, 1, '#231F20');
+      rect(ctx, x - 1, y + 3, 3, 1, '#FFFFFF');
+      rect(ctx, x - 1, y + 4, 3, 1, '#231F20');
+      rect(ctx, x, y + 4, 1, 1, '#FFFFFF');
+      rect(ctx, x, y + 5, 1, 1, '#231F20');
+    }
+
     // Partículas y onomatopeyas.
     for (const p of this.particulas) this.pintarParticula(ctx, p);
     for (const p of this.pops) this.pintarPop(ctx, p, ahora);
@@ -768,11 +792,13 @@ export class Director {
     const t = ahora / 1000 + a.fase;
     const q = (fps: number, n: number) => (this.tranquilo ? 0 : Math.floor(t * fps) % n);
     switch (accion) {
+      case 'trofeo':
+        return { pose: 'cargar', cuadro: 1 };
       case 'caminar': {
         // Si va a construir, carga su avance (ladrillo, foto, cartelito…) sobre la cabeza.
         const destino = a.meta?.camaraId ? this.estado?.camaras.find((c) => c.id === a.meta?.camaraId) : undefined;
         const carga = a.giro === 0 && a.clave !== 'gerenta' && destino?.estado === 'construyendo';
-        return { pose: carga ? 'cargar' : 'caminar', cuadro: q(a.clave === 'redes' ? 8 : 6, 4) };
+        return { pose: carga ? 'cargar' : 'caminar', cuadro: q(6, 4) };
       }
       case 'trabajar':
         return { pose: 'trabajar', cuadro: q(5, CUADROS.trabajar) };
@@ -782,11 +808,11 @@ export class Director {
       case 'aparecer': {
         if (this.tranquilo) return { pose: 'saltar', cuadro: 3 };
         const desde = a.especial?.desde ?? 0;
-        const n = Math.floor((ahora - desde) / 150);
+        const n = Math.floor((ahora - desde) / 170);
         return { pose: 'saltar', cuadro: accion === 'aparecer' ? Math.min(3, n) : n % 4 };
       }
       case 'excavar':
-        return { pose: 'excavar', cuadro: q(7, 2) };
+        return { pose: 'excavar', cuadro: q(6, 2) };
       case 'cafe':
         return { pose: 'cafe', cuadro: q(1.5, 2) };
       case 'saludar':

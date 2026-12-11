@@ -116,6 +116,21 @@
   pointer-events: none;
 }
 
+.hg-tablero__numero {
+  animation: hg-destello 0.9s ease-out 1;
+}
+
+@keyframes hg-destello {
+  0% {
+    color: #ffffff;
+    text-shadow: 0 0 6px #fde68a;
+  }
+  100% {
+    color: #fde68a;
+    text-shadow: none;
+  }
+}
+
 /* Letrerito con el nombre de cada hormiguita, debajo de su nido. */
 .hg-nido-texto {
   position: absolute;
@@ -338,6 +353,46 @@
 
 /* Modo tranquilo: nada se mueve; las poses y las insignias se quedan claras. */
 .hg-raiz--tranquilo .hg-globo,
-.hg-raiz--tranquilo .hg-bajar {
-  animation: none;
+.hg-raiz--tranquilo .hg-bajar,
+.hg-raiz--tranquilo .hg-tablero__numero {
+  animation: none !important;
+}
+
+/* Con "Modo tranquilo" el retrato se queda en su cara normal (no a medio parpadeo). */
+html.modo-tranquilo .hg-retrato__a {
+  animation: none !important;
+  opacity: 1;
+}
+
+html.modo-tranquilo .hg-retrato__b {
+  animation: none !important;
+  opacity: 0;
+}
+
+/* Pose expresiva sin movimiento: si ya terminó o tiene algo listo, se queda con ojitos felices. */
+html.modo-tranquilo .hg-retrato--listo_para_ver .hg-retrato__a,
+html.modo-tranquilo .hg-retrato--termino .hg-retrato__a {
+  opacity: 0;
+}
+
+html.modo-tranquilo .hg-retrato--listo_para_ver .hg-retrato__b,
+html.modo-tranquilo .hg-retrato--termino .hg-retrato__b {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hg-retrato__a,
+  .hg-retrato__b {
+    animation: none !important;
+  }
+
+  .hg-retrato--listo_para_ver .hg-retrato__a,
+  .hg-retrato--termino .hg-retrato__a {
+    opacity: 0;
+  }
+
+  .hg-retrato--listo_para_ver .hg-retrato__b,
+  .hg-retrato--termino .hg-retrato__b {
+    opacity: 1;
+  }
 }

@@ -136,7 +136,8 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
     });
   }
 
-  if (!tiene(activos, ...REDES) && perfil.redesQueUsa === undefined && !pendientesDeConfirmar && quiere('redes') && !lista.some((p) => p.clave === 'enlaces')) {
+  // Si dejó para después lo de sus enlaces, no se le vuelve a pedir lo mismo con otras palabras.
+  if (!tiene(activos, ...REDES) && perfil.redesQueUsa === undefined && !pendientesDeConfirmar && quiere('redes') && quiere('enlaces') && !lista.some((p) => p.clave === 'enlaces')) {
     lista.push({
       clave: 'redes',
       texto: '¿Usas alguna red social para tu negocio? Si sí, pégame el enlace.',

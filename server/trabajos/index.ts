@@ -26,6 +26,13 @@ import type { EntornoTrabajo, ManejadorTrabajo, TipoTrabajo, Trabajo } from '../
 const EN_VERCEL = !!process.env.VERCEL;
 const EN_FONDO = process.env.TRABAJOS_MODO === 'fondo';
 const MAX_PESADOS = Math.max(1, Number(process.env.MAX_TRABAJOS_PARALELOS ?? 3));
+/**
+ * Revisiones a la vez. Con lector de redes (Apify, capa gratuita) van de 2 en 2: así las ramas que siguen
+ * reutilizan lo que ya leyeron las primeras y no se topan con el cupo. MAX_REVISIONES lo cambia.
+ */
+const MAX_REVISIONES = () => Math.max(1, Number(process.env.MAX_REVISIONES ?? (process.env.APIFY_TOKEN ? 2 : MAX_PESADOS)));
+const CUPO = `AND (t.clase = 'platica' OR (SELECT count(*) FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.clase = 'pesado') < $2::int)
+         AND (t.tipo <> 'revisar' OR (SELECT count(*) FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.tipo = 'revisar') < $3::int)`;
 const SEGUNDOS_TRABAJO = Math.max(20, Number(process.env.SEGUNDOS_TRABAJO ?? 270));
 const MUERTO_MS = (SEGUNDOS_TRABAJO + 60) * 1000;
 export const MAX_INTENTOS = 2;
@@ -102,6 +109,13 @@ function mezclarDatos(viejo: Record<string, unknown>, nuevo: Record<string, unkn
   return salida;
 }
 
+/** Marca de tiempo que nunca se repite ni retrocede dentro del proceso: así la fila respeta el orden en que se encoló. */
+let ultimaMarca = 0;
+function marcaDeFila(): number {
+  ultimaMarca = Math.max(Date.now(), ultimaMarca + 1);
+  return ultimaMarca;
+}
+
 export async function encolar(p: PeticionTrabajo, o: { despachar?: boolean } = {}): Promise<void> {
   const carril = `${p.tipo}:${p.hormiga ?? ''}:${p.objetivoId ?? ''}`;
   const clase = p.tipo === 'gerenta' || p.tipo === 'platica' ? 'platica' : 'pesado';
@@ -116,7 +130,7 @@ export async function encolar(p: PeticionTrabajo, o: { despachar?: boolean } = {
     await c.consultar(
       `INSERT INTO trabajo (id, negocio_id, tipo, hormiga, objetivo_id, carril, clase, datos, estado, intentos, creado)
        VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8::text::jsonb, 'pendiente', 0, $9::float8)`,
-      [nuevoId(14, 'tra-'), p.negocioId, p.tipo, p.hormiga ?? null, p.objetivoId ?? null, carril, clase, j(datos), Date.now()],
+      [nuevoId(14, 'tra-'), p.negocioId, p.tipo, p.hormiga ?? null, p.objetivoId ?? null, carril, clase, j(datos), marcaDeFila()],
     );
   });
   if (o.despachar !== false) await despachar(p.negocioId);
@@ -138,10 +152,10 @@ async function tomar(negocioId: string): Promise<Trabajo | null> {
       `SELECT t.* FROM trabajo t
        WHERE t.negocio_id = $1::text AND t.estado = 'pendiente'
          AND NOT EXISTS (SELECT 1 FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.carril = t.carril)
-         AND (t.clase = 'platica' OR (SELECT count(*) FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.clase = 'pesado') < $2::int)
+         ${CUPO}
        ORDER BY (CASE WHEN t.clase = 'platica' THEN 0 ELSE 1 END), t.creado ASC, t.id ASC
        LIMIT 1`,
-      [negocioId, MAX_PESADOS],
+      [negocioId, MAX_PESADOS, MAX_REVISIONES()],
     );
     if (!filas[0]) return null;
     await c.consultar("UPDATE trabajo SET estado = 'corriendo', tomado = $2::float8, intentos = intentos + 1 WHERE id = $1::text", [filas[0].id, Date.now()]);
@@ -235,8 +249,8 @@ async function cuantosPuedenArrancar(negocioId: string): Promise<number> {
     `SELECT count(*)::int AS n FROM trabajo t
      WHERE t.negocio_id = $1::text AND t.estado = 'pendiente'
        AND NOT EXISTS (SELECT 1 FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.carril = t.carril)
-       AND (t.clase = 'platica' OR (SELECT count(*) FROM trabajo c WHERE c.negocio_id = t.negocio_id AND c.estado = 'corriendo' AND c.clase = 'pesado') < $2::int)`,
-    [negocioId, MAX_PESADOS],
+       ${CUPO}`,
+    [negocioId, MAX_PESADOS, MAX_REVISIONES()],
   );
   return Number(filas[0]?.n ?? 0);
 }

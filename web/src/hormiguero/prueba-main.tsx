@@ -11,7 +11,7 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../estilos/tokens.css';
-import { acciones, leerEstado, vista } from '../estado';
+import { acciones, leerEstado, leerVista, vista } from '../estado';
 import { App } from '../App';
 import { Hormiguero } from './Hormiguero';
 import './hormiguero.css';
@@ -40,7 +40,8 @@ function Prueba() {
     if (!P.has('inicio')) void acciones.empezar('Vendo pasteles para bodas, se llama Dulce Lupita');
     const timers: ReturnType<typeof setTimeout>[] = [];
     const luego = (ms: number | null, f: () => void) => ms != null && timers.push(setTimeout(f, ms));
-    if (P.has('tranquilo')) vista.alternarTranquilo();
+    // Idempotente: en desarrollo React corre este efecto dos veces.
+    if (P.has('tranquilo') && !leerVista().tranquilo) vista.alternarTranquilo();
     luego(num('bajar'), () => vista.bajar());
     luego(num('cerrar'), () => vista.cerrar());
     const activar = P.get('activar');
@@ -87,7 +88,7 @@ function Prueba() {
       const pre = document.getElementById('depurar');
       if (P.has('app') && d) {
         const el = document.querySelector('.hg-raiz') as HTMLElement | null;
-        document.title = JSON.stringify({ hg: (globalThis as Record<string, any>).__hgMedida, iw: innerHeight, ancho: innerWidth, cielo: d.mapa?.cielo, altoVista: d.mapa?.altoVista, escala: d.mapa?.escala, alto: d.mapa?.alto, cliente: el?.clientHeight, scroll: el?.scrollTop, cajon: document.querySelector('[data-cajon]')?.getAttribute('data-cajon'), franja: el ? getComputedStyle(el).getPropertyValue('--franja') : null, etapa: d.estado?.negocio.etapa, bajo: d.vista?.bajo });
+        document.title = JSON.stringify({ tq: d.tranquilo, vtq: d.vista?.tranquilo, act: d.resumen().actores.map((x: any) => x.clave + ':' + x.accion + ':' + x.ruta), hg: (globalThis as Record<string, any>).__hgMedida, iw: innerHeight, ancho: innerWidth, cielo: d.mapa?.cielo, altoVista: d.mapa?.altoVista, escala: d.mapa?.escala, alto: d.mapa?.alto, cliente: el?.clientHeight, scroll: el?.scrollTop, cajon: document.querySelector('[data-cajon]')?.getAttribute('data-cajon'), franja: el ? getComputedStyle(el).getPropertyValue('--franja') : null, etapa: d.estado?.negocio.etapa, bajo: d.vista?.bajo });
       }
       if (d && pre) pre.textContent = JSON.stringify({ medida: (globalThis as Record<string, any>).__medida, t: Math.round(performance.now()), rm: matchMedia('(prefers-reduced-motion: reduce)').matches, tq: d.tranquilo, etapa: d.estado?.negocio.etapa, bajo: d.vista?.bajo, ...d.resumen(), ras: d.mapa?.superficie.ras, llegadas: d.mapa?.superficie.llegadas, hormigas: d.estado?.hormigas.map((h: any) => [h.clave, h.activada, h.orden]) });
     }, 250);

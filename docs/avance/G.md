@@ -1,5 +1,5 @@
 # Carril G · avance
-Actualizado: 15:57
+Actualizado: 16:04
 
 ## Tareas hijas abiertas a petición del coordinador (en segundo plano, no las sigo)
 - 15:01 · E · Marca e imágenes = **T-11** (Antigravity · jigv · gemini-4-neon-xhigh)
@@ -21,14 +21,14 @@ Actualizado: 15:57
   `deska.ready()` al cargar, `deska.setTitle` (opcional `ponerTitulo`). **Nuevo (15:45):** en el panel,
   `fetch('data:…')` y `fetch('blob:…')` (que la CSP bloquea) se contestan en memoria (`lectura.ts`), así que
   bajar y guardar imágenes de la demostración o archivos que subió el dueño funciona sin tocar la interfaz.
-  22 pruebas en verde (`npx vitest run web/src/plataforma`), tipos en verde.
+  23 pruebas en verde (`npx vitest run web/src/plataforma`), tipos en verde.
 - **Recorrido en vista previa idéntica a Deska** (marco aislado + CSP real), `node scripts/panel/recorrido.mjs`:
   inicio → plática (auto) → hormiguero → fichas de Marca/Redes/Visibilidad/Infraestructura →
   **«Copiar»** (sale por `clipboard.write`) → **«Me gusta» → «Descárgalo»** (sale por `files.save`; el ZIP del
-  logo trae su texto y sus 5 imágenes) → resumen → **«Descargar todo mi paquete»** (ZIP con `LEEME.txt`
+  logo trae su texto y sus imágenes SVG) → resumen → **«Descargar todo mi paquete»** (ZIP con `LEEME.txt`
   completo), a 1100 × 720 con tema oscuro y claro de Deska; enlaces por `openUrl`; landing de
   demostración dentro del panel (con lo de atrás inerte); vista de celular a 390 y 740 px; pausa al
-  ocultarse. **Cero errores de consola, cero bloqueos de la CSP, cero pedidos fallidos** (15:56). Capturas en `tmp/G/recorrido/`.
+  ocultarse. **Cero errores de consola, cero bloqueos de la CSP, cero pedidos fallidos** (16:02). Capturas en `tmp/G/recorrido/`.
 - **Barrido** (`node scripts/panel/barrido.mjs`): ahora sigue las importaciones desde `web/src/main.tsx`
   (74 archivos, incluye `shared/`) y separa lo que entra al panel de los bancos de prueba de desarrollo.
   15:51: **0 usos prohibidos en lo que entra al panel.** El `<iframe>` de
@@ -37,6 +37,11 @@ Actualizado: 15:57
   5 capturas del panel solo (1098 × 719 y 388 × 843, ~60–120 KB). Probado en `tmp/G/publicar/`; no las
   metí al paquete todavía porque la interfaz sigue cambiando.
 - **`docs/panel.md`**: 4 pasos para que Iván cargue la carpeta + sección técnica para el equipo.
+- **Archivos propios en memoria** (16:02): una foto `blob:` se abre dentro del panel; un archivo que no es
+  imagen (`blob:` o `data:`, p. ej. un PDF que subió el dueño) se guarda con `files.save` y su nombre, en vez de
+  mostrarse roto. Probado en el recorrido y en pruebas (23 en verde).
+- **Título del panel**: A2 ya llama `plataforma.ponerTitulo?.(…)` desde `web/src/barra/Barra.tsx`; en la
+  vista previa se ve «HormigIA: Dulce Lupita · 38/100».
 
 ## En proceso
 - Repetir barrido y recorrido conforme A1/A2 avanzan (los dos comandos de arriba; tardan ~2 min).
@@ -47,6 +52,8 @@ Actualizado: 15:57
 - Panel de producción: falta el host final del servidor (pedido en `docs/pedidos.md`).
 - Capturas para publicar en la comunidad (`screenshots/`): generarlas con el comando de arriba cuando se
   congele la interfaz (06:30), y recompilar.
+- Demostración: la foto que el dueño manda en la plática no sale en su mensaje (el simulado ignora los
+  adjuntos; pedido con el cambio exacto). El recorrido lo marca como «·» y se pondrá en ✓ solo cuando lo arreglen.
 - Pedidos abiertos al coordinador: `Access-Control-Allow-Origin: *` también en `/f/**` y que `/s/**` se
   deje incrustar; host final. (El de `bajar()` con `data:` ya no hace falta: lo resuelve el adaptador.)
 

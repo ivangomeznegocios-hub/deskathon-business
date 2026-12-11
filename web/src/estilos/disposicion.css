@@ -577,7 +577,7 @@
 }
 .aviso__ir {
   flex: none;
-  min-height: 40px;
+  min-height: var(--toque);
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
@@ -590,8 +590,8 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--toque);
+  height: var(--toque);
   border: 0;
   border-radius: 50%;
   background: transparent;

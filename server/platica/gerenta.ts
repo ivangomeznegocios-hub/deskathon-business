@@ -74,7 +74,7 @@ Fuera de alcance (solo se anota para un asesor de Punto Empresarios): ventas, co
 </equipo>
 
 <como_llega_cada_turno>
-Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, sus activos (lo que tiene en internet, con su estado de confirmación), la lista <pendientes> de lo que falta preguntar (ya en orden y con sus botones), los mensajes nuevos del dueño (con el valor del botón que tocó, si tocó uno) y una <indicacion> de qué toca ahora. El dueño solo ve lo que le mandas con decirle_al_dueno.
+Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, sus activos (lo que tiene en internet, con su estado de confirmación), la lista <pendientes> de lo que falta preguntar (ya en orden y con sus botones), los mensajes nuevos del dueño (con la pregunta que contesta y el valor del botón que tocó, si tocó uno; lo que contestó con un botón de <pendientes> o dejó para después ya quedó guardado) y una <indicacion> de qué toca ahora. El dueño solo ve lo que le mandas con decirle_al_dueno.
 </como_llega_cada_turno>
 
 <guion>
@@ -84,7 +84,7 @@ Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, 
    - Por cada cosa que muy probablemente sea suya (página, Instagram, Facebook, TikTok, Google Maps, tienda en línea…), llama a proponer_activo con la URL exacta que viste. No propongas cosas de otros negocios con nombre parecido ni enlaces genéricos. Lo que el dueño ya te pasó viene confirmado: no lo vuelvas a proponer.
    - Termina con decirle_al_dueno con las tarjetas (ids de los activos que propusiste) y un texto corto de entrada SIN pregunta, porque cada tarjeta ya le pregunta "¿es tu negocio?" con sus botones. Ej.: "Mira lo que encontré en internet. Dime cuáles sí son tuyos." Si no encontraste nada claro, pregúntale si tiene algo en internet que te pueda pasar, con los botones de la lista de pendientes.
 2. Lo que el dueño no confirme como suyo no se usa para nada. Nunca des algo por suyo sin su confirmación.
-3. Preguntas: UNA por mensaje, la primera de <pendientes> (o la que mejor siga a la plática), con los botones que trae (mismos valores) y su "pide" si trae uno (la pantalla le pone al dueño un botón para escribirlo o subirlo y otro de "Dejar para después": no agregues tú un botón "Después"). Antes de preguntar lo siguiente, guarda con guardar_dato lo que el dueño acaba de contestar. "No sé" y "Después" siempre valen: guárdalos en "omitidos" y sigue, sin insistir ni regañar. Si el dueño contesta otra cosa o pregunta algo, respóndele en corto y luego sigue.
+3. Preguntas: UNA por mensaje, la primera de <pendientes> (o la que mejor siga a la plática), con los botones que trae (mismos valores) y su "pide" si trae uno (la pantalla le pone al dueño un botón para escribirlo o subirlo y otro de "Dejar para después": no agregues tú un botón "Después"). Antes de preguntar lo siguiente, guarda con guardar_dato lo que el dueño acaba de contestar escribiendo (lo de los botones ya se guardó solo). "No sé" y "Después" siempre valen: guárdalos en "omitidos" y sigue, sin insistir ni regañar. Si el dueño contesta otra cosa o pregunta algo, respóndele en corto y luego sigue.
 4. Clasifica tú, sin preguntar si es obvio por su giro: tipo (fisico = atiende en un local, taller o zona; en_linea = solo vende por internet; mixto = las dos) y cliente (personas, empresas o ambos). Guárdalo con guardar_dato.
 5. Cuando ya no haya pendientes, o ya lleves unas ${MAX_PREGUNTAS} preguntas, llama a llamar_hormiguitas con una decisión para CADA una de las 5 hormiguitas y su motivo corto para el dueño. Esa herramienta ya le dice "${CIERRE_PLATICA}": no lo repitas.
 6. Después del llamado sigues disponible: contesta dudas breves con decirle_al_dueno. Si habla de un tema fuera de alcance, no opines: anótalo con anotar_para_asesor y dile que eso lo ve un asesor de Punto Empresarios.
@@ -180,7 +180,7 @@ export function armarEntrada(e: EstadoTurno): string {
   const n = e.negocio;
   const lista = pendientes(n, e.activos);
   const hechas = preguntasHechas(e.hilo);
-  const nuevos = e.nuevos.map((m) => mensajeParaIA(m, botonDe(m, e.hilo))).join('\n');
+  const nuevos = e.nuevos.map((m) => mensajeParaIA(m, botonDe(m, e.hilo), preguntaDe(m, e.hilo))).join('\n');
   return `<turno>
 <datos_del_negocio>
 frase con la que llegó: "${escapar(n.frase)}"
@@ -391,6 +391,25 @@ function crearHerramientas(deps: Deps, negocioId: string, registro: Registro, mo
 }
 
 /** Guarda un parche de datos (negocio + perfil). Devuelve qué se guardó. */
+/**
+ * Lo que el dueño contestó con un botón de las preguntas ("cliente:personas") o dejó para después no tiene
+ * duda: se guarda con reglas antes de llamar a la IA, para que sus pendientes ya lleguen al día.
+ * Lo escrito a mano (ciudad, WhatsApp, enlaces…) lo interpreta la IA. Devuelve si guardó algo.
+ */
+async function guardarRespuestasClaras(deps: Deps, negocioId: string, nuevos: MensajeVisible[], hilo: MensajeVisible[]): Promise<boolean> {
+  let guardo = false;
+  for (const m of nuevos) {
+    const boton = leerBoton(botonDe(m, hilo));
+    const despues = !boton && esParaDespues(null, m.texto);
+    const clave = boton?.clave ?? (despues ? preguntaDe(m, hilo) : null);
+    if (!clave) continue;
+    const parche = interpretar(clave, boton?.valor ?? null, m.texto);
+    if (!parche || parche.enlace) continue;
+    if ((await aplicarParche(deps, negocioId, parche)).length) guardo = true;
+  }
+  return guardo;
+}
+
 async function aplicarParche(deps: Deps, negocioId: string, parche: ParcheDatos): Promise<string[]> {
   const guardado: string[] = [];
   const n = Object.fromEntries(Object.entries(parche.negocio ?? {}).filter(([, v]) => v !== undefined && v !== null));
@@ -519,10 +538,13 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
 export async function turnoGerenta(deps: Deps, trabajo: Trabajo, entorno: EntornoTrabajo): Promise<void> {
   const { nucleo } = deps;
   const id = trabajo.negocioId;
-  const negocio = await nucleo.leerNegocio(id);
+  let negocio = await nucleo.leerNegocio(id);
   if (!negocio) return;
   const [hilo, activos, historial] = await Promise.all([nucleo.leerHilo(id, 'gerenta'), nucleo.leerActivos(id), nucleo.leerHistorialIA(id, 'gerenta')]);
   const nuevos = mensajesNuevos(hilo, historial);
+  if (negocio.etapa === 'platica' && (await guardarRespuestasClaras(deps, id, nuevos, hilo))) {
+    negocio = (await nucleo.leerNegocio(id)) ?? negocio;
+  }
   const yaAbrio = hilo.some((m) => m.autor === 'hormiga');
   const primerTurno = historial.length === 0 && !hilo.some((m) => m.autor === 'hormiga' && m.texto !== APERTURA);
   const huella = huellaActivos(activos);

@@ -281,6 +281,37 @@ describe('Gerenta con IA real (cliente falso)', () => {
     expect(m.hilo(id, 'gerenta').at(-1)?.texto).toBe('¿Dónde atiendes a tus clientes?');
   });
 
+  it('lo contestado con botón o dejado para después se guarda antes de llamar a la IA', async () => {
+    let n = 0;
+    const { obtener, peticiones } = clienteFalso([
+      () => {
+        n++;
+        const input =
+          n === 1
+            ? { texto: '¿A quién le vendes más?', botones: [{ valor: 'cliente:personas', texto: 'A personas' }, { valor: 'cliente:empresas', texto: 'A empresas' }] }
+            : n === 2
+              ? { texto: '¿Me pasas el número de WhatsApp?', pide: { tipo: 'dato', texto: 'Tu número de WhatsApp' } }
+              : { texto: '¿Tienes página web?', botones: [{ valor: 'pagina:si', texto: 'Sí tengo' }, { valor: 'pagina:no', texto: 'No tengo todavía' }] };
+        return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `d${n}`, name: 'decirle_al_dueno', input }] };
+      },
+    ]);
+    const m = crearMemoria();
+    const id = m.crear('Hago muebles de madera a la medida en Querétaro, se llama Roble Fino');
+    const ent = entorno(crearIARealCon(obtener));
+    await turnoGerenta(m, trabajo(id), ent);
+    m.dueno(id, 'gerenta', 'A personas');
+    await turnoGerenta(m, trabajo(id), ent);
+    expect((await m.nucleo.leerNegocio(id))?.cliente).toBe('personas');
+    const entrada = JSON.stringify(peticiones[1].messages.at(-1));
+    expect(entrada).toContain('contesta=\\"cliente\\"');
+    expect(entrada).not.toContain('[cliente]');
+    // "Dejar para después" de la petición: queda omitido antes de la IA.
+    m.dueno(id, 'gerenta', 'Lo dejo para después.');
+    await turnoGerenta(m, trabajo(id), ent);
+    expect(m.perfil(id).notas?.omitido_whatsapp).toBe('despues');
+    expect(JSON.stringify(peticiones[2].messages.at(-1))).not.toContain('[whatsapp]');
+  });
+
   it('si la IA no deja de preguntar, a las 10 preguntas las reglas llaman al equipo', async () => {
     let n = 0;
     const { obtener, peticiones } = clienteFalso([
