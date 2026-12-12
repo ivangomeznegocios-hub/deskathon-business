@@ -1,13 +1,14 @@
 /**
- * Barra superior · "El pulso de tu negocio" (documento visual §2.1).
- * Nombre del negocio + puntaje vivo 0–100 + "Modo tranquilo" + "Resumen".
+ * Barra superior · "El pulso de tu negocio" (documento visual §2.1, con la vuelta del dueño).
+ * Nombre del negocio + "Avance del equipo NN %" + "Salud digital NN de 100" (al tocarla, qué es y cómo va
+ * cada área) + "Resumen". Sin "Modo tranquilo": las animaciones van siempre.
  */
-import { useEffect, useRef, useState } from 'react';
-import type { Puntaje } from '../../../shared/contrato';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ELENCO, type EstadoNegocio, type Puntaje } from '../../../shared/contrato';
 import { useEstado, useVista, vista } from '../estado';
 import { plataforma } from '../plataforma';
-import { IconoPausa, IconoPlay } from '../ui/iconos';
-import { prefiereQuieto } from '../ui/medida';
+import { avanceEquipo, hayEquipo } from './avance';
+import '../estilos/fijos.css';
 
 export function Barra({ amplio }: { amplio: boolean }) {
   const estado = useEstado();
@@ -17,7 +18,7 @@ export function Barra({ amplio }: { amplio: boolean }) {
 
   // La línea bajo el nombre del panel en Deska (y el título de la pestaña en la web).
   useEffect(() => {
-    const linea = nombre ? (ahora == null ? nombre : `${nombre} · ${ahora}/100`) : '';
+    const linea = nombre ? (ahora == null ? nombre : `${nombre} · Salud digital ${ahora} de 100`) : '';
     plataforma.ponerTitulo?.(linea);
     if (plataforma.nombre === 'web') {
       document.title = linea ? `${linea} · DeskANT` : 'DeskANT · Hormiguitas que ponen al día tu negocio';
@@ -25,7 +26,7 @@ export function Barra({ amplio }: { amplio: boolean }) {
   }, [nombre, ahora]);
 
   return (
-    <header className="barra">
+    <header className={`barra ${estado ? 'barra--negocio' : ''}`}>
       <div className="barra__marca" title="DeskANT · de Punto Empresarios Club">
         <MarcaPixel />
         {(amplio || !estado) && (
@@ -45,21 +46,16 @@ export function Barra({ amplio }: { amplio: boolean }) {
         </>
       )}
 
-      {estado && <PuntajeVivo puntaje={estado.puntaje} amplio={amplio} />}
+      {estado && (
+        <div className="barra__medidores">
+          <AvanceDelEquipo estado={estado} amplio={amplio} />
+          <SaludDigital puntaje={estado.puntaje} amplio={amplio} />
+        </div>
+      )}
 
-      <div className="barra__botones">
-        <button
-          type="button"
-          className={`barra__boton ${v.tranquilo ? 'barra__boton--activo' : ''}`}
-          aria-pressed={v.tranquilo}
-          onClick={() => vista.alternarTranquilo()}
-          title={v.tranquilo ? 'Volver a mover a las hormiguitas' : 'Pausar las animaciones'}
-        >
-          {v.tranquilo ? <IconoPlay tamano={18} /> : <IconoPausa tamano={18} />}
-          {/* En el celular, con el negocio abierto, no cabe el texto (va solo para lectores); en el inicio sí. */}
-          <span className={amplio || !estado ? '' : 'solo-lector'}>Modo tranquilo</span>
-        </button>
-        {estado && (
+      {/* Mientras la Gerenta conoce el negocio todavía no hay nada que resumir: el botón sale con el equipo. */}
+      {estado && (estado.negocio.etapa !== 'platica' || v.resumenAbierto) && (
+        <div className="barra__botones">
           <button
             type="button"
             className={`barra__boton barra__boton--resumen ${v.resumenAbierto ? 'barra__boton--activo' : ''}`}
@@ -68,35 +64,24 @@ export function Barra({ amplio }: { amplio: boolean }) {
           >
             Resumen
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </header>
   );
 }
 
-/** Puntaje 0–100 con conteo suave y "+N" cuando sube (sin movimiento en modo tranquilo). */
-function PuntajeVivo({ puntaje, amplio }: { puntaje: Puntaje; amplio: boolean }) {
-  const v = useVista();
-  const meta = puntaje.ahora;
+/** Cuenta suave del número anterior al nuevo (las animaciones van siempre). */
+function useNumeroSuave(meta: number | null, dura = 900): number | null {
   const [mostrado, setMostrado] = useState<number | null>(meta);
-  const [subio, setSubio] = useState<{ n: number; clave: number } | null>(null);
   const previo = useRef<number | null>(meta);
-
   useEffect(() => {
     const antes = previo.current;
     previo.current = meta;
-    if (meta == null) {
-      setMostrado(null);
-      return;
-    }
-    if (antes == null || meta <= antes || v.tranquilo || prefiereQuieto()) {
+    if (meta == null || antes == null || antes === meta) {
       setMostrado(meta);
-      if (antes != null && meta > antes) setSubio({ n: meta - antes, clave: Date.now() });
       return;
     }
-    setSubio({ n: meta - antes, clave: Date.now() });
     const inicio = performance.now();
-    const dura = 900;
     let cuadro = 0;
     const paso = (t: number) => {
       const avance = Math.min(1, (t - inicio) / dura);
@@ -106,7 +91,64 @@ function PuntajeVivo({ puntaje, amplio }: { puntaje: Puntaje; amplio: boolean })
     };
     cuadro = requestAnimationFrame(paso);
     return () => cancelAnimationFrame(cuadro);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta, dura]);
+  return mostrado;
+}
+
+/** "Avance del equipo NN %": cuánto llevan entre todas las hormiguitas llamadas (acuerdo E). */
+function AvanceDelEquipo({ estado, amplio }: { estado: EstadoNegocio; amplio: boolean }) {
+  const equipo = hayEquipo(estado);
+  const { total } = avanceEquipo(estado);
+  const mostrado = useNumeroSuave(equipo ? total : null) ?? 0;
+  if (!equipo) return null;
+  const completo = total >= 100;
+  return (
+    <div className={`avance ${completo ? 'avance--completo' : ''}`} title={`Avance del equipo: ${total} %`}>
+      <span className="avance__rotulo">
+        {amplio ? (
+          'Avance del equipo'
+        ) : (
+          <>
+            Avance<span className="solo-lector"> del equipo</span>
+          </>
+        )}
+      </span>
+      <span className="avance__numero">
+        {mostrado}
+        <small> %</small>
+      </span>
+      <span className="avance__barra" aria-hidden="true">
+        <span style={{ width: `${Math.max(3, mostrado)}%` }} />
+      </span>
+    </div>
+  );
+}
+
+function nivelDe(n: number | null): 'bien' | 'medio' | 'bajo' | 'nada' {
+  if (n == null) return 'nada';
+  if (n >= 70) return 'bien';
+  if (n >= 40) return 'medio';
+  return 'bajo';
+}
+
+/**
+ * "Salud digital NN de 100" con su nombre. Al tocarla se abre una tarjetita: qué es, cómo empezó, cómo va
+ * cada área y qué no cuenta todavía. Se cierra con "Entendido", con Escape o tocando fuera.
+ */
+function SaludDigital({ puntaje, amplio }: { puntaje: Puntaje; amplio: boolean }) {
+  const meta = puntaje.ahora;
+  const mostrado = useNumeroSuave(meta);
+  const [subio, setSubio] = useState<{ n: number; clave: number } | null>(null);
+  const [abierta, setAbierta] = useState(false);
+  const previo = useRef<number | null>(meta);
+  const caja = useRef<HTMLDivElement>(null);
+  const boton = useRef<HTMLButtonElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    const antes = previo.current;
+    previo.current = meta;
+    if (antes != null && meta != null && meta > antes) setSubio({ n: meta - antes, clave: Date.now() });
   }, [meta]);
 
   useEffect(() => {
@@ -115,37 +157,114 @@ function PuntajeVivo({ puntaje, amplio }: { puntaje: Puntaje; amplio: boolean })
     return () => clearTimeout(reloj);
   }, [subio]);
 
-  const valor = mostrado ?? null;
-  const segmentos = 10;
-  const llenos = valor == null ? 0 : Math.round((valor / 100) * segmentos);
-  const etiqueta = valor == null ? 'Salud digital: todavía la estamos midiendo' : `Salud digital: ${meta} de 100`;
+  useEffect(() => {
+    if (!abierta) return;
+    const fuera = (e: PointerEvent) => {
+      const el = e.target as Node | null;
+      if (el && (caja.current?.contains(el) || boton.current?.contains(el))) return;
+      setAbierta(false);
+    };
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setAbierta(false);
+      boton.current?.focus();
+    };
+    document.addEventListener('pointerdown', fuera);
+    document.addEventListener('keydown', tecla);
+    return () => {
+      document.removeEventListener('pointerdown', fuera);
+      document.removeEventListener('keydown', tecla);
+    };
+  }, [abierta]);
+
+  const nivel = nivelDe(meta);
+  const areas = puntaje.desglose.filter((d) => d.ahora != null || d.antes != null);
 
   return (
-    <>
-      <div className={`puntaje ${subio ? 'puntaje--subio' : ''}`} role="img" aria-label={etiqueta} title={etiqueta}>
-        {amplio && <span className="puntaje__rotulo">Salud</span>}
-        <span className="puntaje__numero">
-          {valor == null ? '--' : valor}
-          <small>/100</small>
-        </span>
-        {amplio && (
-          <span className="puntaje__barra" aria-hidden="true">
-            {Array.from({ length: segmentos }, (_, i) => (
-              <span key={i} className={i < llenos ? 'lleno' : ''} />
-            ))}
+    <div className="salud-caja">
+      <button
+        ref={boton}
+        type="button"
+        className={`salud salud--${nivel} ${subio ? 'salud--subio' : ''}`}
+        aria-expanded={abierta}
+        aria-controls={id}
+        onClick={() => setAbierta((a) => !a)}
+      >
+        <span className="salud__rotulo">
+          Salud digital
+          <span className="salud__info" aria-hidden="true">
+            ?
           </span>
-        )}
+        </span>
+        <span className="salud__numero">
+          {mostrado == null ? (
+            <span className="salud__midiendo">Midiendo…</span>
+          ) : (
+            <>
+              <span className="salud__punto" aria-hidden="true" />
+              {mostrado}
+              <small>{amplio ? ' de 100' : '/100'}</small>
+            </>
+          )}
+        </span>
         {subio && (
-          <span className="puntaje__sube" key={subio.clave} aria-hidden="true">
+          <span className="salud__sube" key={subio.clave} aria-hidden="true">
             +{subio.n}
           </span>
         )}
-      </div>
+      </button>
       {/* El "+N" se ve pero no se lee: aquí se anuncia una sola vez, sin robar el foco. */}
       <span className="solo-lector" aria-live="polite">
         {subio && meta != null ? `Tu salud digital subió a ${meta} de 100.` : ''}
       </span>
-    </>
+
+      {abierta && (
+        <div ref={caja} id={id} className="salud-explica" role="dialog" aria-label="Qué es tu salud digital">
+          <p className="salud-explica__titulo">
+            Salud digital: {meta == null ? 'la estamos midiendo' : `${meta} de 100`}
+          </p>
+          <p className="salud-explica__texto">
+            Qué tan bien te encuentran y te ven en internet. Sube cada vez que apruebas algo que resolvieron tus
+            hormiguitas.
+          </p>
+          {puntaje.antes != null && meta != null && (
+            <p className="salud-explica__antes">
+              Cuando empezamos: <strong>{puntaje.antes}</strong> · Hoy: <strong>{meta}</strong>
+            </p>
+          )}
+          {areas.length > 0 && (
+            <ul className="salud-explica__areas">
+              {areas.map((d) => (
+                <li key={d.hormiga} style={{ ['--color-area' as string]: ELENCO[d.hormiga].color }}>
+                  <span className="salud-explica__area">{ELENCO[d.hormiga].area}</span>
+                  <span className="salud-explica__barra" aria-hidden="true">
+                    <span style={{ width: `${d.ahora ?? 0}%` }} />
+                  </span>
+                  <span className="salud-explica__valor">{d.ahora == null ? 'Midiendo' : d.ahora}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {puntaje.faltaRevisar > 0 && (
+            <p className="salud-explica__nota">
+              {puntaje.faltaRevisar === 1
+                ? 'Hay 1 cosa que no pudimos ver; todavía no cuenta.'
+                : `Hay ${puntaje.faltaRevisar} cosas que no pudimos ver; todavía no cuentan.`}
+            </p>
+          )}
+          <button
+            type="button"
+            className="salud-explica__cerrar"
+            onClick={() => {
+              setAbierta(false);
+              boton.current?.focus();
+            }}
+          >
+            Entendido
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

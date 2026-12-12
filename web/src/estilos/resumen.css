@@ -31,12 +31,12 @@
   min-width: 92px;
 }
 .nota-final__rotulo {
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 14px;
   color: var(--texto-2);
 }
 .nota-final__numero {
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 48px;
   line-height: 1;
   font-weight: 700;
@@ -50,7 +50,7 @@
   color: #15803d;
 }
 .nota-final__de {
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 14px;
   color: var(--texto-2);
 }
@@ -90,7 +90,7 @@
   background: #fffaf3;
 }
 .desglose__nombre {
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 15px;
 }
 .desglose__barra {
@@ -142,7 +142,7 @@
   font-size: 16px;
 }
 .cierre__autor {
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 14px;
   color: #92400e;
 }
@@ -186,7 +186,7 @@
   border-radius: 10px;
   background: var(--texto);
   color: #fff;
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 18px;
 }
 .ataque__fila--hecha .ataque__numero {
@@ -202,7 +202,7 @@
   font-size: 15px;
 }
 .ataque__quien {
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 13px;
 }
 .ataque__flecha {
@@ -270,7 +270,7 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-family: var(--fuente-pixel);
+  font-weight: 800;
   font-size: 17px;
   color: #991b1b;
 }
@@ -481,4 +481,184 @@
 .confirmar--neutro {
   border-color: var(--borde);
   background: var(--fondo-suave);
+}
+
+/* ───────────── ¿Qué sigue? (el resumen no es el final) ───────────── */
+
+.sigue {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--tarjeta);
+  border: 2px solid var(--texto);
+}
+.sigue__titulo {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+.sigue__intro {
+  margin: -6px 0 0;
+  font-size: 16px;
+}
+.sigue__bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sigue__equipo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.sigue__hormiga {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 8px 6px 6px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-hormiga) 40%, white);
+  background: color-mix(in srgb, var(--color-hormiga) 7%, white);
+}
+.sigue__nombre {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.sigue__nombre strong {
+  font-size: 15px;
+  font-weight: 800;
+}
+.sigue__nombre span {
+  font-size: 14px;
+  color: var(--texto-2);
+}
+.sigue__hormiga .boton {
+  flex: none;
+}
+.boton.sigue__asesor {
+  background: var(--asesor);
+  border-color: var(--asesor);
+  color: #fff;
+}
+.boton.sigue__asesor:not(:disabled):hover {
+  background: #2f5c8e;
+  border-color: #2f5c8e;
+}
+.sigue__nota {
+  margin: 0;
+  font-size: 14px;
+  color: var(--texto-2);
+}
+.revision {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--fondo-suave);
+  border: 1px solid var(--borde);
+}
+.revision__titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+.revision__plazos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.revision__plazos .boton {
+  flex: 1 1 auto;
+}
+.revision__fecha {
+  margin: 0;
+  font-size: 16px;
+}
+
+/* ───────────── Competencia: aquí te gana / aquí le ganas ───────────── */
+
+.competidor__balance {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.versus {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.versus__fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--fondo-suave);
+  border: 1px solid var(--borde);
+  font-size: 14px;
+}
+.versus__fila--ellos {
+  background: #fff4f2;
+  border-color: #f7c6c0;
+}
+.versus__fila--tu,
+.versus__fila--pronto {
+  background: #f1fbf4;
+  border-color: #b9e3c6;
+}
+.versus__aspecto {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+}
+.versus__ventaja {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 800;
+}
+.versus__fila--ellos .versus__ventaja {
+  color: #b91c1c;
+}
+.versus__fila--tu .versus__ventaja,
+.versus__fila--pronto .versus__ventaja {
+  color: #15803d;
+}
+.versus__lado {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.versus__lado--tu {
+  font-weight: 700;
+}
+.versus__quien {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+@container (max-width: 420px) {
+  .versus__fila {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .versus__aspecto {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    align-items: baseline;
+  }
 }

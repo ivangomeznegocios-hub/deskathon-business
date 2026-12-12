@@ -2,6 +2,9 @@
  * Constructora P1: `historias_guiones`
  * 3 historias verticales (imagen 1080×1920 con marca + texto/idea de sticker)
  * y 2 guiones cortos de video (Reels / TikTok) fáciles de grabar con celular.
+ * Punto 17 de la vuelta del dueño: a lo más 2 guiones, el formato recomendado, la pregunta "¿Quieres salir a
+ * cuadro?" (bloque `opciones`; si no quiere, los guiones van sin su cara: manos, trabajo y voz) y el aviso de que
+ * muy pronto podrá grabarse aquí mismo. Nada se descarga como nota.
  */
 import { z } from 'zod';
 import type { ArchivoRef, BloqueVista, PublicacionVista } from '../../../shared/contrato';
@@ -12,7 +15,6 @@ import {
   cargarFotosReales,
   construirResumenDatos,
   enlaceWhatsapp,
-  guardarArchivoTexto,
   nombreNegocio,
   redesElegidasDelNegocio,
 } from './comun';
@@ -148,8 +150,45 @@ function construirSimulado(ctx: ContextoConstruccion): DatoHistorias {
   };
 }
 
+export const OPCION_A_CUADRO = 'a_cuadro';
+export const OPCION_SIN_CARA = 'sin_cara';
+
+export const AVISO_GRABAR_AQUI = 'Muy pronto vas a poder grabarte aquí mismo con tu guion en pantalla y te entregamos el video editado con tus colores.';
+
+/** ¿Quiere salir a cuadro? La opción de esta vez, lo que pidió con palabras o lo que eligió antes (al rehacer). */
+function eleccionCuadro(ctx: ContextoConstruccion): string | null {
+  const o = ctx.opcionElegida?.trim();
+  if (o === OPCION_A_CUADRO || o === OPCION_SIN_CARA) return o;
+  const pidio = ctx.instruccion ?? '';
+  if (/(no|sin)\s+(quiero\s+)?(salir|aparecer|mi cara|cara)|me da pena/i.test(pidio)) return OPCION_SIN_CARA;
+  const antes = (ctx.anterior?.contenido as { salirACuadro?: string } | null | undefined)?.salirACuadro;
+  return antes === OPCION_A_CUADRO || antes === OPCION_SIN_CARA ? antes : null;
+}
+
+/** Sin su cara: lo que "se ve" con él a cuadro pasa a manos, trabajo y texto en pantalla; lo que dice, a voz. */
+export function sinCara(escenas: { momento: string; seVe: string; seDice: string }[]): { momento: string; seVe: string; seDice: string }[] {
+  return escenas.map((e, i) =>
+    /(^|\s)tú(\s|,|$)|te ves|a cuadro|saludando|sonrisa|tu cara|a la c[aá]mara|dedos|hablas|despid/i.test(e.seVe)
+      ? { ...e, seVe: i === 0 ? 'Tu trabajo o tu lugar, con el título en pantalla.' : i === escenas.length - 1 ? 'El resultado terminado, con tu contacto en pantalla.' : 'Tus manos trabajando, de cerca y con buena luz.' }
+      : e,
+  );
+}
+
+/** Dónde conviene subir los videos: las redes que tiene o le convienen y que sí tienen video corto. */
+function dondeVideo(redes: string[]): string {
+  const con = [
+    /instagram/i.test(redes.join(' ')) ? 'Reels de Instagram' : null,
+    /tiktok/i.test(redes.join(' ')) ? 'TikTok' : null,
+    /facebook/i.test(redes.join(' ')) && !/instagram/i.test(redes.join(' ')) ? 'Reels de Facebook' : null,
+    /youtube/i.test(redes.join(' ')) ? 'Shorts de YouTube' : null,
+  ].filter((x): x is string => Boolean(x));
+  const lista = con.length > 0 ? con : ['Reels de Instagram', 'TikTok'];
+  return lista.length === 1 ? lista[0] : `${lista.slice(0, -1).join(', ')} y ${lista[lista.length - 1]}`;
+}
+
 export const construirHistoriasGuiones: Constructora = async (ctx) => {
   await ctx.avance('Escribiendo tus historias y guiones…', 0.2);
+  const cuadro = eleccionCuadro(ctx);
 
   const nombre = nombreNegocio(ctx);
   const redes = redesElegidasDelNegocio(ctx);
@@ -164,7 +203,8 @@ Reglas:
 - Exactamente 2 guiones de video corto con 3 a 5 escenas claras (momento, qué se ve en cámara, qué se dice en voz natural mexicana).
 - CERO precios inventados, CERO promociones inventadas, CERO horarios inventados, CERO tecnicismos ("hook", "storytelling", "CTA", "engagement", "algoritmo").
 - El consejo para grabar habla solo de cómo grabar (luz, sonido, encuadre, duración): nada de teléfonos ni de otros datos del negocio.
-
+- Escenas cortas: "seVe" máximo 90 caracteres y "seDice" máximo 140, en voz natural.
+${cuadro === OPCION_SIN_CARA ? '- El dueño NO quiere salir a cuadro: en ninguna escena se le ve la cara. Usa sus manos, su trabajo, su lugar y texto en pantalla; lo que se dice va como voz.\n' : cuadro === OPCION_A_CUADRO ? '- El dueño sí quiere salir a cuadro: que hable a la cámara al inicio y al final.\n' : ''}
 ${REGLAS_COMUNES_F}`;
 
   const entrada = construirResumenDatos(ctx, 'Crea las 3 historias y los 2 guiones fáciles de grabar.');
@@ -219,9 +259,10 @@ ${REGLAS_COMUNES_F}`;
         .map((e) => ({ momento: t(e.momento, 36, ''), seVe: t(e.seVe, 220, '', 6), seDice: t(e.seDice, 280, '', 6) }))
         .filter((e) => e.momento && e.seVe && e.seDice)
         .slice(0, 5);
-      if (!g || escenas.length < 3) return r;
-      return { titulo: t(g.titulo, 80, r.titulo, 4), duracion: t(g.duracion, 30, r.duracion), objetivo: t(g.objetivo, 160, r.objetivo, 8), escenas };
-    }),
+      if (!g || escenas.length < 3) return cuadro === OPCION_SIN_CARA ? { ...r, escenas: sinCara(r.escenas) } : r;
+      const listas = { titulo: t(g.titulo, 80, r.titulo, 4), duracion: t(g.duracion, 30, r.duracion), objetivo: t(g.objetivo, 160, r.objetivo, 8), escenas };
+      return cuadro === OPCION_SIN_CARA ? { ...listas, escenas: sinCara(listas.escenas) } : listas;
+    }).slice(0, 2),
     consejoGrabacion: t(consejoIA, 280, respaldo.consejoGrabacion, 15),
   };
 
@@ -278,36 +319,9 @@ ${REGLAS_COMUNES_F}`;
     formato: 'historia',
   }));
 
-  const lineasTxt: string[] = [
-    `HISTORIAS Y GUIONES DE VIDEO CORTO — ${nombre.toUpperCase()}`,
-    '='.repeat(58),
-    '',
-    '=== 3 HISTORIAS EN SECUENCIA ===',
-    ...imagenesHistorias.flatMap(({ arch, hist }, i) => [
-      `${i + 1}. ${hist.orden} (archivo: ${arch.nombre})`,
-      `   Título en imagen: ${hist.tituloImagen}`,
-      `   Sticker sugerido: ${hist.stickerSugerido}`,
-      `   Cómo usarla: ${hist.textoAcompanamiento}`,
-      '',
-    ]),
-    '=== 2 GUIONES DE VIDEO CORTO (REELS / TIKTOK) ===',
-    ...dato.guiones.flatMap((g, i) => [
-      `GUION ${i + 1}: ${g.titulo} (${g.duracion})`,
-      `Objetivo: ${g.objetivo}`,
-      ...g.escenas.map((e) => `  [${e.momento}]\n    Qué se ve: ${e.seVe}\n    Qué dices: "${e.seDice}"`),
-      '',
-    ]),
-    'CONSEJO RÁPIDO PARA GRABAR CON TU CELULAR:',
-    dato.consejoGrabacion,
-    '',
-  ];
+  const miniatura = await crearMiniaturaMarca(ctx, 'miniatura-historias.png', 'Historias y video', '3 historias + 2 guiones');
 
-  const [archivoTxt, miniatura] = await Promise.all([
-    guardarArchivoTexto(ctx, 'historias-y-guiones.txt', lineasTxt.join('\n')),
-    crearMiniaturaMarca(ctx, 'miniatura-historias.png', 'Historias y video', '3 historias + 2 guiones'),
-  ]);
-
-  const archivos: ArchivoRef[] = [...imagenesHistorias.map((r) => r.arch), archivoTxt];
+  const archivos: ArchivoRef[] = imagenesHistorias.map((r) => r.arch);
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
@@ -315,7 +329,7 @@ ${REGLAS_COMUNES_F}`;
     vista.push({
       tipo: 'aviso',
       tono: 'info',
-      texto: 'Las armé con tus colores. Si me pasas fotos de tu trabajo, la encuesta y la invitación se ven todavía mejor con ellas.',
+      texto: 'Van con tus colores. Con fotos de tu trabajo, la encuesta y la invitación se ven todavía mejor.',
     });
   }
 
@@ -325,6 +339,24 @@ ${REGLAS_COMUNES_F}`;
       titulo: 'Tus 3 historias listas (formato vertical)',
       publicaciones: publicacionesHistorias,
     },
+    {
+      tipo: 'campos',
+      titulo: 'Cómo grabarlos',
+      campos: [
+        { etiqueta: 'Formato', valor: 'Video vertical, con tu celular' },
+        { etiqueta: 'Duración', valor: dato.guiones[0]?.duracion ?? '20 a 30 segundos' },
+        { etiqueta: 'Dónde subirlos', valor: dondeVideo(redes) },
+      ],
+    },
+    {
+      tipo: 'opciones',
+      pregunta: '¿Quieres salir a cuadro?',
+      opciones: [
+        { id: OPCION_A_CUADRO, titulo: 'Sí, salgo a cuadro', descripcion: 'Hablas a la cámara al inicio y al final.' },
+        { id: OPCION_SIN_CARA, titulo: 'Prefiero no salir', descripcion: 'Solo tus manos, tu trabajo y tu voz.' },
+      ],
+      elegida: cuadro,
+    },
     ...dato.guiones.map(
       (g): BloqueVista => ({
         tipo: 'guion',
@@ -333,25 +365,21 @@ ${REGLAS_COMUNES_F}`;
         escenas: g.escenas,
       }),
     ),
-    {
-      tipo: 'texto',
-      titulo: 'Consejo para grabar fácil con tu celular',
-      texto: dato.consejoGrabacion,
-    },
+    { tipo: 'texto', titulo: 'Para grabar fácil', texto: dato.consejoGrabacion },
+    { tipo: 'aviso', tono: 'info', texto: AVISO_GRABAR_AQUI },
   );
 
   await ctx.avance('Historias y guiones listos', 1);
 
   return {
     titulo: 'Tus historias y guiones',
-    contenido: { ...dato, usoAmbientacion, deIA: ia.deIA },
+    contenido: { ...dato, usoAmbientacion, deIA: ia.deIA, salirACuadro: cuadro },
     vista,
     archivos,
     miniatura,
     salidas: { descargar: true, conectar: 'no' },
     inspeccion: {
-      rubrica:
-        'Debe incluir 3 historias verticales con imagen de marca y sticker sugerido + 2 guiones cortos fáciles de grabar con celular. Español de México de tú, sin tecnicismos ni datos inventados.',
+      rubrica: `Debe incluir 3 historias verticales con imagen de marca y sticker sugerido + a lo más 2 guiones cortos fáciles de grabar con celular, con el formato recomendado y la pregunta de si quiere salir a cuadro.${cuadro === OPCION_SIN_CARA ? ' El dueño NO quiere salir a cuadro: ninguna escena debe mostrar su cara.' : ''} Español de México de tú, sin tecnicismos ni datos inventados.`,
     },
   };
 };

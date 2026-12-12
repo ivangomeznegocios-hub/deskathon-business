@@ -180,6 +180,24 @@ function pintarTierra(ctx: Ctx, mapa: Mapa): void {
   }
 }
 
+/**
+ * A4 · Franjas de tierra por departamento (vuelta del dueño): cada túnel vive en su franja, una más oscura y
+ * otra más clara, con una rayita de "piso" arriba. El letrero con su nombre lo pone la capa de botones.
+ */
+function pintarBandas(ctx: Ctx, mapa: Mapa): void {
+  mapa.ramas.forEach((r, i) => {
+    const y0 = i === 0 ? r.y0 - 4 : mapa.ramas[i - 1].y1 + 1;
+    const y1 = r.y1 + 1;
+    if (y1 <= y0) return;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(26, 12, 5, 0.16)' : 'rgba(255, 236, 210, 0.10)';
+    ctx.fillRect(0, y0, mapa.ancho, y1 - y0);
+    ctx.fillStyle = 'rgba(26, 12, 5, 0.38)';
+    ctx.fillRect(0, y0, mapa.ancho, 1);
+    ctx.fillStyle = 'rgba(255, 236, 210, 0.18)';
+    ctx.fillRect(0, y0 + 1, mapa.ancho, 1);
+  });
+}
+
 function pintarPasto(ctx: Ctx, mapa: Mapa): void {
   const { ancho, cielo, suelo } = mapa;
   rect(ctx, 0, cielo, ancho, suelo - cielo, MUNDO.pasto);
@@ -299,6 +317,7 @@ export function crearFondo(mapa: Mapa): HTMLCanvasElement {
   ctx.imageSmoothingEnabled = false;
   // El cielo queda transparente: se pinta aparte para que las nubes pasen DETRÁS de la caseta y el montículo.
   pintarTierra(ctx, mapa);
+  pintarBandas(ctx, mapa);
   pintarPasto(ctx, mapa);
   pintarMonticulo(ctx, mapa);
   pintarCaseta(ctx, mapa);
@@ -524,19 +543,12 @@ export function pintarCamara(ctx: Ctx, mapa: Mapa, u: CamaraUbicada, c: Camara, 
     rect(ctx, mf.x, mf.y, mf.w, mf.h, '#FFFFFF');
   }
 
-  // Barra de avance pixel.
-  if (c.progreso != null && (c.estado === 'construyendo' || c.estado === 'revisando')) {
-    const bw = Math.min(30, w - 16);
-    const bx = Math.round(x + (w - bw) / 2);
-    const by = u.piso - 6;
-    rect(ctx, bx - 1, by - 1, bw + 2, 4, '#3A2414');
-    rect(ctx, bx, by, bw, 2, '#E9DCCB');
-    rect(ctx, bx, by, Math.round(bw * Math.max(0, Math.min(1, c.progreso))), 2, c.estado === 'construyendo' ? o.acento : SEMAFORO.azulSuave);
-  }
+  // A4 · La barra de avance, el "?" grande, el "¿Te gusta?" y la estrella con "Terminada" ya no se pintan aquí:
+  // van en la capa de botones (Hormiguero.tsx), con letra legible y del tamaño que pidió el dueño.
 
-  // Insignia de estado (forma + color + ícono). Si te espera, la insignia flota en su globito.
+  // Insignia de estado (forma + color + ícono). Lo que te espera o ya quedó lleva su marca grande arriba.
   const icono = iconoDeCamara(c);
-  if (icono !== 'esperando' && icono !== 'necesita') {
+  if (icono !== 'esperando' && icono !== 'necesita' && icono !== 'listo') {
     const ix = u.lado === 1 ? x + 3 : x + w - 14;
     ctx.drawImage(spriteIcono(icono, o.acento), ix, y + 4);
   }

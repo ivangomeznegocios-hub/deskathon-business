@@ -1,0 +1,910 @@
+/*
+ * ELEMENTOS FIJOS (carril A4): barra de arriba, avance del equipo, salud digital, dock y píldora guía.
+ * La importan sus componentes (Barra.tsx, Dock.tsx, Guia.tsx); antes vivían en disposicion.css.
+ * Letra: los tokens de A5 (--fuente-titulo y --fuente-numero con peso 800). Nada de letra de pixeles.
+ * Las animaciones van SIEMPRE (vuelta del dueño): ni "Modo tranquilo" ni la preferencia del sistema las apagan.
+ * Las animaciones llevan el prefijo fj- para no depender de las de otras hojas.
+ */
+
+/* ═══════════════ Barra superior ═══════════════ */
+
+.barra {
+  flex: none;
+  position: relative;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--alto-barra, 56px);
+  padding: 0 10px 0 12px;
+  background: var(--tarjeta);
+  border-bottom: 1px solid var(--borde);
+}
+.barra__marca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.marca-pixel {
+  image-rendering: pixelated;
+  flex: none;
+}
+.barra__marca-texto {
+  font-family: var(--fuente-titulo);
+  font-size: 20px;
+  font-weight: var(--peso-titulo, 800);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.barra__marca-texto small {
+  font-family: var(--fuente);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--texto-2);
+  letter-spacing: 0;
+}
+.app--celular .barra__marca-texto small {
+  display: none;
+}
+.barra__separador {
+  flex: none;
+  width: 1px;
+  height: 26px;
+  background: var(--borde);
+}
+.barra__negocio {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  font-weight: var(--peso-titulo, 800);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app--inicio .barra__negocio {
+  display: none;
+}
+.barra__medidores {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.barra__botones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.barra__boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--tarjeta);
+  color: var(--texto);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion);
+}
+.barra__boton:hover {
+  background: #fff7ec;
+}
+.barra__boton--activo {
+  background: #fff1dc;
+  border-color: var(--gerenta);
+}
+.barra__boton--resumen {
+  background: var(--texto);
+  border-color: var(--texto);
+  color: #fffdf9;
+}
+.barra__boton--resumen:hover {
+  background: #3b3335;
+}
+.barra__boton--resumen.barra__boton--activo {
+  background: #fff1dc;
+  border-color: var(--gerenta);
+  color: var(--texto);
+}
+
+/* Celular: el nombre del negocio va primero (dos renglones); la hormiguita de la marca solo en el inicio. */
+.app--celular .barra {
+  gap: 6px;
+  padding: 0 8px 0 10px;
+}
+.app--celular.app--activa .barra__marca {
+  display: none;
+}
+.app--celular.app--activa .barra__negocio {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.app--celular .barra__medidores {
+  gap: 5px;
+}
+.app--celular .barra__boton {
+  padding: 0 11px;
+}
+
+/* ───────────── Avance del equipo NN % ───────────── */
+
+.avance {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 4px;
+  min-height: 44px;
+  padding: 5px 11px 6px;
+  border-radius: 12px;
+  background: var(--fondo-suave);
+  border: 1px solid var(--borde);
+}
+.avance__rotulo {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto-2);
+  white-space: nowrap;
+}
+.avance__numero {
+  font-family: var(--fuente-numero);
+  font-size: 20px;
+  font-weight: var(--peso-numero, 800);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+}
+.avance__numero small {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--texto-2);
+}
+.avance__barra {
+  grid-column: 1 / -1;
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: #eadfce;
+  overflow: hidden;
+}
+.avance__barra span {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #f59e0b, #16a34a);
+  overflow: hidden;
+  transition: width 700ms ease;
+}
+/* Rayitas que caminan: el equipo sigue trabajando. */
+.avance__barra span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.38) 0 5px, transparent 5px 10px);
+  background-size: 14.14px 100%;
+  animation: fj-rayas 0.9s linear infinite;
+}
+.avance--completo .avance__barra span::after {
+  display: none;
+}
+.app--celular .avance {
+  grid-template-columns: auto;
+  justify-items: center;
+  row-gap: 2px;
+  min-height: 0;
+  padding: 3px 8px 4px;
+}
+.app--celular .avance__numero {
+  font-size: 17px;
+}
+.app--celular .avance__barra {
+  width: 100%;
+  height: 4px;
+}
+
+/* ───────────── Salud digital NN de 100 (se toca para ver qué es) ───────────── */
+
+/* Sin posición propia: la tarjetita se acomoda contra la barra completa (cabe en el celular). */
+.salud-caja {
+  flex: none;
+}
+.salud {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  row-gap: 3px;
+  min-height: 44px;
+  margin: 0;
+  padding: 5px 11px 6px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--fondo-suave);
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion);
+}
+.salud:hover {
+  background: #fff7ec;
+}
+.salud[aria-expanded='true'] {
+  background: #fff1dc;
+  border-color: var(--gerenta);
+}
+.salud__rotulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto-2);
+  white-space: nowrap;
+}
+.salud__info {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--texto-2);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.salud__numero {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--fuente-numero);
+  font-size: 20px;
+  font-weight: var(--peso-numero, 800);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+.salud__numero small {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--texto-2);
+  white-space: pre;
+}
+.salud__punto {
+  align-self: center;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--gris);
+}
+.salud--bien .salud__punto {
+  background: var(--verde);
+}
+.salud--medio .salud__punto {
+  background: var(--ambar);
+}
+.salud--bajo .salud__punto {
+  background: var(--rojo);
+}
+.salud__midiendo {
+  font-family: var(--fuente);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.salud--subio {
+  animation: fj-destello 1s ease-out;
+}
+.salud__sube {
+  position: absolute;
+  z-index: 2;
+  right: -6px;
+  top: -5px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: #15803d;
+  color: #fff;
+  font-family: var(--fuente-numero);
+  font-size: 13px;
+  font-weight: 800;
+  animation: fj-subir 2.4s ease-out forwards;
+  pointer-events: none;
+}
+.app--celular .salud__sube {
+  top: auto;
+  bottom: -12px;
+}
+.app--celular .salud {
+  justify-items: center;
+  row-gap: 2px;
+  padding: 3px 8px 4px;
+}
+.app--celular .salud__info {
+  display: none;
+}
+.app--celular .salud__numero {
+  font-size: 17px;
+}
+.app--celular .salud__numero small {
+  font-size: 13px;
+}
+
+.salud-explica {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  z-index: 40;
+  width: min(360px, calc(100% - 16px));
+  padding: 14px 16px 16px;
+  background: var(--tarjeta);
+  border: 1px solid var(--borde);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(35, 31, 32, 0.2);
+  color: var(--texto);
+  animation: fj-aparecer 220ms ease-out;
+}
+.salud-explica__titulo {
+  margin: 0 0 6px;
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  font-weight: var(--peso-titulo, 800);
+}
+.salud-explica__texto {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--texto-2);
+}
+.salud-explica__antes {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.salud-explica__antes strong {
+  font-family: var(--fuente-numero);
+  font-weight: 800;
+}
+.salud-explica__areas {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.salud-explica__areas li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 58px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.salud-explica__area {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.salud-explica__barra {
+  height: 8px;
+  border-radius: 4px;
+  background: #eadfce;
+  overflow: hidden;
+}
+.salud-explica__barra span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--color-area, var(--verde));
+}
+.salud-explica__valor {
+  text-align: right;
+  font-family: var(--fuente-numero);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.salud-explica__nota {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--texto-2);
+}
+.salud-explica__cerrar {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--texto);
+  color: #fffdf9;
+  font-size: 15px;
+  font-weight: 700;
+}
+.salud-explica__cerrar:hover {
+  background: #3b3335;
+}
+
+/* Pantallas muy angostas: los rótulos cortos para que el nombre del negocio siga cabiendo. */
+@media (max-width: 370px) {
+  .app--celular .barra__boton {
+    padding: 0 9px;
+    font-size: 14px;
+  }
+  .app--celular .avance,
+  .app--celular .salud {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+
+/* ═══════════════ Dock: luz y porcentaje de cada hormiguita ═══════════════ */
+
+.dock {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dock::-webkit-scrollbar {
+  display: none;
+}
+.dock__lista {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-width: min-content;
+  margin: 0;
+  padding: 6px 8px;
+  list-style: none;
+}
+.dock__boton {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 58px;
+  min-height: 60px;
+  padding: 7px 6px 6px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--texto);
+  transition:
+    background-color var(--transicion),
+    box-shadow var(--transicion);
+}
+.dock__boton:hover {
+  background: #f6efe4;
+}
+.dock__boton--elegida,
+.dock__boton--elegida:hover {
+  background: color-mix(in srgb, var(--color-hormiga) 13%, white);
+  box-shadow: inset 0 0 0 2px var(--color-hormiga);
+}
+.dock__retrato {
+  position: relative;
+  display: inline-flex;
+}
+/* La luz: un marco alrededor del retrato que parpadea, brilla o se queda dorado. */
+.dock__luz {
+  position: absolute;
+  inset: -4px;
+  border-radius: 12px;
+  pointer-events: none;
+}
+.dock__boton--te_necesita .dock__luz {
+  background: rgba(217, 119, 6, 0.14);
+  box-shadow: 0 0 0 3px var(--ambar);
+  animation: fj-parpadea 1s steps(1, end) infinite;
+}
+.dock__boton--listo_para_ver .dock__luz {
+  background: rgba(22, 163, 74, 0.12);
+  box-shadow: 0 0 0 3px #16a34a;
+  animation: fj-brilla 1.6s ease-in-out infinite;
+}
+.dock__boton--termino .dock__luz {
+  box-shadow: 0 0 0 2px #e0a100;
+}
+.dock__textos {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.dock__nombre {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--fuente-titulo);
+  font-size: 13px;
+  font-weight: var(--peso-titulo, 800);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.dock__estado {
+  font-size: 13px;
+  color: var(--texto-2);
+  white-space: nowrap;
+}
+.dock__porcentaje {
+  font-family: var(--fuente-numero);
+  font-weight: var(--peso-numero, 800);
+  font-variant-numeric: tabular-nums;
+  color: var(--texto-2);
+}
+.dock__progreso {
+  display: block;
+  width: 100%;
+  min-width: 64px;
+  height: 5px;
+  border-radius: 3px;
+  background: #ede3d6;
+  overflow: hidden;
+}
+.dock__progreso span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-hormiga);
+  transition: width 600ms ease;
+}
+/* Celular: el porcentaje va en una pastillita sobre el borde del retrato (no agranda el dock). */
+.dock__pastilla {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  z-index: 1;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--borde);
+  font-family: var(--fuente-numero);
+  font-size: 12px;
+  font-weight: var(--peso-numero, 800);
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  color: var(--texto);
+  white-space: nowrap;
+}
+.dock__boton--termino .dock__pastilla {
+  background: #fff7d6;
+  box-shadow: 0 0 0 1px #f5d77a;
+}
+
+.dock__globito,
+.dock__listo,
+.dock__estrella,
+.dock__engrane {
+  position: absolute;
+  top: -8px;
+  right: -10px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+}
+.dock__globito {
+  background: var(--ambar);
+  color: #fff;
+  font-family: var(--fuente-titulo);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  animation: fj-late 1s ease-in-out infinite;
+}
+.dock__listo {
+  background: #16a34a;
+  color: #fff;
+  animation: fj-late 1.6s ease-in-out infinite;
+}
+.dock__estrella {
+  width: 24px;
+  height: 24px;
+  background: #fff7d6;
+  color: #e0a100;
+  box-shadow: 0 0 0 1px #f5d77a;
+  animation: fj-estrella 2.4s ease-in-out infinite;
+}
+.dock__engrane {
+  top: auto;
+  bottom: -5px;
+  right: -9px;
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  color: var(--color-hormiga);
+  box-shadow: 0 0 0 1px var(--borde);
+}
+.dock__engrane-gira {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: fj-gira 2.4s linear infinite;
+}
+.dock__item--nueva .dock__boton {
+  animation: fj-brinco 460ms ease-out;
+}
+
+/* H-29 · En celular caben las 6 hormiguitas sin deslizar: menos relleno y nombres un poco más chicos (el
+   retrato con su accesorio y color es lo que las distingue; el nombre completo va en su etiqueta). */
+.app--celular .dock__lista {
+  justify-content: space-between;
+  gap: 0;
+  padding: 5px 2px 5px;
+}
+.app--celular .dock__boton {
+  min-width: 44px;
+  gap: 10px;
+  padding: 7px 1px 5px;
+}
+/* En el celular el engrane sube a la esquina de arriba: abajo va la pastilla del porcentaje. */
+.app--celular .dock__engrane {
+  top: -8px;
+  bottom: auto;
+}
+/* Letra que se lea (13 px): "Infraestructura" sale como "Infra" y cada botón mide lo que su nombre, así caben las
+   seis. En pantallas muy angostas baja un punto. */
+.app--celular .dock__nombre {
+  font-size: 13px;
+}
+@media (max-width: 370px) {
+  .app--celular .dock__nombre {
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+}
+
+.app--amplio .dock__boton {
+  flex-direction: row;
+  gap: 12px;
+  min-height: 56px;
+  padding: 7px 14px 7px 10px;
+}
+.app--amplio .dock__textos {
+  align-items: flex-start;
+}
+.app--amplio .dock__nombre {
+  font-size: 15px;
+}
+.app--amplio .dock__porcentaje {
+  font-size: 15px;
+}
+
+/* ═══════════════ Píldora guía ═══════════════ */
+
+.guia {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  background: #fff8e8;
+  border: 2px solid #f3d9a4;
+  border-radius: 18px;
+  box-shadow: var(--sombra);
+}
+/* Cuando alguien te necesita o tiene algo listo, la píldora llama: más color y un brillo que late. */
+.guia--llama {
+  background: #fff0cc;
+  border-color: var(--gerenta);
+  animation: fj-llama 1.8s ease-out infinite;
+}
+.app--celular .guia {
+  margin: 6px 8px 0;
+  border-radius: 14px;
+}
+/* H-21 · Con el cajón arriba, la píldora ocupa a lo más dos renglones para dejarle lugar a la ficha (el botón
+   lleva a lo que pide; el texto completo sigue ahí para los lectores de pantalla). */
+.app--celular[data-cajon='abierto'] .guia {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.app--celular[data-cajon='abierto'] .guia__frase {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.guia__retrato {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+.guia__bandera {
+  position: absolute;
+  top: -12px;
+  right: -8px;
+  transform-origin: 1px 19px;
+  animation: fj-ondea 0.5s ease-in-out infinite alternate;
+}
+.guia__texto {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.guia--llama .guia__texto {
+  font-weight: 700;
+}
+.app--amplio .guia__texto {
+  font-size: 16px;
+}
+.guia__frase {
+  display: block;
+  animation: fj-entra 380ms ease-out;
+}
+.guia__boton {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--texto);
+  color: #fffdf9;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.guia__boton:hover {
+  background: #3b3335;
+}
+.guia--llama .guia__boton {
+  background: #b45309;
+}
+.guia--llama .guia__boton:hover {
+  background: #92400e;
+}
+
+/* ═══════════════ Animaciones (siempre encendidas) ═══════════════ */
+
+@keyframes fj-rayas {
+  to {
+    background-position: 14.14px 0;
+  }
+}
+@keyframes fj-parpadea {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+@keyframes fj-brilla {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px #16a34a,
+      0 0 4px 1px rgba(22, 163, 74, 0.3);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px #16a34a,
+      0 0 16px 6px rgba(22, 163, 74, 0.7);
+  }
+}
+@keyframes fj-late {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.2);
+  }
+}
+@keyframes fj-estrella {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(-14deg) scale(1.14);
+  }
+}
+@keyframes fj-gira {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fj-brinco {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.04);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes fj-destello {
+  0% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(22, 163, 74, 0);
+  }
+}
+@keyframes fj-subir {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  15% {
+    opacity: 1;
+    transform: none;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes fj-aparecer {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fj-entra {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fj-ondea {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(10deg);
+  }
+}
+@keyframes fj-llama {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(245, 158, 11, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}

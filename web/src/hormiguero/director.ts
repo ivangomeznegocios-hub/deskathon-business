@@ -10,11 +10,17 @@
 import type { Camara, ClaveHormiga, ClaveRama, EstadoNegocio } from '../../../shared/contrato';
 import { RAMAS } from '../../../shared/contrato';
 import type { Vista } from '../estado';
-import { esquinas, globitoIcono, halo, pintarCamara, pintarCielo, pintarPozo, pintarRama, rect, spriteHormiga, type Ctx } from './dibujo';
+import { esquinas, halo, pintarCamara, pintarCielo, pintarPozo, pintarRama, rect, spriteHormiga, type Ctx } from './dibujo';
 import type { CamaraUbicada, Mapa, RamaUbicada } from './escenario';
 import { ACENTO, MUNDO } from './paleta';
 import { CUADROS, type NombrePose } from './sprites';
 import { registrarLlegadas, relojLlegadas } from '../ui/llegadas';
+
+/** ¿Alguien necesita al dueño o tiene algo listo? (misma regla que la píldora de la guía). */
+export function gerentaLlama(estado: EstadoNegocio | null): boolean {
+  if (!estado || estado.negocio.etapa === 'platica') return false;
+  return estado.hormigas.some((h) => h.clave !== 'gerenta' && h.activada === true && (h.estado === 'te_necesita' || h.estado === 'listo_para_ver'));
+}
 
 export type Accion =
   | 'aparecer'
@@ -31,7 +37,8 @@ export type Accion =
   | 'lupa'
   | 'silbato'
   | 'senalar'
-  | 'trofeo';
+  | 'trofeo'
+  | 'bandera';
 
 interface Punto {
   x: number;
@@ -93,16 +100,18 @@ export interface GloboVisible {
   x: number;
   y: number;
   texto: string;
+  /** La frase viva de la Gerenta mientras trabaja ("Buscando tu negocio…"), no una pregunta. */
+  viva?: boolean;
 }
 
 const HORIZONTAL = 26;
 const VERTICAL = 90;
 
 /** Globito de dos palabras según lo que espera (documento §4A.5). */
-function textoGlobo(c: Camara): string {
-  if (c.necesita) return '¿Me ayudas?';
-  const creativos = ['marca.logo', 'marca.colores', 'marca.textos', 'marca.plantillas', 'marca.manual', 'redes.contenido', 'redes.frecuencia', 'redes.perfiles', 'redes.historias', 'infra.pagina', 'infra.cotizador', 'infra.liga', 'publicidad.anuncios'];
-  return creativos.includes(c.clave) ? '¿Te gusta?' : '¡Listo!';
+export function textoGlobo(c: Camara): string {
+  // Vuelta del dueño §1.8: lo que está listo para ver siempre dice «¿Te gusta?» (antes, lo que no era creativo
+  // decía «¡Listo!» y se confundía con «Terminada»).
+  return c.necesita ? '¿Me ayudas?' : '¿Te gusta?';
 }
 
 export class Director {
@@ -110,6 +119,10 @@ export class Director {
   estado: EstadoNegocio | null = null;
   vista: Vista | null = null;
   tranquilo = false;
+  /** A4 · Hormiguita que se está presentando (saluda en su nido con "¡Hola!"). La pone Hormiguero.tsx. */
+  presentando: ClaveRama | null = null;
+  /** Hora del último cuadro: para que el trabajo vaya en bucle entre habitaciones. */
+  private reloj = 0;
   actores = new Map<ClaveHormiga, Actor>();
   excavaciones = new Map<ClaveRama, Excavacion>();
   particulas: Particula[] = [];
@@ -301,6 +314,8 @@ export class Director {
       let accion: Accion = 'parado';
       if (!estado) accion = 'saludar';
       else if (this.fiesta()) accion = 'celebrar';
+      // A4 · Ondea su bandera cuando alguien te necesita o tiene algo listo (tocarla lleva ahí).
+      else if (gerentaLlama(estado)) accion = 'bandera';
       else if (estado.actividad.gerenta) accion = 'lupa';
       else if (estado.negocio.etapa === 'platica') accion = 'anotar';
       else if (!this.vista?.bajo) accion = 'senalar';
@@ -316,6 +331,7 @@ export class Director {
     const nido = { x: rama.nido.x + rama.nido.w / 2 + 2, y: rama.nidoPiso, dir: 1 as const };
     if (!estado) return { ...nido, accion: 'parado', globo: null, camaraId: null };
     if (this.fiesta()) return { ...nido, accion: 'celebrar', globo: null, camaraId: null };
+    if (this.presentando === clave) return { ...nido, accion: 'esperar', globo: '¡Hola!', camaraId: null };
     const suyas = estado.camaras.filter((c) => c.hormiga === clave).sort((x, y) => x.orden - y.orden);
     const en = (c: Camara, accion: Accion, globo: string | null): Meta => {
       const u = mapa.camaras.get(c.id) as CamaraUbicada;
@@ -324,9 +340,12 @@ export class Director {
     const necesita = suyas.find((c) => c.necesita && c.estado !== 'omitido' && c.estado !== 'listo');
     if (necesita && mapa.camaras.has(necesita.id)) return en(necesita, 'esperar', '¿Me ayudas?');
     const trabajando = suyas.filter((c) => c.estado === 'revisando' || c.estado === 'construyendo');
-    if (trabajando.length && mapa.camaras.has(trabajando[0].id)) return en(trabajando[0], 'trabajar', null);
+    // A4 · Trabajo en bucle: si revisa o construye varias a la vez, camina de una a otra (nunca salta).
+    const enMapa = trabajando.filter((c) => mapa.camaras.has(c.id));
+    if (enMapa.length) return en(enMapa[Math.floor(this.reloj / 6500) % enMapa.length], 'trabajar', null);
     const espera = suyas.find((c) => c.estado === 'esperando_visto_bueno');
-    if (espera && mapa.camaras.has(espera.id)) return en(espera, 'esperar', textoGlobo(espera));
+    // A4 · Sin globito: la habitación ya trae su marca grande ("¿Te gusta?" o "¡Listo!").
+    if (espera && mapa.camaras.has(espera.id)) return en(espera, 'esperar', null);
     const h = estado.hormigas.find((x) => x.clave === clave);
     if (h?.estado === 'termino') return { ...nido, accion: 'cafe', globo: null, camaraId: null };
     return { ...nido, accion: 'parado', globo: null, camaraId: null };
@@ -363,6 +382,7 @@ export class Director {
 
   /** Mueve todo. Devuelve true si algo sigue animándose (hay que seguir pintando). */
   avanzar(ahora: number): boolean {
+    this.reloj = ahora;
     const mapa = this.mapa;
     if (!mapa) return false;
     const dt = Math.min(0.1, Math.max(0, (ahora - (this.ultimoT || ahora)) / 1000));
@@ -504,6 +524,17 @@ export class Director {
     }
   }
 
+  /** A4 · ¡fum! al desbloquear un túnel en la presentación: nubecita, letrero y confeti en su nido. */
+  desbloquear(clave: ClaveRama, ahora: number): void {
+    const rama = this.rama(clave);
+    if (!rama) return;
+    const x = rama.nido.x + rama.nido.w / 2;
+    const y = rama.nido.y + rama.nido.h / 2;
+    this.humo(x, y);
+    this.pop('fum', x, rama.nido.y - 6, ahora);
+    this.confeti(x, y, ahora);
+  }
+
   /* ───────────── Partículas ───────────── */
 
   private pop(texto: 'fum' | 'pum', x: number, y: number, ahora: number): void {
@@ -608,6 +639,12 @@ export class Director {
   globos(): GloboVisible[] {
     const lista: GloboVisible[] = [];
     for (const a of this.actores.values()) {
+      // A4 · La Gerenta trabaja en su escritorio con su frase viva (vuelta del dueño §1.2).
+      if (a.clave === 'gerenta') {
+        const frase = a.accion === 'lupa' && !a.ruta.length ? this.estado?.actividad.gerenta?.trim() : null;
+        if (frase) lista.push({ clave: a.clave, x: a.x, y: a.y - 30, texto: frase, viva: true });
+        continue;
+      }
       if (a.accion !== 'esperar' || !a.meta?.globo || a.ruta.length) continue;
       lista.push({ clave: a.clave, x: a.x, y: a.y - 30, texto: a.meta.globo });
     }
@@ -771,11 +808,7 @@ export class Director {
         const aparicion = ex.fase === 'lista' ? 1 : Math.max(0, Math.min(1, (progreso * maxLargo - u.distancia + 6) / 10));
         if (aparicion <= 0) continue;
         this.pintarSala(ctx, u, c, aparicion, paso, fiesta, ACENTO[rama.clave].base);
-        if (aparicion >= 1 && (c.estado === 'esperando_visto_bueno' || (c.necesita && c.estado !== 'omitido' && c.estado !== 'listo'))) {
-          const flota = this.tranquilo ? 0 : Math.round(Math.sin(ahora / 300 + u.sala.x) * 1.5);
-          const gx = u.lado === 1 ? u.sala.x + u.sala.w - 17 : u.sala.x + 2;
-          globitoIcono(ctx, gx, u.sala.y - 7 + flota, c.necesita ? 'necesita' : 'esperando');
-        }
+        // A4 · El "?" y el "¿Te gusta?" de cada habitación ya van grandes en la capa de botones.
       }
       // Rama elegida: marquito alrededor del nido.
       if (vista.hormiga === rama.clave && !vista.camaraId && ex.fase === 'lista') {
@@ -867,6 +900,8 @@ export class Director {
         return { pose: 'silbato', cuadro: q(5, 2) };
       case 'senalar':
         return { pose: 'senalar', cuadro: q(2, 2) };
+      case 'bandera':
+        return { pose: 'bandera', cuadro: q(4, 2) };
       default: {
         if (a.clave === 'gerenta' && this.vista?.bajo && !this.tranquilo) {
           // Revisa su portapapeles y de vez en cuando señala hacia los túneles.

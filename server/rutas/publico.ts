@@ -2,6 +2,8 @@
  * CARRIL D: este archivo es tuyo. Sitios públicos del negocio:
  *   GET /s/borrador/:entregableId   borrador privado de la landing (vista previa)
  *   GET /s/:slug                    landing publicada (solo con la confirmación final del dueño)
+ *   GET /s/:slug/cotizador          solo el cotizador publicado, para insertarlo en la página propia del dueño
+ *   GET /s/borrador/:id/cotizador   vista previa de ese cotizador
  *   GET /l/borrador/:entregableId   borrador de la liga única
  *   GET /l/:slug                    liga única publicada
  *   GET /recursos/fuentes/:archivo  fuentes locales .woff2/.woff para las landings
@@ -50,8 +52,8 @@ function esContenidoLiga(x: unknown): x is ContenidoLigaUnica {
   return typeof o.nombre === 'string' && typeof o.subtitulo === 'string' && Array.isArray(o.enlaces);
 }
 
-function responderHtml(c: Context, html: string, estado: 200 | 404 | 503, borrador: boolean): Response {
-  const headers = cabecerasSeguridadHtml({ borrador });
+function responderHtml(c: Context, html: string, estado: 200 | 404 | 503, borrador: boolean, incrustable = false): Response {
+  const headers = cabecerasSeguridadHtml({ borrador, incrustable });
   for (const [clave, valor] of Object.entries(headers)) {
     c.header(clave, valor);
   }
@@ -73,6 +75,7 @@ function renderizarSitio(
   esperado: 'landing' | 'liga_unica',
   borrador: boolean,
   rutaPublica: string | null,
+  soloCotizador = false,
 ): Response {
   if (!sitio) {
     return responderHtml(c, dibujarPagina404(borrador ? 'borrador' : esperado), 404, true);
@@ -91,8 +94,8 @@ function renderizarSitio(
     if (!esContenidoLanding(sitio.contenido)) {
       return responderHtml(c, dibujarPagina404(borrador ? 'borrador' : 'landing'), 404, true);
     }
-    const html = dibujarLanding(sitio.contenido, sitio.kit, sitio.negocio, { borrador, urlCanonico });
-    return responderHtml(c, html, 200, borrador);
+    const html = dibujarLanding(sitio.contenido, sitio.kit, sitio.negocio, { borrador, urlCanonico, soloCotizador });
+    return responderHtml(c, html, 200, borrador, soloCotizador);
   }
 
   if (!esContenidoLiga(sitio.contenido)) {
@@ -150,6 +153,23 @@ export function crearRutasPublicas(obtenerNucleo: ProveedorNucleoPublico): Hono 
     const version = parsearVersion(c.req.query('v'));
     const sitio = await nucleo.leerBorrador(id, version);
     return renderizarSitio(c, sitio, 'landing', true, null);
+  }));
+
+  /* ── Vista previa del cotizador solo: GET /s/borrador/:entregableId/cotizador ── */
+  router.get('/s/borrador/:entregableId/cotizador', (c) => conRedDeSeguridad(c, async () => {
+    const nucleo = await obtenerNucleo();
+    if (!nucleo) return responderHtml(c, dibujarPagina404('borrador'), 404, true);
+    const sitio = await nucleo.leerBorrador(c.req.param('entregableId'), parsearVersion(c.req.query('v')));
+    return renderizarSitio(c, sitio, 'landing', true, null, true);
+  }));
+
+  /* ── Cotizador publicado, para insertarlo en otra página: GET /s/:slug/cotizador ── */
+  router.get('/s/:slug/cotizador', (c) => conRedDeSeguridad(c, async () => {
+    const nucleo = await obtenerNucleo();
+    if (!nucleo) return responderHtml(c, dibujarPagina404('landing'), 404, true);
+    const slug = c.req.param('slug').trim().toLowerCase();
+    const sitio = await nucleo.leerPublicado(slug, 'landing');
+    return renderizarSitio(c, sitio, 'landing', false, `/s/${encodeURIComponent(slug)}/cotizador`, true);
   }));
 
   /* ── Landing publicada: GET /s/:slug ── */

@@ -44,8 +44,8 @@ export const clienteHttp: ClienteApi = {
   leerEstado: (id) => pedir(n(id)),
   leerEventos: (id, desde) => pedir(`${n(id)}/eventos?desde=${desde}`),
   enviarMensaje: (id, m) => pedir(`${n(id)}/mensajes`, json('POST', m)),
-  confirmarActivo: async (id, activoId, confirmado) => {
-    await pedir(`${n(id)}/activos/${encodeURIComponent(activoId)}`, json('POST', { confirmado }));
+  confirmarActivo: async (id, activoId, confirmado, o) => {
+    await pedir(`${n(id)}/activos/${encodeURIComponent(activoId)}`, json('POST', o?.turno === false ? { confirmado, turno: false } : { confirmado }));
   },
   subirArchivo: (id, archivo, nombre) => {
     const forma = new FormData();
@@ -61,6 +61,12 @@ export const clienteHttp: ClienteApi = {
   },
   accionCamara: async (id, camaraId, a) => {
     await pedir(`${n(id)}/camaras/${encodeURIComponent(camaraId)}/accion`, json('POST', a));
+  },
+  cambiarTarea: async (id, tareaId, c) => {
+    await pedir(`${n(id)}/tareas/${encodeURIComponent(tareaId)}`, json('POST', c));
+  },
+  programarRevision: async (id, fecha) => {
+    await pedir(`${n(id)}/seguimiento`, json('POST', { proximaRevision: fecha }));
   },
   pedirResumen: async (id) => {
     await pedir(`${n(id)}/resumen`, json('POST', {}));

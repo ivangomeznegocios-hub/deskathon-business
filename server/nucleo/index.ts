@@ -11,7 +11,7 @@
  *
  * Dueño: coordinador.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   HORMIGAS,
   esRama,
@@ -20,23 +20,26 @@ import {
   type ArchivoRef,
   type AsesorItem,
   type Camara,
+  type CambioTarea,
   type ClaveHormiga,
   type Competidor,
   type DatosEvento,
   type EstadoNegocio,
+  type EstadoTarea,
   type Evento,
   type Hormiga,
   type MensajeVisible,
   type Negocio,
+  type Tarea,
   type TipoActivo,
   type TipoEntregable,
   type TipoEvento,
 } from '../../shared/contrato';
-import { aplicarEvento, estadoVacio } from '../../shared/reductor';
+import { aplicarEvento, estadoVacio, normalizarEstado } from '../../shared/reductor';
 import { calcularEstadoHormiga, calcularGuia, calcularOrdenAtaque, calcularPuntaje } from '../../shared/reglas';
 import { db, j, type Conexion } from '../db';
 import type { MensajeIA } from '../ia/tipos';
-import type { Archivos, FilaNegocio, KitMarca, Lecturas, Nucleo, PerfilNegocio, SitioGuardado } from '../tipos';
+import type { Archivos, FilaNegocio, KitMarca, Lecturas, Nucleo, PerfilNegocio, SitioGuardado, TareaNueva } from '../tipos';
 import { normalizarUrl } from './evidencia';
 import { kitNeutro, mezclarKit } from './kit';
 
@@ -194,7 +197,7 @@ function recalcular(m: Mutacion): void {
     }
     const suyas = m.estado.camaras.filter((c) => c.hormiga === clave);
     if (suyas.length === 0) continue;
-    const { estado, progreso } = calcularEstadoHormiga(suyas, preguntaPendiente(m.estado, clave));
+    const { estado, progreso } = calcularEstadoHormiga(suyas, preguntaPendiente(m.estado, clave), m.estado.tareas ?? []);
     if (h.estado !== estado || h.progreso !== progreso) m.ponerHormiga(clave, { estado, progreso, etiqueta: estado === 'trabajando' ? h.etiqueta : null });
   }
 
@@ -239,7 +242,7 @@ export async function mutar<T>(negocioId: string, hacer: (m: Mutacion) => T | Pr
     const fila = filas[0];
     if (!fila) throw noExiste();
 
-    let estado = fila.estado as EstadoNegocio;
+    let estado = normalizarEstado(fila.estado as EstadoNegocio);
     const interno = (fila.interno ?? {}) as Interno;
     const perfil = (o.perfil ? (fila.perfil ?? {}) : {}) as PerfilNegocio;
     const lecturas = (o.lecturas ? (fila.lecturas ?? {}) : {}) as Lecturas;
@@ -343,12 +346,12 @@ export async function leerFila(negocioId: string): Promise<FilaCompleta | null> 
   const base = await db();
   const filas = await base.consultar('SELECT estado, perfil, lecturas, interno FROM negocio WHERE id = $1::text', [negocioId]);
   const f = filas[0];
-  return f ? { estado: f.estado, perfil: f.perfil ?? {}, lecturas: f.lecturas ?? {}, interno: f.interno ?? {} } : null;
+  return f ? { estado: normalizarEstado(f.estado), perfil: f.perfil ?? {}, lecturas: f.lecturas ?? {}, interno: f.interno ?? {} } : null;
 }
 
 export function filaNegocio(estado: EstadoNegocio, perfil: PerfilNegocio): FilaNegocio {
   const n = estado.negocio;
-  return { id: n.id, slug: n.slug, nombre: n.nombre, frase: n.frase, giro: n.giro, tipo: n.tipo, cliente: n.cliente, ciudad: n.ciudad, whatsapp: n.whatsapp, etapa: n.etapa, perfil, creadoEn: n.creadoEn };
+  return { id: n.id, slug: n.slug, nombre: n.nombre, frase: n.frase, giro: n.giro, tipo: n.tipo, cliente: n.cliente, ciudad: n.ciudad, whatsapp: n.whatsapp, etapa: n.etapa, perfil, creadoEn: n.creadoEn, ...(n.proximaRevision ? { proximaRevision: n.proximaRevision } : {}) };
 }
 
 /** Marca vigente: la del perfil o, mientras no haya, la neutra con el nombre del negocio. */
@@ -553,7 +556,7 @@ export async function contarNegociosDesde(desdeMs: number): Promise<number> {
   return Number(filas[0]?.n ?? 0);
 }
 
-export async function guardarMensajeDueno(negocioId: string, e: { hilo: ClaveHormiga; texto: string; adjuntos?: string[]; camaraId?: string | null }): Promise<MensajeVisible> {
+export async function guardarMensajeDueno(negocioId: string, e: { hilo: ClaveHormiga; texto: string; adjuntos?: string[]; camaraId?: string | null; boton?: string | null }): Promise<MensajeVisible> {
   const adjuntos: ArchivoRef[] = [];
   for (const archivoId of (e.adjuntos ?? []).slice(0, 8)) {
     const ref = await refDeArchivo(negocioId, archivoId);
@@ -569,20 +572,157 @@ export async function guardarMensajeDueno(negocioId: string, e: { hilo: ClaveHor
         for (const c of m.estado.camaras) if (c.hormiga === e.hilo && c.necesita) m.ponerCamara(c.id, { necesita: null });
       }
     }
-    const mensaje: MensajeVisible = { id: nuevoId(10, 'men-'), hilo: e.hilo, autor: 'dueno', texto: e.texto, botones: [], tarjetas: [], adjuntos, pide: null, camaraId: e.camaraId ?? null, creadoEn: ahora() };
+    const boton = typeof e.boton === 'string' && e.boton.trim() ? e.boton.trim().slice(0, 80) : null;
+    const mensaje: MensajeVisible = {
+      id: nuevoId(10, 'men-'),
+      hilo: e.hilo,
+      autor: 'dueno',
+      texto: e.texto,
+      botones: [],
+      tarjetas: [],
+      adjuntos,
+      pide: null,
+      camaraId: e.camaraId ?? null,
+      creadoEn: ahora(),
+      ...(boton ? { boton } : {}),
+    };
     m.emitir('mensaje.guardado', mensaje);
     m.recalcular();
     return mensaje;
   });
 }
 
-export async function confirmarActivo(negocioId: string, activoId: string, confirmado: 'si' | 'no'): Promise<Activo | null> {
+/**
+ * El dueño contesta un renglón de la lista "¿Es tuyo?". Si es un activo, cambia el activo (y el reductor
+ * refleja la respuesta en las tarjetas). Si es una tarjeta de DATO ("dato-…", sin activo detrás), la respuesta
+ * se guarda en la tarjeta misma, en su mensaje. Devuelve null si no existe ni lo uno ni lo otro.
+ */
+export async function confirmarActivo(negocioId: string, activoId: string, confirmado: 'si' | 'no'): Promise<{ id: string; confirmado: 'si' | 'no' } | null> {
   return mutar(negocioId, (m) => {
     const activo = m.estado.activos.find((a) => a.id === activoId);
-    if (!activo) return null;
-    if (activo.confirmado !== confirmado) m.emitir('activo.guardado', { ...activo, confirmado });
+    if (activo) {
+      if (activo.confirmado !== confirmado) m.emitir('activo.guardado', { ...activo, confirmado });
+      m.recalcular();
+      return { ...activo, confirmado };
+    }
+    for (let i = m.estado.mensajes.length - 1; i >= 0; i--) {
+      const mensaje = m.estado.mensajes[i];
+      if (!mensaje.tarjetas.some((t) => t.activoId === activoId)) continue;
+      const tarjetas = mensaje.tarjetas.map((t) => (t.activoId === activoId ? { ...t, estado: confirmado } : t));
+      if (!igual(tarjetas, mensaje.tarjetas)) m.emitir('mensaje.guardado', { ...mensaje, tarjetas });
+      m.recalcular();
+      return { id: activoId, confirmado };
+    }
+    return null;
+  });
+}
+
+/**
+ * ¿Quedan renglones sin contestar en la ÚLTIMA lista de la Gerenta? (activos y tarjetas de dato; las tarjetas de
+ * activos reflejan su estado). Solo cuenta la última lista: con el "Continuar", lo que el dueño no marcó en una
+ * lista anterior se queda pendiente para siempre y no debe detener a nadie. Sin ninguna lista todavía, cuenta lo
+ * encontrado sin contestar (como antes).
+ */
+export function quedanRenglonesSinContestar(estado: EstadoNegocio): boolean {
+  const conTarjetas = estado.mensajes.filter((x) => x.hilo === 'gerenta' && x.tarjetas.length > 0).slice(-1)[0];
+  if (!conTarjetas) return estado.activos.some((a) => a.confirmado === 'pendiente');
+  return conTarjetas.tarjetas.some((t) => t.estado === 'pendiente');
+}
+
+/* ───────────── Tareas del dueño (acuerdo D) ───────────── */
+
+const ESTADOS_TAREA: EstadoTarea[] = ['pendiente', 'hecha', 'descartada', 'despues'];
+
+function claveDeTarea(t: { clave?: string; titulo: string }): string {
+  return (t.clave?.trim() || t.titulo)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+/** Id estable por cámara y clave: al rehacer la solución, la misma tarea conserva lo que el dueño decidió. */
+export function idDeTarea(camaraId: string, t: { clave?: string; titulo: string }): string {
+  return `tar-${createHash('sha256').update(`${camaraId}:${claveDeTarea(t)}`).digest('hex').slice(0, 14)}`;
+}
+
+/**
+ * Agrega o actualiza tareas en una cámara, dentro de una mutación. Lo que el dueño ya decidió (estado y
+ * respuesta) se conserva; solo cambian título, detalle, red y lo que pide. Devuelve las tareas de esa cámara.
+ */
+export function ponerTareas(m: Mutacion, camara: Camara, nuevas: TareaNueva[]): Tarea[] {
+  const vistas = new Set<string>();
+  for (const n of (nuevas ?? []).slice(0, 6)) {
+    const titulo = String(n?.titulo ?? '').trim().slice(0, 120);
+    if (!titulo) continue;
+    const id = idDeTarea(camara.id, { clave: n.clave, titulo });
+    if (vistas.has(id)) continue;
+    vistas.add(id);
+    const previa = (m.estado.tareas ?? []).find((t) => t.id === id);
+    const tarea: Tarea = {
+      id,
+      camaraId: camara.id,
+      hormiga: camara.hormiga,
+      titulo,
+      detalle: n.detalle?.trim().slice(0, 400) || null,
+      red: n.red ?? null,
+      pide: n.pide === 'enlace' || n.pide === 'texto' ? n.pide : null,
+      estado: previa?.estado ?? 'pendiente',
+      respuesta: previa?.respuesta ?? null,
+      actualizadaEn: previa?.actualizadaEn ?? ahora(),
+    };
+    if (!previa || !igual({ ...previa, actualizadaEn: '' }, { ...tarea, actualizadaEn: '' })) m.emitir('tarea.guardada', tarea);
+  }
+  return (m.estado.tareas ?? []).filter((t) => t.camaraId === camara.id);
+}
+
+/** Tareas desde fuera de una construcción (p. ej. el mini-chat). `camara` es id o clave del catálogo. */
+export async function guardarTareas(negocioId: string, camara: string, nuevas: TareaNueva[]): Promise<Tarea[]> {
+  return mutar(negocioId, (m) => {
+    const c = m.camara(camara);
+    if (!c) throw new ErrorNucleo('no_existe', 'No encontramos esa parte del hormiguero.', 404);
+    const tareas = ponerTareas(m, c, nuevas);
     m.recalcular();
-    return { ...activo, confirmado };
+    return tareas;
+  });
+}
+
+/** El dueño decide una tarea: "Ya lo hice" (con su usuario o enlace), "No lo quiero" o "Después". */
+export async function cambiarTarea(negocioId: string, tareaId: string, cambio: CambioTarea): Promise<Tarea> {
+  const estado = cambio?.estado;
+  if (!ESTADOS_TAREA.includes(estado)) throw new ErrorNucleo('respuesta_invalida', 'Dime si ya lo hiciste, si no lo quieres o si lo dejas para después.', 400);
+  const respuesta = typeof cambio.respuesta === 'string' ? cambio.respuesta.trim().slice(0, 500) || null : null;
+  return mutar(negocioId, (m) => {
+    const actual = (m.estado.tareas ?? []).find((t) => t.id === tareaId);
+    if (!actual) throw new ErrorNucleo('no_existe', 'No encontramos esa tarea. Puede que ya no exista.', 404);
+    const nueva: Tarea = { ...actual, estado, respuesta: estado === 'hecha' ? (respuesta ?? actual.respuesta) : actual.respuesta, actualizadaEn: ahora() };
+    if (!igual({ ...nueva, actualizadaEn: '' }, { ...actual, actualizadaEn: '' })) m.emitir('tarea.guardada', nueva);
+    m.recalcular();
+    return nueva;
+  });
+}
+
+/* ───────────── Seguimiento (acuerdo F) ───────────── */
+
+/** "AAAA-MM-DD" válido, o null. */
+export function fechaDeRevision(valor: unknown): string | null | undefined {
+  if (valor === null || valor === '') return null;
+  if (typeof valor !== 'string') return undefined;
+  const t = valor.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return undefined;
+  const fecha = new Date(`${t}T12:00:00Z`);
+  if (Number.isNaN(fecha.getTime()) || fecha.toISOString().slice(0, 10) !== t) return undefined;
+  return t;
+}
+
+/** Programa (o quita) la próxima revisión del negocio y avisa (`negocio.actualizado`). */
+export async function programarRevision(negocioId: string, fecha: string | null): Promise<Negocio> {
+  return mutar(negocioId, (m) => {
+    const actual = m.estado.negocio;
+    if ((actual.proximaRevision ?? null) !== fecha) m.emitir('negocio.actualizado', { ...actual, proximaRevision: fecha });
+    return m.estado.negocio;
   });
 }
 
@@ -716,7 +856,7 @@ export const nucleo: Nucleo = {
     const base = await db();
     const filas = await base.consultar('SELECT estado FROM negocio WHERE id = $1::text', [id]);
     if (!filas[0]) throw noExiste();
-    return filas[0].estado as EstadoNegocio;
+    return normalizarEstado(filas[0].estado as EstadoNegocio);
   },
 
   async leerHilo(id, hilo) {
@@ -738,6 +878,7 @@ export const nucleo: Nucleo = {
         pide: x.pide ?? null,
         camaraId: camara?.id ?? null,
         creadoEn: ahora(),
+        ...(x.presentacion ? { presentacion: true } : {}),
       };
       actividadFijada(id, hilo); // su mensaje apaga el aviso: los avisos pedidos antes ya no cuentan
       m.emitir('mensaje.guardado', mensaje);
@@ -865,6 +1006,8 @@ export const nucleo: Nucleo = {
     const v = await leerVersion(entregableId, version);
     return v ? sitioDe(v, false) : null;
   },
+
+  guardarTareas,
 };
 
 export { esRama };

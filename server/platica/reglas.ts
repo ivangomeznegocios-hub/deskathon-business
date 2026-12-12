@@ -135,7 +135,12 @@ function omitido(perfil: PerfilNegocio, clave: ClavePendiente): boolean {
  * Lo que falta preguntar, en orden. Solo lo que no se averiguó y que alguna cámara necesita.
  * Lo que el dueño dejó para después o no sabe ya no se vuelve a preguntar.
  */
-export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: PerfilNegocio = negocio.perfil ?? {}): Pendiente[] {
+export function pendientes(
+  negocio: FilaNegocio,
+  activos: Activo[],
+  perfil: PerfilNegocio = negocio.perfil ?? {},
+  o: { presentacion?: boolean } = {},
+): Pendiente[] {
   const lista: Pendiente[] = [];
   const pendientesDeConfirmar = activos.some((a) => a.confirmado === 'pendiente');
   const algoConfirmado = confirmados(activos).length > 0;
@@ -206,7 +211,9 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
   }
 
   // Si dejó para después lo de sus enlaces, no se le vuelve a pedir lo mismo con otras palabras.
-  if (!tiene(activos, ...REDES) && perfil.redesQueUsa === undefined && !pendientesDeConfirmar && quiere('redes') && quiere('enlaces') && !lista.some((p) => p.clave === 'enlaces')) {
+  // (En la presentación de Redes sí se le pregunta, aunque a la Gerenta le haya dicho "después" de sus enlaces.)
+  const redesAparte = o.presentacion || (quiere('enlaces') && !lista.some((p) => p.clave === 'enlaces'));
+  if (!tiene(activos, ...REDES) && perfil.redesQueUsa === undefined && !pendientesDeConfirmar && quiere('redes') && redesAparte) {
     lista.push({
       clave: 'redes',
       texto: '¿Usas alguna red social para tu negocio? Si sí, pégame el enlace.',
@@ -273,6 +280,17 @@ export function pendientes(negocio: FilaNegocio, activos: Activo[], perfil: Perf
   }
 
   return lista;
+}
+
+/**
+ * Lo único que pregunta la Gerenta al abrir (vuelta del dueño): lo general que hace falta para llamar al equipo, y
+ * a lo más 2 de estas. Logo, registro de marca, redes, página y WhatsApp los pregunta cada hormiguita al presentarse
+ * (`presentacionDe`); las contraseñas ya no se preguntan.
+ */
+export const GENERALES: readonly ClavePendiente[] = ['enlaces', 'nombre', 'giro', 'donde_atiende', 'ciudad', 'cliente'];
+
+export function pendientesGerenta(negocio: FilaNegocio, activos: Activo[], perfil: PerfilNegocio = negocio.perfil ?? {}): Pendiente[] {
+  return pendientes(negocio, activos, perfil).filter((p) => GENERALES.includes(p.clave));
 }
 
 /* ───────────── Cómo se lee cada respuesta ───────────── */

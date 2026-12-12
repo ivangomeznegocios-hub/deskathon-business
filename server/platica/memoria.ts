@@ -113,6 +113,7 @@ export function crearMemoria(): Memoria {
         pide: x.pide ?? null,
         camaraId: camara?.id ?? null,
         creadoEn: ahora(),
+        ...(x.presentacion ? { presentacion: true } : {}),
       };
       emitir(id, { tipo: 'mensaje.guardado', datos: mensaje });
       return mensaje;
@@ -186,6 +187,8 @@ export function crearMemoria(): Memoria {
     nucleo,
     llamadas,
     decisiones: null,
+    // Sin red en las pruebas: su página "no abre" salvo que la prueba ponga otra lectura.
+    leerContacto: async (url: string) => ({ url, abre: false, motivo: 'sin red en pruebas', paginas: [], whatsapp: [], telefonos: [], correos: [], redes: [], direccion: null, horario: [], mapas: [], leidoEn: ahora() }),
     orquesta: {} as Orquesta,
     lecturas,
     emitir,
@@ -201,7 +204,13 @@ export function crearMemoria(): Memoria {
     },
     confirmar(negocioId, activoId, confirmado) {
       const activo = estado(negocioId).activos.find((a) => a.id === activoId);
-      if (activo) emitir(negocioId, { tipo: 'activo.guardado', datos: { ...activo, confirmado } });
+      if (activo) {
+        emitir(negocioId, { tipo: 'activo.guardado', datos: { ...activo, confirmado } });
+        return;
+      }
+      // Tarjeta de DATO ("dato-…", sin activo detrás): la respuesta queda en la tarjeta, en su mensaje (como el núcleo).
+      const mensaje = [...estado(negocioId).mensajes].reverse().find((x) => x.tarjetas.some((t) => t.activoId === activoId));
+      if (mensaje) emitir(negocioId, { tipo: 'mensaje.guardado', datos: { ...mensaje, tarjetas: mensaje.tarjetas.map((t) => (t.activoId === activoId ? { ...t, estado: confirmado } : t)) } });
     },
     crear(frase, enlaces = [], id = nuevoId('neg-')) {
       const negocio: Negocio = { id, slug: null, nombre: null, frase, giro: null, tipo: null, cliente: null, ciudad: null, whatsapp: null, etapa: 'platica', creadoEn: ahora() };
@@ -242,10 +251,28 @@ export function crearMemoria(): Memoria {
   };
 
   memoria.orquesta = {
-    async activarHormigas(negocioId, decisiones) {
-      registrar('activarHormigas', negocioId, decisiones);
-      memoria.decisiones = decisiones;
-      emitir(negocioId, { tipo: 'negocio.actualizado', datos: { ...estado(negocioId).negocio, etapa: 'llamado' } });
+    async activarHormigas(negocioId, decisiones, o) {
+      registrar('activarHormigas', negocioId, decisiones, o);
+      if (!o?.temprano) memoria.decisiones = decisiones;
+      // Como la orquesta: la presentación de cada una que entra es el primer mensaje de su hilo (acuerdo B).
+      for (const d of decisiones) {
+        if (!d.activar || estado(negocioId).mensajes.some((m) => m.hilo === d.hormiga && m.autor === 'hormiga')) continue;
+        const mensaje: MensajeVisible = {
+          id: nuevoId('men-'),
+          hilo: d.hormiga,
+          autor: 'hormiga',
+          texto: d.presentacion?.texto ?? `Soy ${d.hormiga}.`,
+          botones: (d.presentacion?.botones ?? []).slice(0, 4),
+          tarjetas: [],
+          adjuntos: [],
+          pide: null,
+          camaraId: null,
+          creadoEn: ahora(),
+          presentacion: true,
+        };
+        emitir(negocioId, { tipo: 'mensaje.guardado', datos: mensaje });
+      }
+      if (!o?.temprano) emitir(negocioId, { tipo: 'negocio.actualizado', datos: { ...estado(negocioId).negocio, etapa: 'llamado' } });
     },
     async activarAMano(negocioId, hormiga) {
       registrar('activarAMano', negocioId, hormiga);

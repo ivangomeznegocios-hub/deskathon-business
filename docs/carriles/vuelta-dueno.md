@@ -113,7 +113,8 @@ Si un acuerdo no te sirve tal cual, propón el cambio en `docs/pedidos.md` (`[tu
 | **K** Columna | `shared/**`, `server/{tipos,registro}.ts`, `server/{nucleo,orquesta,trabajos}/**`, `server/rutas/api.ts`, `web/src/estado/**`, `pruebas/**` | api 8787 · web 5173 |
 | **B3** Gerenta y plática | `server/platica/**`, `server/ia/**` (menos `tipos.ts`, `index.ts`, `simulador.ts`) | api 8783 |
 | **A4** Hormiguero y elementos fijos | `web/src/{hormiguero,dock,barra,guia}/**` y sus hojas en `web/src/estilos/` | web 5191 |
-| **A5** Paneles, plática, fichas y letra | `web/src/App.tsx`, `web/src/{inicio,platica,trabajo,ui}/**`, `web/src/estilos/**` (con `tokens.css`; menos las hojas de A4 y `resumen.css`) | web 5182 |
+| **A5** Disposición, plática, voz y letra | `web/src/App.tsx`, `web/src/{inicio,platica,ui}/**`, `web/src/estilos/{tokens,base,disposicion,platica}.css` y `fuentes/` | web 5182 |
+| **A7** Fichas | `web/src/trabajo/**`, `web/src/estilos/{ficha,bloques,tarjetas}.css` | web 5187 |
 | **CF** Revisoras y soluciones de Redes, Google y Publicidad | `server/hormigas/**`, `server/herramientas/**`, `server/entregables/{redes,google,publicidad}/**` | api 8784 |
 | **R** Resumen y cotizador | `web/src/resumen/**` y la hoja del resumen en `web/src/estilos/`; después `server/entregables/landing/**`, `server/rutas/publico.ts`, `recursos/landing/**` | web 5189 · api 8785 |
 
@@ -181,7 +182,7 @@ Si un acuerdo no te sirve tal cual, propón el cambio en `docs/pedidos.md` (`[tu
 8. Franjas de tierra para los cinco departamentos (una más oscura, otra más clara), con el nombre del
    departamento visible en cada túnel.
 
-### A5 · Paneles, plática, fichas y letra
+### A5 · Disposición, plática, voz y letra (los puntos 5 y 6 de esta lista pasan a A7)
 
 1. **Letra legible en todo**: Plus Jakarta Sans (ya está en el proyecto) con negritas para títulos y números;
    la de pixeles deja de usarse en textos y números (`tokens.css`). Avisa a A4 y R los nombres de los tokens.
@@ -202,6 +203,12 @@ Si un acuerdo no te sirve tal cual, propón el cambio en `docs/pedidos.md` (`[tu
    usuario o enlace si `pide`) · No lo quiero · Después.
 6. La plática con cada hormiguita dentro del panel tampoco parece mensajería: su dibujo, lo que propone o
    pregunta ahora como tarjeta con botones, la caja para pedirle algo (con micrófono) y el historial plegado.
+
+### A7 · Fichas (nuevo, 23:50)
+
+Los puntos 5 y 6 de la lista de A5: fichas en tres pasos con lo visual primero, texto plegado, íconos propios de
+cada red, evidencia a la vista, semana 1 compacta, "Dar por terminada" en toda habitación, las tareas del dueño
+y la plática con cada hormiguita sin aspecto de mensajería. El micrófono lo hace A5 en `web/src/ui/` y A7 lo usa.
 
 ### CF · Revisoras y soluciones de Redes, Google y Publicidad
 
@@ -269,3 +276,48 @@ informes" y negocios sin canal de contacto.
   desde ahí.
 - Lo que no alcance, dilo en la bitácora y deja en pantalla un "Muy pronto" honesto: el dueño lo aceptó para
   grabar video, conectar la página y conectar anuncios.
+
+## 5. Hasta las 6 de la mañana nadie se detiene (lo pidió el dueño a las 23:45)
+
+El dueño despierta entre 6 y 7 y quiere ver **todo** lo de su lista ya hecho, y además mejoras. Por eso:
+
+- **Cuando termines tu lista, no pares.** Recorre tu parte como lo haría un dueño que no sabe de tecnología
+  (celular y computadora), anota lo que se ve genérico, confuso o con mucho texto, y mejóralo: más visual, más
+  claro, mejores animaciones, mejores textos. Deja cada mejora en tu bitácora.
+- **Opciones de estilo.** Donde se genere algo con imagen (página, publicaciones, plantillas, anuncios), se le
+  pregunta al dueño cómo lo prefiere antes de rehacerlo: con fotos reales, con ilustraciones o solo con sus
+  colores (bloque `opciones` y la acción `elegir`, que ya existen), y se rehace en ese estilo.
+- **Las páginas que hacemos se ven genéricas** (solo colores y texto): les faltan imágenes y personalidad.
+  Primero las fotos del propio negocio (las que subió o las que se leyeron de su página y sus redes
+  confirmadas); después fotos de uso libre con su licencia y su crédito guardados (nunca una imagen cuya
+  licencia no conozcamos, ni personas reconocibles, ni marcas ajenas); y siempre ilustraciones propias como
+  respaldo. Carril **D5** (página con personalidad) arranca en cuanto haya memoria en la máquina.
+- **La máquina es el tope, no las cuentas.** No abras agentes ni procesos de más: cada uno cuesta memoria y
+  si se acaba, se traba todo y perdemos horas. Si tu cuenta se queda sin sesión, el coordinador te releva.
+
+
+## 6. Carril D5 · Página con personalidad y cotizador (lo toma R al terminar el resumen)
+
+Carpetas: `server/entregables/landing/**`, `server/rutas/publico.ts`, `recursos/landing/**`; y, solo para
+buscar y guardar fotos, un archivo nuevo propio en `server/render/` (sin tocar los demás de esa carpeta).
+
+1. **Que la página deje de verse genérica.** Hoy es color y texto. Debe llevar imágenes en la portada y en las
+   secciones, y tener carácter según el giro. Orden de dónde salen las imágenes: (a) las del propio negocio:
+   las que subió el dueño y las que se leyeron de su página y sus redes **confirmadas como suyas**; (b) fotos
+   de uso libre buscadas por giro en un catálogo abierto que no pida llave ni pago, **solo con licencia que
+   permita uso comercial**, guardando autor, licencia y enlace, copiándolas a nuestros archivos (nada enlazado
+   desde otro sitio) y poniendo el crédito al pie de la página; antes de usar una foto, la revisa la IA con
+   vista: que corresponda al giro, sin personas reconocibles, sin marcas ajenas y sin texto; (c) las
+   ilustraciones propias de `recursos/arte/` como respaldo. Si algo falla o tarda, la página sale con
+   ilustraciones: nunca se queda sin construir (cada trabajo tiene ~270 s).
+2. **Opciones de estilo.** Antes de rehacer, la solución pregunta cómo la prefiere el dueño: "Con fotos
+   reales" · "Con ilustraciones" · "Solo mis colores" (bloque `opciones` + acción `elegir`), y se rehace así.
+3. **Diseño con oficio.** En la máquina hay guías de diseño instaladas: léelas como referencia antes de
+   rediseñar (`C:\Users\ivang\.claude\skills\better-layout\SKILL.md`, `better-typography`, `better-colors`,
+   `better-ui`): jerarquía, ritmo, tipografía, contraste. La página se arma con plantillas y contenido
+   escapado, como hoy: nada de HTML libre del modelo.
+4. **Cotizador** (punto 23 del dueño): usarlo en la página que le hicimos, **insertarlo en su propia página**
+   (código listo para copiar y pegar) o **que una persona lo haga por él** (contacto del asesor, si existe);
+   que se pueda simular una cotización en la vista previa. Nunca se inventa un precio.
+5. Lo que dejó D4 en `docs/avance/D.md`: "Cotizar" en servicios sin precio, escuelas con "Pide informes",
+   negocios sin canal de contacto.

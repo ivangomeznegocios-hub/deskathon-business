@@ -13,10 +13,12 @@
  */
 import { strToU8, zipSync } from 'fflate';
 import { useSyncExternalStore } from 'react';
+import { BOTON_CONTINUAR } from '../../../shared/contrato';
 import type {
   AccionCamara,
   AccionEntregable,
   ArchivoRef,
+  CambioTarea,
   ClaveHormiga,
   ClaveRama,
   ClienteApi,
@@ -24,7 +26,7 @@ import type {
   EstadoNegocio,
   Evento,
 } from '../../../shared/contrato';
-import { aplicarEvento } from '../../../shared/reductor';
+import { aplicarEvento, normalizarEstado } from '../../../shared/reductor';
 import { plataforma } from '../plataforma';
 import { clienteHttp } from './http';
 import { clienteSimulado } from './simulado';
@@ -82,7 +84,7 @@ export interface Vista {
   resumenAbierto: boolean;
   /** El dueño ya bajó al hormiguero (escena 3 en adelante). */
   bajo: boolean;
-  /** Pausa las animaciones continuas. */
+  /** Ya no se usa: "Modo tranquilo" se quitó (las animaciones van siempre). Siempre false. */
   tranquilo: boolean;
   /** Texto a medio escribir por hilo: no se pierde al cambiar de hormiguita. */
   borradores: Partial<Record<ClaveHormiga, string>>;
@@ -145,7 +147,7 @@ async function latido(): Promise<void> {
       const actual = almacenEstado.leer();
       if (!actual || Date.now() - ultimaFoto > FOTO_CADA_MS) {
         // Foto completa cada tanto: si se escapó un evento, aquí se corrige solo.
-        const foto = await cliente.leerEstado(id);
+        const foto = normalizarEstado(await cliente.leerEstado(id));
         ultimaFoto = Date.now();
         const previo = almacenEstado.leer();
         if (idNegocio === id && (!previo || foto.ultimoEvento >= previo.ultimoEvento)) almacenEstado.poner(foto);
@@ -163,7 +165,8 @@ async function latido(): Promise<void> {
   if (idNegocio === id) reloj = setTimeout(latido, Math.min(CADA_MS * (1 + fallos), 10_000));
 }
 
-function arrancar(id: string, estado: EstadoNegocio): void {
+function arrancar(id: string, crudo: EstadoNegocio): void {
+  const estado = normalizarEstado(crudo);
   idNegocio = id;
   ultimaFoto = Date.now();
   fallos = 0;
@@ -257,6 +260,21 @@ export const acciones = {
     await intentar(() => cliente.confirmarActivo(id(), activoId, confirmado));
   },
 
+  /**
+   * "Continuar" de la lista de confirmación (acuerdo A). `respuestas`: SOLO los renglones que el dueño marcó
+   * ('si') o rechazó a propósito ('no'); los que no tocó no se mandan (se quedan sin usar). Después avisa a la
+   * Gerenta con un solo "Continuar" para que siga sin esperar a nadie. Devuelve false si algo falló.
+   */
+  async continuarLista(respuestas: { activoId: string; confirmado: 'si' | 'no' }[]): Promise<boolean> {
+    try {
+      for (const r of respuestas) await cliente.confirmarActivo(id(), r.activoId, r.confirmado, { turno: false });
+    } catch (e) {
+      almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
+      return false;
+    }
+    return acciones.enviarMensaje('gerenta', 'Continuar', { boton: BOTON_CONTINUAR });
+  },
+
   /** Sube una foto, captura o archivo. Devuelve su referencia o null si falló. */
   async subirArchivo(archivo: Blob, nombre: string): Promise<ArchivoRef | null> {
     try {
@@ -277,6 +295,38 @@ export const acciones = {
 
   async accionCamara(camaraId: string, a: AccionCamara): Promise<void> {
     await intentar(() => cliente.accionCamara(id(), camaraId, a));
+  },
+
+  /** "Dar por terminada" (acuerdo C). Igual que `accionCamara(camaraId, { accion: 'finalizar' })`. */
+  async finalizarCamara(camaraId: string): Promise<void> {
+    await intentar(() => cliente.accionCamara(id(), camaraId, { accion: 'finalizar' }));
+  },
+
+  /** Tarea del dueño (acuerdo D): "Ya lo hice" (`hecha`, con su usuario o enlace si lo `pide`) · "No lo quiero" (`descartada`) · "Después" (`despues`). */
+  async cambiarTarea(tareaId: string, c: CambioTarea): Promise<boolean> {
+    try {
+      await cliente.cambiarTarea(id(), tareaId, c);
+      return true;
+    } catch (e) {
+      almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
+      return false;
+    }
+  },
+
+  /** Lo mismo que `cambiarTarea`, con la forma que propuso A5: `acciones.tarea(id, 'hecha', '@usuario')`. */
+  tarea(tareaId: string, estado: CambioTarea['estado'], respuesta?: string | null): Promise<boolean> {
+    return acciones.cambiarTarea(tareaId, { estado, respuesta: respuesta ?? null });
+  },
+
+  /** Próxima revisión (acuerdo F): "AAAA-MM-DD", o null para quitarla. */
+  async programarRevision(fecha: string | null): Promise<boolean> {
+    try {
+      await cliente.programarRevision(id(), fecha);
+      return true;
+    } catch (e) {
+      almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
+      return false;
+    }
   },
 
   async pedirResumen(): Promise<void> {
@@ -400,20 +450,21 @@ export const vista = {
   bajar(): void {
     ponerVista({ bajo: true });
   },
+  /**
+   * Ya no existe "Modo tranquilo" (vuelta del dueño: las animaciones van SIEMPRE). Se queda vacía para no
+   * romper a quien todavía la llame; no pausa nada.
+   */
   alternarTranquilo(): void {
-    const tranquilo = !almacenVista.leer().tranquilo;
-    ponerVista({ tranquilo });
-    document.documentElement.classList.toggle('modo-tranquilo', tranquilo);
-    void plataforma.guardar('tranquilo', tranquilo ? '1' : null);
+    ponerVista({ tranquilo: false });
+    globalThis.document?.documentElement.classList.remove('modo-tranquilo');
   },
   escribirBorrador(hilo: ClaveHormiga, texto: string): void {
     almacenVista.poner((v) => ({ ...v, borradores: { ...v.borradores, [hilo]: texto } }));
   },
 };
 
+// Quien alguna vez tocó "Modo tranquilo" lo tenía guardado: se olvida para que nadie se quede sin animaciones.
 void plataforma.leer('tranquilo').then((valor) => {
-  if (valor === '1') {
-    ponerVista({ tranquilo: true });
-    document.documentElement.classList.add('modo-tranquilo');
-  }
+  if (valor != null) void plataforma.guardar('tranquilo', null);
+  globalThis.document?.documentElement.classList.remove('modo-tranquilo');
 });

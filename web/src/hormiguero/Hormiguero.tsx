@@ -10,13 +10,16 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ELENCO, TEXTO_ESTADO_CAMARA, TEXTO_ESTADO_HORMIGA, TEXTO_SEMAFORO, type Camara, type ClaveHormiga, type EstadoNegocio } from '../../../shared/contrato';
-import { alEvento, leerEstado as leerEstadoActual, urlPropia, useEstado, useVista, vista as accionesVista, type Vista } from '../estado';
+import { ELENCO, TEXTO_ESTADO_CAMARA, TEXTO_ESTADO_HORMIGA, TEXTO_SEMAFORO, type Camara, type ClaveHormiga, type ClaveRama, type EstadoNegocio } from '../../../shared/contrato';
+import { alEvento, leerEstado as leerEstadoActual, leerVista, urlPropia, useEstado, useVista, vista as accionesVista, type Vista } from '../estado';
+import { accionDeLaGuia } from '../guia/destino';
 import { plataforma } from '../plataforma';
 import { crearFondo, marcoMiniatura } from './dibujo';
-import { Director } from './director';
+import { Director, textoGlobo } from './director';
 import { calcularMapa, ramasDelEstado, type CamaraUbicada, type Mapa, type Rect } from './escenario';
 import { nombreCorto } from './nombres';
+import { Candado, TarjetaFinal, TarjetaPresentacion } from './TarjetasPresentacion';
+import { colaDe, presentandoAhora, sincronizarPresentacion, usePresentacion } from './presentacion';
 import './hormiguero.css';
 
 export interface PropsHormiguero {
@@ -43,6 +46,7 @@ function etiquetaHormiga(clave: ClaveHormiga, estado: EstadoNegocio | null): str
   const nombre = ELENCO[clave].nombre;
   if (!estado) return `${nombre}, tu guía`;
   if (clave === 'gerenta') {
+    if (estado.guia?.boton && estado.guia.destino) return `${nombre}: ${estado.guia.texto} ${estado.guia.boton}`;
     const actividad = estado.actividad.gerenta;
     return actividad ? `${nombre}: ${actividad}` : `${nombre}: abrir su plática`;
   }
@@ -283,6 +287,92 @@ export function Hormiguero({ className }: PropsHormiguero) {
 
   const ramaLista = (clave: string) => director.excavaciones.get(clave as never)?.fase === 'lista';
 
+  // Pista "Tócala": la primera vez que hay habitaciones con algo que ver, una sola se marca; en cuanto el dueño
+  // abre cualquier habitación, no vuelve a salir (se recuerda en este aparato).
+  const [pistaVista, setPistaVista] = useState<boolean | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    plataforma
+      .leer('pista-tocala')
+      .then((x) => vivo && setPistaVista(x === '1'))
+      .catch(() => vivo && setPistaVista(false));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!v.camaraId || pistaVista !== false) return;
+    setPistaVista(true);
+    void plataforma.guardar('pista-tocala', '1').catch(() => undefined);
+  }, [v.camaraId, pistaVista]);
+  /* ── Presentación de una en una (vuelta del dueño §1.7) ── */
+  const pres = usePresentacion();
+  useEffect(() => sincronizarPresentacion(estado), [estado]);
+  const presentando = presentandoAhora(estado, pres);
+  const presentandoListo = presentando && ramaLista(presentando) ? presentando : null;
+  const cola = estado ? colaDe(estado, pres) : [];
+
+  // Al empezar: se cierra lo que esté abierto (en el celular el cajón taparía el túnel) y se baja sola.
+  const presentabaAntes = useRef(false);
+  useEffect(() => {
+    const activa = !!presentando;
+    if (activa && !presentabaAntes.current) {
+      accionesVista.cerrar();
+      if (!leerVista().bajo) accionesVista.bajar();
+    }
+    presentabaAntes.current = activa;
+  }, [presentando]);
+
+  // La vista baja al túnel de quien se presenta (aunque todavía esté cavando: se ve cómo llega).
+  useEffect(() => {
+    if (!presentando || !mapa || !v.bajo) return;
+    const rama = mapa.ramas.find((r) => r.clave === presentando);
+    if (rama) desplazar((rama.y0 - 6) * mapa.escala, 800);
+  }, [presentando, mapa, v.bajo, desplazar]);
+
+  // Quien se presenta saluda desde su nido con "¡Hola!".
+  useEffect(() => {
+    director.presentando = presentandoListo;
+    despertarRef.current();
+  }, [director, presentandoListo]);
+
+  // ¡fum! en cada túnel que se desbloquea (al saltar, uno tras otro).
+  const fumHecho = useRef(new Map<string, number>());
+  useEffect(() => {
+    const relojes: ReturnType<typeof setTimeout>[] = [];
+    for (const [clave, cuando] of Object.entries(pres.fum)) {
+      if (cuando == null || fumHecho.current.get(clave) === cuando) continue;
+      const espera = Math.max(0, cuando - Date.now());
+      relojes.push(
+        setTimeout(() => {
+          fumHecho.current.set(clave, cuando);
+          director.desbloquear(clave as ClaveRama, performance.now());
+          despertarRef.current();
+        }, espera),
+      );
+    }
+    return () => relojes.forEach(clearTimeout);
+  }, [pres.fum, director]);
+
+  const ultimaPresentada = pres.presentadas[pres.presentadas.length - 1] ?? null;
+  const camaraPista = pistaVista === false && v.bajo && estado && mapa && !presentando && !pres.final ? elegirPista(estado, mapa, ramaLista) : null;
+
+  // La primera vez que sale "Tócala", si esa habitación quedó fuera de la vista, la vista va hacia ella (una sola
+  // vez: después el dueño se mueve a su gusto).
+  const pistaLlevada = useRef(false);
+  useEffect(() => {
+    if (!camaraPista || pistaLlevada.current || !mapa) return;
+    pistaLlevada.current = true;
+    const el = raiz.current;
+    const u = mapa.camaras.get(camaraPista);
+    if (!el || !u) return;
+    const s = mapa.escala;
+    const arriba = (u.sala.y - 18) * s;
+    const abajo = (u.texto.y + u.texto.h + 4) * s;
+    if (arriba >= el.scrollTop && abajo <= el.scrollTop + el.clientHeight) return;
+    desplazar(arriba - el.clientHeight * 0.2, 700);
+  }, [camaraPista, mapa, desplazar]);
+
   const botonHormiga = (clave: ClaveHormiga) => (
     <button
       key={clave}
@@ -296,7 +386,11 @@ export function Hormiguero({ className }: PropsHormiguero) {
       aria-label={etiquetaHormiga(clave, estado)}
       aria-pressed={v.hormiga === clave}
       onClick={() => {
-        if (estado) accionesVista.abrirHormiga(clave);
+        if (!estado) return;
+        // A4 · Tocar a la Gerenta cuando ondea su bandera hace lo mismo que la píldora: lleva a quien te necesita.
+        const ir = clave === 'gerenta' ? accionDeLaGuia(estado) : null;
+        if (ir) ir();
+        else accionesVista.abrirHormiga(clave);
       }}
       disabled={!estado}
       tabIndex={estado ? 0 : -1}
@@ -328,17 +422,48 @@ export function Hormiguero({ className }: PropsHormiguero) {
                   {r.camaras.map((u) => {
                     const c = camarasPorId.get(u.id);
                     if (!c) return null;
-                    return <BotonCamara key={u.id} u={u} c={c} s={S} seleccionada={v.camaraId === u.id} miniatura={c.entregableId ? (entregables.get(c.entregableId)?.miniaturaUrl ?? null) : null} />;
+                    return (
+                      <BotonCamara
+                        key={u.id}
+                        u={u}
+                        c={c}
+                        s={S}
+                        seleccionada={v.camaraId === u.id}
+                        miniatura={c.entregableId ? (entregables.get(c.entregableId)?.miniaturaUrl ?? null) : null}
+                        pista={u.id === camaraPista}
+                      />
+                    );
                   })}
                 </div>
               ) : null,
             )}
 
-          {globos.map((g) => (
-            <div key={`globo-${g.clave}`} className="hg-globo" style={{ left: g.x * S, top: g.y * S }} aria-hidden="true">
+          {/* La frase viva de la Gerenta no se repite si su panel ya está abierto (ahí sale la misma). */}
+          {globos.filter((g) => !(g.viva && v.hormiga === 'gerenta')).map((g) => (
+            <div key={`globo-${g.clave}`} className={g.viva ? 'hg-globo hg-globo--viva' : 'hg-globo'} style={{ left: g.x * S, top: g.y * S }} aria-hidden="true">
               {g.texto}
             </div>
           ))}
+
+          {/* A4 · Letrero de cada departamento, arriba de su franja de tierra. */}
+          {v.bajo &&
+            mapa.ramas.map((r) => (
+              <div key={`depto-${r.clave}`} className="hg-depto" style={{ left: 4 * S, top: (r.y0 + 2) * S, ['--color-hormiga' as string]: ELENCO[r.clave].color }} aria-hidden="true">
+                {ELENCO[r.clave].area}
+              </div>
+            ))}
+
+          {/* Presentación: candado en los túneles que faltan, tarjeta de quien se presenta y "¡Ya las conoces!". */}
+          {v.bajo && estado && cola.length > 0 && presentando &&
+            mapa.ramas.filter((r) => r.clave !== presentando && cola.includes(r.clave) && ramaLista(r.clave)).map((r) => <Candado key={`candado-${r.clave}`} rama={r} s={S} />)}
+          {v.bajo && estado && presentandoListo && (() => {
+            const r = mapa.ramas.find((x) => x.clave === presentandoListo);
+            return r ? <TarjetaPresentacion key={`presenta-${presentandoListo}`} estado={estado} clave={presentandoListo} rama={r} s={S} ancho={mapa.ancho * S} /> : null;
+          })()}
+          {v.bajo && estado && pres.final && !presentando && ultimaPresentada && (() => {
+            const r = mapa.ramas.find((x) => x.clave === ultimaPresentada);
+            return r ? <TarjetaFinal rama={r} s={S} ancho={mapa.ancho * S} /> : null;
+          })()}
 
           {mostrarBajar && (
             <button type="button" className="hg-bajar" style={{ top: (mapa.suelo + 16) * S }} onClick={() => accionesVista.bajar()}>
@@ -351,20 +476,61 @@ export function Hormiguero({ className }: PropsHormiguero) {
   );
 }
 
-function BotonCamara({ u, c, s, seleccionada, miniatura }: { u: CamaraUbicada; c: Camara; s: number; seleccionada: boolean; miniatura: string | null }) {
+/**
+ * Lo que dice la habitación de un vistazo (vuelta del dueño): "?" grande si te necesita, "¿Te gusta?" si tiene
+ * algo listo para ver y estrella con "Terminada" cuando ya quedó.
+ */
+function marcaDeCamara(c: Camara): 'pregunta' | 'mira' | 'terminada' | null {
+  if (c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') return 'pregunta';
+  if (c.estado === 'esperando_visto_bueno') return 'mira';
+  if (c.estado === 'listo') return 'terminada';
+  return null;
+}
+
+function BotonCamara({ u, c, s, seleccionada, miniatura, pista }: { u: CamaraUbicada; c: Camara; s: number; seleccionada: boolean; miniatura: string | null; pista: boolean }) {
   const caja: Rect = { x: u.sala.x - 1, y: u.sala.y - 2, w: u.sala.w + 2, h: u.texto.y + u.texto.h - (u.sala.y - 2) };
   const { texto, viva } = textoVisible(c);
   const marco = marcoMiniatura(u);
   const mostrarMini = c.estado === 'listo' && !!miniatura;
+  const marca = marcaDeCamara(c);
+  const trabajando = c.estado === 'revisando' || c.estado === 'construyendo';
+  // Barra de avance dentro de la sala, abajo (en pixeles de pantalla, para que se lea a cualquier tamaño).
+  const salaArriba = (u.sala.y - caja.y) * s;
+  const barra: CSSProperties = { left: (u.sala.x - caja.x + 5) * s, right: (caja.x + caja.w - (u.sala.x + u.sala.w) + 5) * s, top: salaArriba + (u.sala.h - 8) * s };
   return (
     <button
       type="button"
       className={['hg-camara', `hg-camara--${c.estado}`, seleccionada ? 'hg-camara--elegida' : ''].filter(Boolean).join(' ')}
-      style={posicion(caja, s)}
+      style={{ ...posicion(caja, s), ['--hg-sala-arriba' as string]: `${salaArriba}px` }}
       aria-label={etiquetaCamara(c)}
       aria-pressed={seleccionada}
       onClick={() => accionesVista.abrirCamara(c.id)}
     >
+      {trabajando && (
+        <span className={['hg-camara__avance', c.progreso == null ? 'hg-camara__avance--sin-numero' : ''].filter(Boolean).join(' ')} style={barra} aria-hidden="true">
+          <span style={{ width: `${Math.round(Math.max(0.08, Math.min(1, c.progreso ?? 1)) * 100)}%` }} />
+        </span>
+      )}
+      {marca === 'pregunta' && (
+        <span className="hg-camara__marca hg-camara__marca--pregunta" aria-hidden="true">
+          ?
+        </span>
+      )}
+      {marca === 'mira' && (
+        <span className="hg-camara__marca hg-camara__marca--mira" aria-hidden="true">
+          {textoGlobo(c)}
+        </span>
+      )}
+      {marca === 'terminada' && (
+        <span className="hg-camara__marca hg-camara__marca--terminada" aria-hidden="true">
+          <span className="hg-camara__estrella">★</span> Terminada
+        </span>
+      )}
+      {pista && (
+        <span className="hg-camara__pista" aria-hidden="true">
+          Tócala
+        </span>
+      )}
       {mostrarMini && (
         <img
           className="hg-miniatura"
@@ -382,6 +548,22 @@ function BotonCamara({ u, c, s, seleccionada, miniatura }: { u: CamaraUbicada; c
       )}
     </button>
   );
+}
+
+/** La habitación que lleva la pista "Tócala": la que más le sirve al dueño ver primero (en un túnel ya abierto). */
+function elegirPista(estado: EstadoNegocio, mapa: Mapa, ramaLista: (clave: string) => boolean): string | null {
+  const visibles = estado.camaras.filter((c) => mapa.camaras.has(c.id) && ramaLista(c.hormiga));
+  const orden = (a: Camara, b: Camara) => (mapa.camaras.get(a.id)?.sala.y ?? 0) - (mapa.camaras.get(b.id)?.sala.y ?? 0);
+  const reglas: ((c: Camara) => boolean)[] = [
+    (c) => !!c.necesita && c.estado !== 'omitido' && c.estado !== 'listo',
+    (c) => c.estado === 'esperando_visto_bueno',
+    (c) => c.estado === 'semaforo' || c.estado === 'construyendo' || c.estado === 'listo',
+  ];
+  for (const regla of reglas) {
+    const c = visibles.filter(regla).sort(orden)[0];
+    if (c) return c.id;
+  }
+  return null;
 }
 
 function escenaDe(estado: EstadoNegocio | null, v: Vista): string {

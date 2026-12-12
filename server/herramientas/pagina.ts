@@ -70,6 +70,42 @@ export interface LecturaPaginaAmplia extends LecturaPagina {
   medicion: { fuenteUrl: string; medidoEn: string; pesoTotalKb: number | null; primerContenido: number | null } | null;
   /** Por qué no hay velocidad, si no la hay. */
   motivoVelocidad: string | null;
+  /**
+   * Cómo contactarlo según su página: lo de la portada + lo de su página de contacto (si la enlaza). Los teléfonos,
+   * correos, WhatsApp y redes de su página de contacto también quedan sumados arriba (`telefonos`, `correos`…).
+   */
+  contacto?: ContactoPagina;
+}
+
+/**
+ * Lo que su página dice de cómo contactarlo, leído de la portada y de su página de contacto. Sirve para confirmarlo
+ * con el dueño de una sola vez ("En tu página vi esto… ¿está bien?"). Solo lo que está escrito ahí: nada se adivina.
+ */
+export interface ContactoPagina {
+  /** La dirección que se pidió leer. */
+  url: string;
+  abre: boolean;
+  /** Por qué no abrió, en palabras (null si abrió). */
+  motivo: string | null;
+  /** Páginas que sí se leyeron: la portada y, si la hay, su página de contacto. */
+  paginas: string[];
+  /** Ligas de WhatsApp tal como quedan para usarse: "https://wa.me/522221234567" (o wa.link si así viene). */
+  whatsapp: string[];
+  /**
+   * Teléfonos "222 123 4567". `whatsapp`: sale en una liga de WhatsApp o junto a la palabra WhatsApp. `llamadas`: sale
+   * para marcar (liga "tel:" o escrito en la página). Uno puede ser las dos cosas.
+   */
+  telefonos: { numero: string; whatsapp: boolean; llamadas: boolean }[];
+  correos: string[];
+  /** Perfiles que enlaza, ya en su forma de perfil ("https://www.instagram.com/usuario/"), sin cuentas de la plataforma. */
+  redes: { red: string; url: string }[];
+  /** Dirección escrita en su página (o en sus datos para buscadores). null si no la trae. */
+  direccion: string | null;
+  /** Renglones de horario tal como los escribe ("Lunes a viernes de 9:00 a 18:00"). */
+  horario: string[];
+  /** Ligas a Google Maps que trae. */
+  mapas: string[];
+  leidoEn: string;
 }
 
 export interface OpcionesLeerPagina {
@@ -79,6 +115,8 @@ export interface OpcionesLeerPagina {
   velocidad?: boolean;
   /** Tope total. Por defecto 75 s (PageSpeed tarda). La página sola usa 15 s. */
   tiempoMs?: number;
+  /** Leer también su página de contacto si la portada la enlaza (por defecto sí; tarda a lo más ~8 s más, en paralelo). */
+  contacto?: boolean;
   /** Solo pruebas. */
   permitirInternas?: boolean;
 }
@@ -338,6 +376,117 @@ export interface AnalisisHtml {
   senales: LecturaPaginaAmplia['senales'];
   datosNegocio: DatosNegocioPagina | null;
   textoPrincipal: string | null;
+  /** Ligas a su página de contacto (mismo sitio), la más probable primero. */
+  enlacesContacto: string[];
+  /** Dirección escrita en el texto visible (si la trae). */
+  direccionTexto: string | null;
+  /** Renglones de horario del texto visible. */
+  horarioTexto: string[];
+  /** Teléfonos (10 dígitos) que aparecen junto a la palabra WhatsApp. */
+  telefonosWhatsappTexto: string[];
+  /** Teléfonos (10 dígitos) para marcar: ligas "tel:" y los escritos en la página. */
+  telefonosLlamar: string[];
+}
+
+/* ───────────── Contacto, dirección y horario en el texto ───────────── */
+
+const RUTA_CONTACTO = /(?:^|\/)(?:contact(?:o|anos|enos|ame|us)?|cont[aá]ctanos|cont[aá]ctenos|ubicaci[oó]n(?:es)?|ubicanos|ub[ií]canos|sucursal(?:es)?|d[oó]nde-estamos|donde-encontrarnos|encuentranos|encu[eé]ntranos|visitanos|vis[ií]tanos|como-llegar|c[oó]mo-llegar)(?:[/._?#-]|$)/i;
+const TEXTO_CONTACTO = /^(?:contacto|cont[aá]ctanos|cont[aá]ctenos|cont[aá]ctame|contact(?:o)? us|contact|ubicaci[oó]n|ub[ií]canos|sucursales|d[oó]nde estamos|encu[eé]ntranos|vis[ií]tanos|c[oó]mo llegar)$/i;
+
+/** Ligas a su página de contacto dentro del mismo sitio (no un "#contacto" de la misma página). */
+function enlacesDeContacto(html: string, base: string): string[] {
+  let host = '';
+  let ruta = '';
+  try {
+    const b = new URL(base);
+    host = b.hostname.replace(/^www\./, '');
+    ruta = b.pathname.replace(/\/$/, '');
+  } catch {
+    return [];
+  }
+  const res: { url: string; peso: number }[] = [];
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const at = atributos(`<a ${m[1]}>`);
+    const abs = absoluta(at.href, base);
+    if (!abs) continue;
+    let u: URL;
+    try {
+      u = new URL(abs);
+    } catch {
+      continue;
+    }
+    if (u.hostname.replace(/^www\./, '') !== host || !/^https?:$/.test(u.protocol)) continue;
+    const camino = u.pathname.replace(/\/$/, '');
+    if (camino === ruta) continue; // "#contacto" o la misma página
+    const texto = limpiar(htmlATexto(m[2]), 60);
+    const porRuta = RUTA_CONTACTO.test(camino);
+    const porTexto = TEXTO_CONTACTO.test(texto);
+    if (!porRuta && !porTexto) continue;
+    u.hash = '';
+    const url = u.toString();
+    if (res.some((x) => x.url === url)) continue;
+    res.push({ url, peso: (porRuta && /contact/i.test(camino) ? 0 : porRuta ? 1 : 2) + res.length / 100 });
+  }
+  return res.sort((a, b) => a.peso - b.peso).map((x) => x.url).slice(0, 3);
+}
+
+const ETIQUETA_DIRECCION = /^(?:direcci[oó]n|domicilio|ubicaci[oó]n|ub[ií]canos en|estamos en|encu[eé]ntranos en|vis[ií]tanos en|nos encuentras en|matriz|sucursal(?: [a-záéíóúñ]+){0,3})\s*[:\-–]\s*(.*)$/i;
+const CALLE = /\b(?:av(?:enida)?\.?|calle|blvd\.?|boulevard|bulevar|calz(?:ada)?\.?|carretera|carr\.|camino|privada|priv\.|prol(?:ongaci[oó]n)?\.?|circuito|cto\.|andador|paseo|perif[eé]rico|eje)\s+\S[^\n]{1,140}?\d/i;
+const CODIGO_POSTAL = /\b(?:c\.?\s?p\.?|c[oó]digo postal)\s*:?\s*\d{5}\b/i;
+const COLONIA = /\b(?:col\.|colonia|fracc\.|fraccionamiento|barrio)\s+[a-záéíóúñ0-9]/i;
+const NO_ES_DIRECCION = /©|derechos reservados|aviso de privacidad|t[eé]rminos|pol[ií]tica|cookies|env[ií]os? a todo|newsletter|suscr[ií]bete/i;
+
+/** Dirección escrita en su página: con etiqueta ("Dirección: …") o un renglón que parece domicilio (calle con número y colonia o C.P.). */
+export function direccionEnTexto(visible: string): string | null {
+  const lineas = visible.split('\n').map((l) => limpiar(l)).filter((l) => l.length >= 4 && l.length <= 220);
+  for (let i = 0; i < lineas.length; i++) {
+    const l = lineas[i];
+    if (NO_ES_DIRECCION.test(l)) continue;
+    const m = ETIQUETA_DIRECCION.exec(l);
+    if (m) {
+      let dir = m[1].trim();
+      // "Dirección:" sola en su renglón: la dirección viene abajo (uno o dos renglones).
+      if (dir.length < 12 && lineas[i + 1] && !NO_ES_DIRECCION.test(lineas[i + 1])) dir = `${dir} ${lineas[i + 1]}`.trim();
+      if (dir.length >= 12 && /\d/.test(dir) && (CALLE.test(dir) || CODIGO_POSTAL.test(dir) || COLONIA.test(dir) || /,/.test(dir))) return limpiar(dir, 180);
+    }
+  }
+  for (const l of lineas) {
+    if (NO_ES_DIRECCION.test(l) || l.length < 12) continue;
+    if ((CALLE.test(l) && (CODIGO_POSTAL.test(l) || COLONIA.test(l) || /,\s*[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+/.test(l))) || (CODIGO_POSTAL.test(l) && COLONIA.test(l))) {
+      return limpiar(l.replace(/^(?:direcci[oó]n|domicilio|ubicaci[oó]n)\s*[:\-–]?\s*/i, ''), 180);
+    }
+  }
+  return null;
+}
+
+const DIA = '(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?|lun\\.?|mar\\.?|mi[eé]\\.?|jue\\.?|vie\\.?|s[aá]b\\.?|dom\\.?|l\\s?[-–a]\\s?[vsd]\\b|diario|todos los d[ií]as)';
+const HORA = '\\d{1,2}(?:[:.]\\d{2})?\\s*(?:a\\.?\\s?m\\.?|p\\.?\\s?m\\.?|hrs?\\.?|h\\b)?';
+const RENGLON_HORARIO = new RegExp(`${DIA}[^\\n]{0,45}?${HORA}\\s*(?:-|–|a|al|hasta|y)\\s*${HORA}`, 'i');
+const CERRADO = new RegExp(`${DIA}[^\\n]{0,25}?\\b(?:cerrado|descansamos)\\b`, 'i');
+
+/** Renglones de horario escritos en su página ("Lunes a viernes de 9:00 a 18:00", "Domingo: cerrado"). */
+export function horarioEnTexto(visible: string): string[] {
+  const res: string[] = [];
+  for (const crudo of visible.split('\n')) {
+    const l = limpiar(crudo);
+    if (l.length < 6 || l.length > 160 || NO_ES_DIRECCION.test(l)) continue;
+    if (RENGLON_HORARIO.test(l) || CERRADO.test(l)) {
+      const limpio = limpiar(l.replace(/^(?:horarios?(?: de atenci[oó]n)?|abierto|atenci[oó]n)\s*[:\-–]?\s*/i, ''), 120);
+      if (limpio && !res.includes(limpio)) res.push(limpio);
+    }
+    if (res.length >= 5) break;
+  }
+  return res;
+}
+
+/** Teléfonos escritos junto a la palabra WhatsApp ("WhatsApp: 222 123 4567"). */
+function telefonosJuntoAWhatsapp(visible: string): string[] {
+  const res = new Set<string>();
+  for (const l of visible.split('\n')) {
+    if (!/whats|wa\.me|watsap/i.test(l)) continue;
+    for (const t of telefonosEnTexto(`whatsapp ${l}`)) res.add(t);
+  }
+  return [...res];
 }
 
 const GENERICAS = /^(sans-serif|serif|monospace|cursive|fantasy|system-ui|inherit|initial|unset|var\(|-apple-system|blinkmacsystemfont|segoe ui|roboto|helvetica|helvetica neue|arial|times|times new roman|georgia|verdana|tahoma|ui-sans-serif|ui-serif|apple color emoji|segoe ui emoji|font ?awesome|dashicons|eicons|icomoon|material icons|glyphicons|wix(madefor)?)/i;
@@ -403,13 +552,22 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
   const mapas = new Set<string>();
   const wa = new Set<string>();
   const tel = new Set<string>();
+  const telLigas = new Set<string>();
   const correos = new Set<string>();
   let enlaceResenas: string | null = null;
   for (const crudo of [...hrefs, ...sameAs]) {
     const h = crudo.trim();
     if (/^tel:/i.test(h)) {
-      const t = telefonoMx(decodeURIComponent(h.slice(4)));
-      if (t) tel.add(t);
+      let t: string | null = null;
+      try {
+        t = telefonoMx(decodeURIComponent(h.slice(4)));
+      } catch {
+        t = telefonoMx(h.slice(4));
+      }
+      if (t) {
+        tel.add(t);
+        telLigas.add(t);
+      }
       continue;
     }
     if (/^mailto:/i.test(h)) {
@@ -448,7 +606,8 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
   // Texto visible
   const cuerpo = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html;
   const visible = htmlATexto(cuerpo);
-  for (const t of telefonosEnTexto(visible)) tel.add(t);
+  const telTexto = telefonosEnTexto(visible);
+  for (const t of telTexto) tel.add(t);
   for (const c of correosEnTexto(visible)) correos.add(c);
 
   // Imágenes y logo
@@ -544,6 +703,10 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
   const textoPrincipal = limpiar(legible || visible, 1500) || null;
   const nombreSitio = meta('og:site_name') ?? datosNegocio?.nombre ?? null;
   const enlacesWhatsapp = [...wa];
+  const telLd = datosNegocio?.telefono ? telefonoMx(datosNegocio.telefono) : null;
+  // Un número escrito solo junto a "WhatsApp" no se cuenta como teléfono para llamar (sí si también trae liga "tel:").
+  const waTexto = telefonosJuntoAWhatsapp(visible);
+  const soloTexto = telTexto.filter((t) => !waTexto.includes(t));
 
   return {
     titulo: titulo || null,
@@ -570,7 +733,50 @@ export function analizarHtml(html: string, base: string): AnalisisHtml {
     senales,
     datosNegocio,
     textoPrincipal,
+    enlacesContacto: enlacesDeContacto(html, base),
+    direccionTexto: datosNegocio?.direccion ? null : direccionEnTexto(visible),
+    horarioTexto: horarioEnTexto(visible),
+    telefonosWhatsappTexto: waTexto,
+    telefonosLlamar: [...new Set([...telLigas, ...soloTexto, ...(telLd ? [telLd] : [])])],
   };
+}
+
+/* ───────────── Contacto (portada + su página de contacto) ───────────── */
+
+/** Número de 10 dígitos de una liga de WhatsApp (null si no trae número, como wa.link). */
+function numeroDeWhatsapp(liga: string): string | null {
+  const m = /^https:\/\/wa\.me\/(\d+)$/.exec(liga);
+  return m ? telefonoMx(m[1]) : null;
+}
+
+/** Junta lo que dicen la portada y su página de contacto sobre cómo contactarlo. */
+export function contactoDe(url: string, analisis: { a: AnalisisHtml; url: string }[]): ContactoPagina {
+  const whatsapp = [...new Set(analisis.flatMap((x) => x.a.enlacesWhatsapp))];
+  const numerosWa = new Set([...whatsapp.map(numeroDeWhatsapp), ...analisis.flatMap((x) => x.a.telefonosWhatsappTexto)].filter((x): x is string => !!x));
+  const llamar = new Set(analisis.flatMap((x) => x.a.telefonosLlamar));
+  const todos = [...new Set([...llamar, ...numerosWa])];
+  const redes = new Map<string, string>();
+  for (const x of analisis) for (const u of x.a.redes) if (!redes.has(u)) redes.set(u, clasificarRed(u)?.red ?? 'otra');
+  const horario = [...new Set(analisis.flatMap((x) => (x.a.datosNegocio?.horario.length ? x.a.datosNegocio.horario : x.a.horarioTexto)))].slice(0, 6);
+  return {
+    url,
+    abre: true,
+    motivo: null,
+    paginas: analisis.map((x) => x.url),
+    whatsapp,
+    telefonos: todos.map((t) => ({ numero: formatoTelefono(t), whatsapp: numerosWa.has(t), llamadas: llamar.has(t) })).slice(0, 6),
+    correos: [...new Set(analisis.flatMap((x) => x.a.correos))].slice(0, 5),
+    redes: [...redes.entries()].map(([u, red]) => ({ red, url: u })),
+    direccion: analisis.map((x) => x.a.datosNegocio?.direccion ?? x.a.direccionTexto).find((d): d is string => !!d) ?? null,
+    horario,
+    mapas: [...new Set(analisis.flatMap((x) => x.a.mapas))].slice(0, 5),
+    leidoEn: new Date().toISOString(),
+  };
+}
+
+/** Contacto vacío de una página que no abrió. */
+function contactoVacio(url: string, motivo: string | null): ContactoPagina {
+  return { url, abre: false, motivo: motivo ?? 'La página no abrió.', paginas: [], whatsapp: [], telefonos: [], correos: [], redes: [], direccion: null, horario: [], mapas: [], leidoEn: new Date().toISOString() };
 }
 
 const ICONO_GENERICO = /parastorage\.com\/client\/pfavico|wix\.com\/favicon|wixstatic\.com\/.*favicon|cdn\.shopify\.com\/.*default|\/wp-includes\/|\.ico(\?|$)/i;
@@ -682,16 +888,27 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
   const html = decodificar(r);
   const a = analizarHtml(html, r.url);
 
-  // Hojas de estilo propias (pocas, chicas y en paralelo) para los colores.
-  const hojas = await Promise.all(
-    a.hojasEstilo.map(async (h) => {
-      const x = await traer(h, { tiempoMs: 6_000, maxBytes: 400_000, permitirInternas: o.permitirInternas });
-      return x.ok && x.estado < 400 ? decodificar(x) : '';
-    }),
-  );
+  // Hojas de estilo propias (pocas, chicas y en paralelo) para los colores; y, a la par, su página de contacto.
+  const leerContactoDe = async (u: string): Promise<{ a: AnalisisHtml; url: string } | null> => {
+    const x = await traer(u, { tiempoMs: Math.min(8_000, Math.max(3_000, tope / 4)), maxBytes: 1_500_000, permitirInternas: o.permitirInternas });
+    return x.ok && x.estado < 400 && /html|text\/plain|^$/i.test(x.tipo ?? '') ? { a: analizarHtml(decodificar(x), x.url), url: x.url } : null;
+  };
+  const [hojas, deContacto] = await Promise.all([
+    Promise.all(
+      a.hojasEstilo.map(async (h) => {
+        const x = await traer(h, { tiempoMs: 6_000, maxBytes: 400_000, permitirInternas: o.permitirInternas });
+        return x.ok && x.estado < 400 ? decodificar(x) : '';
+      }),
+    ),
+    o.contacto !== false && a.enlacesContacto[0] ? leerContactoDe(a.enlacesContacto[0]).catch(() => null) : Promise.resolve(null),
+  ]);
   const css = `${a.cssEnLinea}\n${hojas.join('\n')}`;
   const colores = coloresDePagina(a.temaColor, css);
   const tipografias = tipografiasDe(html, css);
+  const contacto = contactoDe(direccion, [{ a, url: r.url }, ...(deContacto ? [deContacto] : [])]);
+  const c = deContacto?.a;
+  const unir = <T,>(x: T[], y: T[] | undefined, max: number) => [...new Set([...x, ...(y ?? [])])].slice(0, max);
+  const telefonos = [...new Map([...a.telefonos, ...(c?.telefonos ?? [])].map((t) => [telefonoMx(t) ?? t, t])).values()].slice(0, 8);
 
   const lectura: LecturaPaginaAmplia = {
     ...vacia(direccion, ''),
@@ -702,10 +919,10 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
     descripcion: a.descripcion,
     vistaMovil: a.vistaMovil,
     pesoKb: Math.round(r.pesoBytes / 1024),
-    telefonos: a.telefonos,
-    whatsapp: a.whatsapp,
-    correos: a.correos,
-    redes: a.redes,
+    telefonos,
+    whatsapp: a.whatsapp ?? c?.whatsapp ?? null,
+    correos: unir(a.correos, c?.correos, 5),
+    redes: unir(a.redes, c?.redes, 12),
     colores,
     textoPrincipal: a.textoPrincipal,
     urlFinal: r.url,
@@ -721,12 +938,13 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
     tipografias,
     plataforma: a.plataforma,
     subdominioGratis: esSubdominioGratis(new URL(r.url).hostname),
-    mapas: a.mapas,
-    enlaceResenas: a.enlaceResenas,
-    enlacesWhatsapp: a.enlacesWhatsapp,
+    mapas: unir(a.mapas, c?.mapas, 5),
+    enlaceResenas: a.enlaceResenas ?? c?.enlaceResenas ?? null,
+    enlacesWhatsapp: unir(a.enlacesWhatsapp, c?.enlacesWhatsapp, 6),
     formularios: a.formularios,
     senales: a.senales,
-    datosNegocio: a.datosNegocio,
+    datosNegocio: a.datosNegocio ?? c?.datosNegocio ?? null,
+    contacto,
   };
 
   // Logo (si hay dónde guardarlo). Lo que llegue tarde ya no cambia la lectura entregada.
@@ -770,4 +988,17 @@ export async function leerPagina(url: string, o: OpcionesLeerPagina = {}): Promi
   entregada = true;
   lectura.leidoEn = new Date().toISOString();
   return lectura;
+}
+
+/**
+ * Lectura rápida de cómo contactarlo según su página (portada + su página de contacto), sin medir velocidad ni bajar
+ * nada: ~3 a 20 s. Para la Gerenta, en cuanto el dueño confirma su página. Nunca lanza: si no abre, `abre: false`.
+ */
+export async function leerContacto(url: string, o: { tiempoMs?: number; permitirInternas?: boolean } = {}): Promise<ContactoPagina> {
+  try {
+    const l = await leerPagina(url, { velocidad: false, tiempoMs: o.tiempoMs ?? 20_000, permitirInternas: o.permitirInternas });
+    return l.abre && l.contacto ? l.contacto : contactoVacio(normalizarDireccion(url) ?? url, l.motivo);
+  } catch {
+    return contactoVacio(url, null);
+  }
 }

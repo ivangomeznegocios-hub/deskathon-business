@@ -354,6 +354,24 @@ export async function resumenDeTrabajos(negocioId: string): Promise<{ trabajos: 
   return salida;
 }
 
+/**
+ * Revisiones que esperan turno (aún no arrancan), por hormiguita: el conjunto de cámaras (id o clave) que van a
+ * revisar, o null si van a revisar todas las suyas. Sirve para no construir con datos que están por cambiar.
+ */
+export async function revisionesEnEspera(negocioId: string): Promise<Map<string, Set<string> | null>> {
+  const base = await db();
+  const filas = await base.consultar("SELECT hormiga, datos FROM trabajo WHERE negocio_id = $1::text AND tipo = 'revisar' AND estado = 'pendiente'", [negocioId]);
+  const salida = new Map<string, Set<string> | null>();
+  for (const f of filas) {
+    if (!f.hormiga) continue;
+    const camaras = Array.isArray(f.datos?.camaras) ? (f.datos.camaras as unknown[]).map(String) : null;
+    const previo = salida.get(f.hormiga);
+    if (previo === null || camaras === null) salida.set(f.hormiga, null);
+    else salida.set(f.hormiga, new Set([...(previo ?? []), ...camaras]));
+  }
+  return salida;
+}
+
 /** ¿Queda algo corriendo o pendiente? (para pruebas) */
 export async function hayTrabajoVivo(negocioId: string): Promise<boolean> {
   const base = await db();

@@ -4,7 +4,7 @@ import { NEGOCIO_DEMO, camarasDemo } from '../../../shared/ejemplo';
 import { estadoVacio } from '../../../shared/reductor';
 import type { Vista } from '../estado';
 import { olvidarLlegadas } from '../ui/llegadas';
-import { Director } from './director';
+import { Director, textoGlobo } from './director';
 import { calcularMapa, ramasDelEstado } from './escenario';
 
 function vista(parche: Partial<Vista> = {}): Vista {
@@ -117,7 +117,11 @@ describe('director del hormiguero', () => {
     const soloEspera = { ...e, camaras: e.camaras.map((c) => (c.clave === 'marca.logo' ? { ...c, estado: 'esperando_visto_bueno' as const } : c)) };
     d.sincronizar(soloEspera, vista({ bajo: true }), mapa, false, 200);
     expect(d.metaDe(marca).accion).toBe('esperar');
-    expect(['¿Te gusta?', '¡Listo!']).toContain(d.metaDe(marca).globo);
+    // Se queda junto a la habitación que espera su visto bueno; el «¿Te gusta?» lo lleva la habitación (A4), no un globito repetido.
+    const espera = soloEspera.camaras.find((c) => c.estado === 'esperando_visto_bueno')!;
+    expect(d.metaDe(marca).camaraId).toBe(espera.id);
+    expect(d.metaDe(marca).globo).toBeNull();
+    expect(textoGlobo(espera)).toBe('¿Te gusta?');
   });
 
   it('al terminar su ramal se sienta con su cafecito; en el resumen celebra', () => {

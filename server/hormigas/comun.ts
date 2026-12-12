@@ -12,7 +12,7 @@
  */
 import { z } from 'zod';
 import { elementoDe } from '../../shared/catalogo';
-import { ELENCO, type Camara, type ClaveRama, type Hallazgo, type PeticionDueno, type Semaforo, type TipoAlerta } from '../../shared/contrato';
+import { ELENCO, type BotonRapido, type Camara, type ClaveRama, type Hallazgo, type PeticionDueno, type Semaforo, type TipoAlerta } from '../../shared/contrato';
 import type { FuenteWeb, HerramientaIA, OpcionesAgente, ParteIA } from '../ia/tipos';
 import { normalizarUrl } from '../nucleo/evidencia';
 import type { ContextoRevision, EvidenciaNueva, HallazgoNuevo, Lecturas, PerfilNegocio } from '../tipos';
@@ -46,6 +46,11 @@ export interface Dictamen {
   /** Mensaje amable para el hilo cuando se pide algo. Si falta, se arma con `necesita.texto`. */
   mensaje?: string;
   alertas?: AlertaNueva[];
+  /**
+   * Pregunta al dueño sin dejar la cámara en gris (p. ej. "¿Los dos teléfonos son tuyos?"): se cierra con su color y con
+   * `necesita`, y la pregunta sale en el mensaje de esta hormiguita con estos botones (siempre con una salida "Después").
+   */
+  pregunta?: { botones: BotonRapido[] };
 }
 
 /* ═══════════════════════════ Revisión (estado de una corrida) ═══════════════════════════ */
@@ -68,7 +73,7 @@ export class Revision {
   readonly hoy = new Date();
   private readonly avisos = new Set<string>();
   private readonly pedidos = new Set<string>();
-  private readonly porPedir: { camara: string; peticion: PeticionDueno; mensaje?: string }[] = [];
+  private readonly porPedir: { camara: string; peticion: PeticionDueno; mensaje?: string; botones?: BotonRapido[] }[] = [];
 
   constructor(readonly ctx: ContextoRevision) {}
 
@@ -150,23 +155,33 @@ export class Revision {
   }
 
   /** Cierra una cámara. En color exige al menos un hallazgo con evidencia. */
-  async cerrar(clave: string, v: { semaforo: Semaforo; porque: string; necesita?: PeticionDueno | null }): Promise<void> {
+  async cerrar(clave: string, v: { semaforo: Semaforo; porque: string; necesita?: PeticionDueno | null; conPregunta?: boolean }): Promise<void> {
     if (!this.tiene(clave)) throw new Error(`La cámara "${clave}" no es de esta revisión.`);
     if (this.cerradas.has(clave)) return;
     if (v.semaforo !== 'gris' && !(this.hallazgos.get(clave)?.length)) {
       throw new Error(`Antes de cerrar "${clave}" en ${v.semaforo}, guarda un hallazgo con su evidencia. Si no tienes evidencia, ciérrala en gris pidiendo una captura.`);
     }
     const porque = v.porque.trim() || 'Sin detalle.';
-    await this.ctx.cerrarCamara(clave, { semaforo: v.semaforo, porque, necesita: v.semaforo === 'gris' ? (v.necesita ?? null) : null });
+    await this.ctx.cerrarCamara(clave, { semaforo: v.semaforo, porque, necesita: v.semaforo === 'gris' || v.conPregunta ? (v.necesita ?? null) : null });
     this.cerradas.set(clave, { semaforo: v.semaforo, porque });
   }
 
   /** Mensaje en el hilo (sin repetir el mismo pedido en varias cámaras). */
-  async decir(texto: string, o: { pide?: PeticionDueno | null; camara?: string | null } = {}): Promise<void> {
+  async decir(texto: string, o: { pide?: PeticionDueno | null; camara?: string | null; botones?: BotonRapido[] } = {}): Promise<void> {
     const clave = o.pide ? `pide:${o.pide.tipo}:${o.pide.texto}` : `msg:${texto}`;
     if (this.pedidos.has(clave)) return;
     this.pedidos.add(clave);
-    await this.ctx.decir(texto, { pide: o.pide ?? null, camara: o.camara ?? null }).catch(() => undefined);
+    await this.ctx.decir(texto, { pide: o.pide ?? null, camara: o.camara ?? null, ...(o.botones?.length ? { botones: o.botones } : {}) }).catch(() => undefined);
+  }
+
+  /**
+   * Pregunta sin gris: la cámara se cierra con su color y con lo que se le pregunta; la pregunta sale con los demás
+   * pedidos, al final, con sus botones.
+   */
+  async preguntar(clave: string, v: { semaforo: Semaforo; porque: string; necesita: PeticionDueno; mensaje?: string; botones: BotonRapido[] }): Promise<void> {
+    if (!this.abierta(clave)) return;
+    await this.cerrar(clave, { semaforo: v.semaforo, porque: v.porque, necesita: v.necesita, conPregunta: true });
+    if (!this.porPedir.some((p) => p.peticion.texto === v.necesita.texto)) this.porPedir.push({ camara: clave, peticion: v.necesita, mensaje: v.mensaje, botones: v.botones });
   }
 
   /** Gris honesto: no se pudo leer; se pide algo concreto y amable (el mensaje sale junto con los demás al final). */
@@ -207,15 +222,18 @@ export class Revision {
       return;
     }
     const antes = acuse ? `${acuse.texto} ` : '';
+    // Botones: los de la pregunta que los traiga (solo una por mensaje; siempre con "Después").
+    const conBotones = lista.find((p) => p.botones?.length);
+    const botones = conBotones?.botones?.length ? (conBotones.botones.some((b) => b.valor === 'despues') ? conBotones.botones : [...conBotones.botones, { valor: 'despues', texto: 'Después' }]) : undefined;
     if (lista.length === 1) {
       const p = lista[0];
       const pedido = acuse && !acuse.usadas ? `Si puedes, inténtalo otra vez: ${minuscula(p.peticion.texto)}.` : `${p.peticion.texto}.`;
-      await this.decir(p.mensaje ? `${antes}${p.mensaje}` : `${antes}${pedido} Si hoy no puedes, no pasa nada: lo dejamos para después.`, { pide: p.peticion, camara: p.camara });
+      await this.decir(p.mensaje ? `${antes}${p.mensaje}` : `${antes}${pedido} Si hoy no puedes, no pasa nada: lo dejamos para después.`, { pide: p.peticion, camara: p.camara, botones });
       return;
     }
-    const principal = lista.find((p) => p.peticion.tipo === 'captura') ?? lista[0];
+    const principal = conBotones ?? lista.find((p) => p.peticion.tipo === 'captura') ?? lista[0];
     const texto = `${antes}Para terminar de revisar me ayudarían estas cosas, cuando puedas y sin prisa:\n${lista.map((p) => `• ${p.peticion.texto}`).join('\n')}\nSi hoy no puedes, no pasa nada: lo dejamos para después.`;
-    await this.decir(texto, { pide: principal.peticion, camara: principal.camara });
+    await this.decir(texto, { pide: principal.peticion, camara: principal.camara, botones });
   }
 
   /** Alerta para el resumen (sin repetir). Si trae fuente, debe ser citable. */
@@ -234,6 +252,7 @@ export class Revision {
       if (d.evidencias.length > 0) await this.guardar({ camara: d.camara, resumen: d.resumen, detalle: d.detalle, semaforo: d.semaforo, evidencias: d.evidencias });
       for (const a of d.alertas ?? []) await this.alerta({ ...a, camara: d.camara }).catch((e) => this.nota(`Alerta omitida: ${(e as Error).message}`));
       if (d.semaforo === 'gris' && d.necesita) await this.pedir(d.camara, d.necesita, d.porque ?? d.resumen, d.mensaje);
+      else if (d.pregunta && d.necesita) await this.preguntar(d.camara, { semaforo: d.semaforo, porque: d.porque ?? d.resumen, necesita: d.necesita, mensaje: d.mensaje, botones: d.pregunta.botones });
       else await this.cerrar(d.camara, { semaforo: d.semaforo, porque: d.porque ?? d.resumen });
       return true;
     } catch (e) {

@@ -9,18 +9,20 @@
  *
  * Dueño: coordinador.
  */
-import type { ClaveRama, TipoEntregable } from '../shared/contrato';
+import type { Activo, BotonRapido, ClaveRama, PeticionDueno, TipoEntregable } from '../shared/contrato';
 import { FALLAS, conectar, manejarConstruir, manejarRevisar } from './orquesta';
 import { constructoraProvisional, platicaProvisional, revisoraProvisional } from './provisional';
-import type { Constructora, ManejadorTrabajo, Platica, Revisora } from './tipos';
+import type { Constructora, FilaNegocio, ManejadorTrabajo, Platica, Revisora } from './tipos';
 import { registrarFallas, registrarManejadores } from './trabajos';
 
 type Mapa = Partial<Record<TipoEntregable, Constructora>>;
+type Presentador = (rama: ClaveRama, negocio: FilaNegocio, activos: Activo[]) => { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null } | null;
 
-const piezas: { revisoras: Partial<Record<ClaveRama, Revisora>>; constructoras: Mapa[]; platica: Partial<Platica>; sinCargar: string[] } = {
+const piezas: { revisoras: Partial<Record<ClaveRama, Revisora>>; constructoras: Mapa[]; platica: Partial<Platica>; presentacionDe: Presentador | null; sinCargar: string[] } = {
   revisoras: {},
   constructoras: [],
   platica: {},
+  presentacionDe: null,
   sinCargar: [],
 };
 
@@ -36,9 +38,10 @@ async function traer<T>(nombre: string, importar: () => Promise<T>): Promise<T |
 
 async function cargar(): Promise<void> {
   if (process.env.PIEZAS === 'provisionales') return;
-  const [hormigas, platica, marca, redes, google, landing, publicidad] = await Promise.all([
+  const [hormigas, platica, presentacion, marca, redes, google, landing, publicidad] = await Promise.all([
     traer('hormigas', () => import('./hormigas')),
     traer('platica', () => import('./platica')),
+    traer('presentacion', () => import('./platica/presentacion')),
     traer('marca', () => import('./entregables/marca')),
     traer('redes', () => import('./entregables/redes')),
     traer('google', () => import('./entregables/google')),
@@ -47,6 +50,8 @@ async function cargar(): Promise<void> {
   ]);
   piezas.revisoras = hormigas?.REVISORAS ?? {};
   piezas.platica = platica?.platica ?? {};
+  const presentador = (presentacion as { presentacionDe?: unknown } | null)?.presentacionDe;
+  piezas.presentacionDe = typeof presentador === 'function' ? (presentador as Presentador) : null;
   piezas.constructoras = [marca?.CONSTRUCTORAS_MARCA, redes?.CONSTRUCTORAS_REDES, google?.CONSTRUCTORAS_GOOGLE, landing?.CONSTRUCTORAS_LANDING, publicidad?.CONSTRUCTORAS_PUBLICIDAD].filter(
     (m): m is Mapa => !!m,
   );
@@ -103,6 +108,7 @@ conectar({
   revisoraDe,
   constructoraDe,
   inspeccionar: (e) => platicaVigente().inspeccionar(e),
+  presentacionDe: (rama, negocio, activos) => piezas.presentacionDe?.(rama, negocio, activos) ?? null,
 });
 
 /** Todo trabajo espera a que las piezas estén cargadas (en Vercel cada trabajo puede caer en un proceso nuevo). */

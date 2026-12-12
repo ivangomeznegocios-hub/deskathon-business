@@ -4,9 +4,22 @@
  *
  *   http://127.0.0.1:5173/?simulado            recorrido normal
  *   …/?simulado&velocidad=5                    cinco veces más rápido
- *   …/?simulado&auto                           contesta sola la plática de la Gerenta
+ *   …/?simulado&auto                           contesta sola: la lista (todo "es mío" + Continuar), lo visto en
+ *                                              su página, las preguntas (primer botón), lo que piden ("Después")
+ *                                              y las tareas
  *
- * Dueño: coordinador. Carriles A1 y A2: si necesitan otro caso en el guion, pídanlo en docs/pedidos.md.
+ * Recorrido de la vuelta del dueño (carril K):
+ *   1. La Gerenta busca y enseña UNA lista (su página, Instagram, Google Maps, Facebook) con "Continuar".
+ *   2. En cuanto pasa la lista, llama al equipo TEMPRANO: cada hormiguita se presenta en su hilo (mensaje con
+ *      `presentacion: true`, a lo más una pregunta con "Después") y empieza a revisar, con la etapa aún en `platica`.
+ *   3. Si marcó su página: "Leí tu página completa…" con WhatsApp, teléfono, correo y las redes que enlaza, ya
+ *      marcados (`marcada`, `origen`, tarjetas de dato "dato-…") y otro "Continuar".
+ *   4. Una sola pregunta general ("¿Dónde atiendes?") y el cierre: "Te presento a mi equipo" → `llamado` →
+ *      `trabajando`. Hasta aquí se construye.
+ *   5. Las soluciones de Redes y de Google traen tareas (acuerdo D); toda habitación se puede dar por terminada
+ *      (`finalizar`) y se puede programar la próxima revisión.
+ *
+ * Dueño: coordinador (esta vuelta, carril K). Si necesitan otro caso en el guion, pídanlo en docs/pedidos.md.
  * A3 agregó (como el servidor real): una cámara en gris que pide una captura (`D.GRIS_DEMO`), "Después" que
  * solo salta esa petición, una nueva revisión cuando llega la captura, archivos en cada solución y el paquete
  * completo en una carpeta por hormiguita.
@@ -15,6 +28,7 @@ import { CATALOGO, elementoDe } from '../../../shared/catalogo';
 import type {
   AccionCamara,
   AccionEntregable,
+  Activo,
   ArchivoRef,
   Camara,
   ClaveHormiga,
@@ -26,10 +40,11 @@ import type {
   Evento,
   Hormiga,
   MensajeVisible,
+  TarjetaVerificacion,
   TipoEntregable,
   TipoEvento,
 } from '../../../shared/contrato';
-import { ELENCO } from '../../../shared/contrato';
+import { BOTON_CONTINUAR, ELENCO } from '../../../shared/contrato';
 import * as D from '../../../shared/ejemplo';
 import { aplicarEvento, estadoVacio } from '../../../shared/reductor';
 import { calcularEstadoHormiga, calcularGuia, calcularOrdenAtaque, calcularPuntaje, camaraEsperaConstruccion, camaraTerminada } from '../../../shared/reglas';
@@ -42,7 +57,6 @@ let estado: EstadoNegocio | null = null;
 const bitacora: Evento[] = [];
 let siguiente = 1;
 let nMensaje = 0;
-let pasoPlatica = 0;
 let construyendo = 0;
 const colaConstruccion: string[] = [];
 const ramasRevisadas = new Set<ClaveRama>();
@@ -64,6 +78,7 @@ const subidos = new Map<string, ArchivoRef>();
 function decir(hilo: ClaveHormiga, autor: MensajeVisible['autor'], texto: string, extra: Partial<MensajeVisible> = {}): MensajeVisible {
   const mensaje: MensajeVisible = { id: `men-${++nMensaje}`, hilo, autor, texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: ahora(), ...extra };
   emitir('mensaje.guardado', mensaje);
+  autoContestar(mensaje);
   return mensaje;
 }
 
@@ -81,13 +96,25 @@ function camarasDelEntregable(clavePrincipal: string): Camara[] {
 
 /* ───────────── Reglas compartidas con el servidor ───────────── */
 
+/** Como el núcleo: ¿su último mensaje espera respuesta del dueño? */
+function preguntaPendiente(hilo: ClaveHormiga): boolean {
+  if (!estado) return false;
+  for (let i = estado.mensajes.length - 1; i >= 0; i--) {
+    const m = estado.mensajes[i];
+    if (m.hilo !== hilo) continue;
+    if (m.autor !== 'hormiga') return false;
+    return m.botones.length > 0 || m.pide != null || m.tarjetas.some((t) => t.estado === 'pendiente');
+  }
+  return false;
+}
+
 function recalcular(): void {
   if (!estado) return;
   for (const h of estado.hormigas) {
     if (h.clave === 'gerenta' || !h.activada) continue;
     const suyas = estado.camaras.filter((c) => c.hormiga === h.clave);
     if (suyas.length === 0) continue;
-    const { estado: nuevo, progreso } = calcularEstadoHormiga(suyas);
+    const { estado: nuevo, progreso } = calcularEstadoHormiga(suyas, preguntaPendiente(h.clave), estado.tareas ?? []);
     if (h.estado !== nuevo || h.progreso !== progreso) emitir('hormiga.estado', { ...h, estado: nuevo, progreso, etiqueta: nuevo === 'trabajando' ? h.etiqueta : null });
   }
   const puntaje = calcularPuntaje(estado.camaras, estado.puntaje.antes != null ? estado.puntaje : null);
@@ -108,59 +135,190 @@ function recalcular(): void {
   if (guia && JSON.stringify(guia) !== JSON.stringify(estado.guia)) emitir('guia.actualizada', guia);
 }
 
-/* ───────────── Escena 1 · plática con la Gerenta ───────────── */
+/* ───────────── Escena 1 · la apertura corta de la Gerenta (vuelta del dueño) ─────────────
+ *
+ *   buscando → lista ("Marca lo que es tuyo" + Continuar) → [si confirmó su página] lo visto en su página, ya
+ *   marcado (+ Continuar) → a lo más 2 preguntas (aquí, 1) → cierre: "Te presento a mi equipo".
+ *   En cuanto pasa la lista se llama al equipo TEMPRANO: se presentan en su hilo y empiezan a revisar aunque el
+ *   dueño todavía no las vea (la etapa sigue en `platica` y nada se construye hasta el cierre).
+ *   Contestar tarjeta por tarjeta (como antes) también avanza cuando ya no queda ninguna sin contestar.
+ */
 
-function turnoGerenta(): void {
+type FaseApertura = 'buscando' | 'lista' | 'pagina' | 'preguntas' | 'cerrada';
+let fase: FaseApertura = 'buscando';
+let preguntaGerenta = 0;
+let llamadasTempranas = false;
+/** Ya se leyó su página (la confirmó en la lista). */
+let conPagina = false;
+
+/** Última lista de la Gerenta (mensaje con tarjetas). */
+function ultimaLista(): MensajeVisible | undefined {
+  return estado?.mensajes.filter((m) => m.hilo === 'gerenta' && m.tarjetas.length > 0).slice(-1)[0];
+}
+
+function tarjetaDeActivo(a: Activo, extra: Partial<TarjetaVerificacion> = {}): TarjetaVerificacion {
+  return { activoId: a.id, tipo: a.tipo, titulo: a.titulo ?? '', url: a.url, descripcion: a.descripcion, imagenUrl: a.imagenUrl, estado: a.confirmado, ...extra };
+}
+
+function buscar(): void {
   if (!estado) return;
-  const paso = D.PLATICA_DEMO[pasoPlatica];
-  if (!paso) {
-    decir('gerenta', 'hormiga', D.CIERRE_PLATICA_DEMO);
-    luego(1400, llamar);
-    return;
-  }
-  emitir('hilo.actividad', { hilo: 'gerenta', texto: paso.actividad ?? 'Anotando tu respuesta…' });
-  luego(paso.actividad ? 2600 : 1000, () => {
-    const tarjetas = (paso.tarjetas ?? []).map((id) => {
-      const activo = D.ACTIVOS_DEMO.find((a) => a.id === id)!;
-      emitir('activo.guardado', activo);
-      return { activoId: activo.id, tipo: activo.tipo, titulo: activo.titulo ?? '', url: activo.url, descripcion: activo.descripcion, imagenUrl: activo.imagenUrl, estado: 'pendiente' as const };
-    });
-    decir('gerenta', 'hormiga', paso.texto, { botones: (paso.botones ?? []).map((t) => ({ valor: t, texto: t })), tarjetas });
-    if (AUTO) {
-      luego(900, () => {
-        if (tarjetas.length > 0) tarjetas.forEach((t) => void clienteSimulado.confirmarActivo('demo', t.activoId, 'si'));
-        else void clienteSimulado.enviarMensaje('demo', { hilo: 'gerenta', texto: paso.botones?.[0] ?? 'Sí' });
-      });
-    }
+  emitir('hilo.actividad', { hilo: 'gerenta', texto: 'Buscando tu negocio en internet…' });
+  luego(2600, () => {
+    const encontrados = [D.SITIO_DEMO, ...D.ACTIVOS_DEMO];
+    for (const a of encontrados) emitir('activo.guardado', a);
+    fase = 'lista';
+    decir('gerenta', 'hormiga', D.TEXTO_LISTA_DEMO, { tarjetas: encontrados.map((a) => tarjetaDeActivo(a)) });
+    // Como lo haría la interfaz nueva: marca todo y toca "Continuar".
+    if (AUTO) luego(900, () => void contestarLista('si'));
   });
 }
 
-/* ───────────── Escenas 2 y 3 · el llamado y los túneles ───────────── */
+/** Lo que haría el dueño en modo `?auto`: marcar los renglones (los ya marcados, o todos) y tocar "Continuar". */
+async function contestarLista(confirmado: 'si' | 'no'): Promise<void> {
+  const lista = ultimaLista();
+  if (!lista) return;
+  for (const t of lista.tarjetas) if (t.estado === 'pendiente') await clienteSimulado.confirmarActivo('demo', t.activoId, confirmado, { turno: false });
+  await clienteSimulado.enviarMensaje('demo', { hilo: 'gerenta', texto: 'Continuar', boton: BOTON_CONTINUAR });
+}
 
-function llamar(): void {
+/** Avanza la apertura: un "Continuar", o la última tarjeta contestada una por una, o cualquier mensaje del dueño. */
+function seguirApertura(): void {
+  if (fase === 'lista') trasLista();
+  else if (fase === 'pagina') trasPagina();
+}
+
+function trasLista(): void {
   if (!estado) return;
-  emitir('negocio.actualizado', { ...estado.negocio, etapa: 'llamado' });
-  let orden = 0;
-  D.LLAMADO_DEMO.forEach((d, i) => {
-    luego(700 * (i + 1), () => {
-      const base = hormiga(d.hormiga);
-      if (d.activar) emitir('hormiga.llamada', { ...base, activada: true, motivo: d.motivo, estado: 'trabajando', progreso: 0, orden: orden++ });
-      else emitir('hormiga.descartada', { ...base, activada: false, motivo: d.motivo, estado: null, progreso: null });
-    });
+  fase = 'preguntas'; // mientras tanto, nada vuelve a disparar la lista
+  conPagina = estado.activos.some((a) => a.id === D.SITIO_DEMO.id && a.confirmado === 'si');
+  llamarTemprano();
+  if (!conPagina) {
+    preguntar();
+    return;
+  }
+  // Su página se lee completa: de ahí sale su WhatsApp, su teléfono, su correo y las redes que enlaza.
+  emitir('hilo.actividad', { hilo: 'gerenta', texto: 'Leyendo tu página completa…' });
+  luego(2200, () => {
+    if (!estado) return;
+    const datos: TarjetaVerificacion[] = D.PAGINA_VISTA_DEMO.map((d) => ({
+      activoId: `dato-${d.dato}`,
+      tipo: d.dato === 'whatsapp' ? 'whatsapp' : 'otro',
+      titulo: d.titulo,
+      url: d.url,
+      descripcion: d.descripcion,
+      imagenUrl: null,
+      estado: 'pendiente',
+      marcada: true,
+      origen: D.ORIGEN_PAGINA_DEMO,
+      dato: d.dato,
+    }));
+    const enlazadas = estado.activos
+      .filter((a) => D.ENLAZADAS_EN_PAGINA_DEMO.includes(a.tipo) && a.confirmado === 'pendiente')
+      .map((a) => tarjetaDeActivo(a, { marcada: true, origen: D.ORIGEN_PAGINA_DEMO }));
+    fase = 'pagina';
+    decir('gerenta', 'hormiga', D.TEXTO_PAGINA_DEMO, { tarjetas: [...datos, ...enlazadas] });
+    if (AUTO) luego(900, () => void contestarLista('si'));
   });
-  luego(700 * (D.LLAMADO_DEMO.length + 2), () => {
-    const activas = D.LLAMADO_DEMO.filter((d) => d.activar).map((d) => d.hormiga);
-    activas.forEach((h, i) => luego(650 * i, () => abrirTunel(h, 900)));
-    luego(650 * activas.length, () => {
-      emitir('negocio.actualizado', { ...estado!.negocio, etapa: 'trabajando' });
+}
+
+function trasPagina(): void {
+  if (!estado) return;
+  fase = 'preguntas';
+  const lista = ultimaLista();
+  const whatsapp = lista?.tarjetas.find((t) => t.dato === 'whatsapp' && t.estado === 'si');
+  if (whatsapp) emitir('negocio.actualizado', { ...estado.negocio, whatsapp: D.NEGOCIO_DEMO.whatsapp });
+  preguntar();
+}
+
+/** A lo más 2 preguntas generales de la Gerenta (aquí, 1), solo de lo que no encontró. */
+function preguntar(): void {
+  if (!estado) return;
+  const p = D.PREGUNTAS_GERENTA_DEMO[preguntaGerenta];
+  if (!p) {
+    cerrarApertura();
+    return;
+  }
+  emitir('hilo.actividad', { hilo: 'gerenta', texto: 'Anotando…' });
+  luego(1000, () => decir('gerenta', 'hormiga', p.texto, { botones: p.botones.map((t) => ({ valor: t, texto: t })) }));
+}
+
+function contestarPregunta(texto: string): void {
+  if (!estado) return;
+  const p = D.PREGUNTAS_GERENTA_DEMO[preguntaGerenta];
+  if (p?.clave === 'atencion') emitir('negocio.actualizado', { ...estado.negocio, tipo: /l[ií]nea/i.test(texto) ? 'en_linea' : 'fisico' });
+  preguntaGerenta++;
+  preguntar();
+}
+
+/** Lo que ya se sabe para que cada hormiguita no pregunte lo que está en su página. */
+function conocidas(): Activo['tipo'][] {
+  const confirmadas = (estado?.activos ?? []).filter((a) => a.confirmado === 'si').map((a) => a.tipo);
+  return [...new Set([...confirmadas, ...(conPagina ? D.ENLAZADAS_EN_PAGINA_DEMO : [])])];
+}
+
+/** Llamado temprano: entran, se presentan en su hilo y empiezan a revisar; la etapa sigue en `platica`. */
+function llamarTemprano(): void {
+  if (!estado || llamadasTempranas) return;
+  llamadasTempranas = true;
+  let orden = 0;
+  D.LLAMADO_DEMO.filter((d) => d.activar).forEach((d, i) => {
+    luego(500 * (i + 1), () => {
+      if (!estado || hormiga(d.hormiga).activada) return;
+      emitir('hormiga.llamada', { ...hormiga(d.hormiga), activada: true, motivo: d.motivo, estado: 'trabajando', progreso: 0, orden: orden++ });
+      presentar(d.hormiga);
+      abrirTunel(d.hormiga, 900);
       recalcular();
     });
+  });
+}
+
+/** Su presentación: el primer mensaje de su hilo (acuerdo B). */
+function presentar(h: ClaveRama): void {
+  if (!estado || estado.mensajes.some((m) => m.hilo === h && m.autor === 'hormiga')) return;
+  const p = D.presentacionDemo(h, conocidas());
+  decir(h, 'hormiga', p.texto, { botones: p.botones, presentacion: true });
+}
+
+/** Cierre de la apertura: la Gerenta presenta al equipo y arranca lo que ya se puede construir. */
+function cerrarApertura(): void {
+  if (!estado || fase === 'cerrada') return;
+  fase = 'cerrada';
+  decir('gerenta', 'hormiga', D.CIERRE_APERTURA_DEMO);
+  emitir('negocio.actualizado', { ...estado.negocio, etapa: 'llamado' });
+  for (const d of D.LLAMADO_DEMO.filter((x) => !x.activar)) {
+    const base = hormiga(d.hormiga);
+    if (base.activada == null) emitir('hormiga.descartada', { ...base, activada: false, motivo: d.motivo, estado: null, progreso: null });
+  }
+  luego(900, () => {
+    if (!estado) return;
+    emitir('negocio.actualizado', { ...estado.negocio, etapa: 'trabajando' });
+    recalcular();
+    planificar();
   });
 }
 
 function abrirTunel(h: ClaveRama, esperaRevision: number): void {
   emitir('tunel.creado', { hormiga: h, camaras: D.camarasDemo(h) });
   luego(esperaRevision, () => revisar(h, 0));
+}
+
+/** En `?auto`, la hormiguita que pregunta algo recibe respuesta: el primer botón, o "Después" si pide un archivo. */
+function autoContestar(m: MensajeVisible): void {
+  if (!AUTO || m.autor !== 'hormiga' || (m.botones.length === 0 && !m.pide) || m.tarjetas.length > 0) return;
+  luego(900, () => {
+    if (!estado) return;
+    const delHilo = estado.mensajes.filter((x) => x.hilo === m.hilo);
+    if (delHilo[delHilo.length - 1]?.id !== m.id) return; // ya contestó o la hormiguita dijo otra cosa
+    if (m.pide && m.hilo !== 'gerenta') {
+      const c = estado.camaras.find((x) => x.hormiga === m.hilo && x.necesita) ?? (m.camaraId ? camara(m.camaraId) : undefined);
+      if (c) {
+        void clienteSimulado.accionCamara('demo', c.id, { accion: 'omitir' });
+        return;
+      }
+    }
+    const b = m.botones[0];
+    if (b) void clienteSimulado.enviarMensaje('demo', { hilo: m.hilo, texto: b.texto, boton: b.valor });
+  });
 }
 
 /* ───────────── Escena 4 · revisión y construcción en paralelo ───────────── */
@@ -175,9 +333,10 @@ function revisar(h: ClaveRama, indice: number): void {
     alTerminarRevision();
     return;
   }
-  const r = D.REVISION_DEMO[actual.clave];
+  // Con su página confirmada, lo que se mide de su página cambia (la demostración la "lee").
+  const r = (conPagina && D.REVISION_CON_PAGINA_DEMO[actual.clave]) || D.REVISION_DEMO[actual.clave];
   const gris = D.GRIS_DEMO[actual.clave];
-  const revisando = gris?.revisando ?? r.revisando;
+  const revisando = gris?.revisando ?? D.REVISION_DEMO[actual.clave].revisando;
   ponerCamara(actual.id, { estado: 'revisando', etiqueta: revisando, progreso: 0.4 });
   emitir('hormiga.estado', { ...hormiga(h), etiqueta: revisando });
   luego(1700 + Math.random() * 900, () => {
@@ -185,7 +344,8 @@ function revisar(h: ClaveRama, indice: number): void {
       // No se pudo leer: gris, sin hallazgo (sin fuente no hay hallazgo) y con una petición para el dueño.
       ponerCamara(actual.id, { estado: 'semaforo', semaforo: 'gris', porque: gris.porque, etiqueta: null, progreso: null, necesita: gris.necesita });
     } else {
-      emitir('hallazgo.guardado', D.hallazgoDemo(actual.clave));
+      const hallazgo = D.hallazgoDemo(actual.clave);
+      emitir('hallazgo.guardado', r === D.REVISION_DEMO[actual.clave] ? hallazgo : { ...hallazgo, resumen: r.porque, semaforo: r.semaforo, evidencias: [{ ...hallazgo.evidencias[0], tipo: r.evidencia.tipo, fuente: r.evidencia.fuente, url: r.evidencia.url ?? null, cita: r.evidencia.cita }] });
       ponerCamara(actual.id, { estado: 'semaforo', semaforo: r.semaforo, porque: r.porque, etiqueta: null, progreso: null });
     }
     recalcular();
@@ -238,6 +398,12 @@ function alTerminarRevision(): void {
     D.ASESOR_DEMO.forEach((a) => emitir('asesor.anotado', a));
   }
   recalcular();
+  planificar();
+}
+
+/** Como el servidor: encola lo que ya se puede construir. Mientras la Gerenta sigue en la apertura, nada. */
+function planificar(): void {
+  if (!estado || estado.negocio.etapa === 'platica') return;
   for (const c of estado.camaras) {
     const principal = !elementoDe(c.clave)?.principal;
     if (principal && camaraEsperaConstruccion(c) && !c.entregableId && !colaConstruccion.includes(c.id)) colaConstruccion.push(c.id);
@@ -276,10 +442,31 @@ function construir(clave: string, version: number, comentario: string | null, op
     }
     emitir('entregable.listo', entregable);
     grupo.forEach((c) => ponerCamara(c.id, { estado: 'esperando_visto_bueno', etiqueta: null, progreso: null, entregableId: entregable.id }));
+    ponerTareas(clave, tipo);
     construyendo--;
     recalcular();
     despachar();
   });
+}
+
+/** Las recomendaciones de la solución, como tareas dentro de su habitación (acuerdo D). Al rehacer, se conservan. */
+function ponerTareas(clave: string, tipo: TipoEntregable): void {
+  const principal = estado?.camaras.find((c) => c.clave === clave);
+  const nuevas = D.TAREAS_DEMO[tipo];
+  if (!estado || !principal || !nuevas) return;
+  nuevas.forEach((t, i) => {
+    const id = `tar-${tipo}-${i + 1}`;
+    if (estado!.tareas.some((x) => x.id === id)) return;
+    emitir('tarea.guardada', { id, camaraId: principal.id, hormiga: principal.hormiga, titulo: t.titulo, detalle: t.detalle, red: t.red, pide: t.pide, estado: 'pendiente', respuesta: null, actualizadaEn: ahora() });
+  });
+  // En `?auto`: "Ya lo hice" con su usuario en lo que pide un enlace; lo demás, para después.
+  if (AUTO) {
+    luego(900, () => {
+      for (const t of (estado?.tareas ?? []).filter((x) => x.camaraId === principal.id && x.estado === 'pendiente')) {
+        void clienteSimulado.cambiarTarea('demo', t.id, t.pide === 'enlace' ? { estado: 'hecha', respuesta: '@dulcelupita.pasteles' } : { estado: 'despues' });
+      }
+    });
+  }
 }
 
 /* ───────────── Cliente ───────────── */
@@ -288,14 +475,18 @@ function iniciar(frase: string): EstadoNegocio {
   bitacora.length = 0;
   siguiente = 1;
   nMensaje = 0;
-  pasoPlatica = 0;
   construyendo = 0;
   colaConstruccion.length = 0;
   ramasRevisadas.clear();
-  estado = estadoVacio({ ...D.NEGOCIO_DEMO, frase, creadoEn: ahora() });
+  fase = 'buscando';
+  preguntaGerenta = 0;
+  llamadasTempranas = false;
+  conPagina = false;
+  // Lo que se sabe se va llenando en la plática (como en el servidor): empieza con nombre y giro de la frase.
+  estado = estadoVacio({ ...D.NEGOCIO_DEMO, frase, tipo: null, whatsapp: null, creadoEn: ahora() });
   decir('gerenta', 'dueno', frase);
   decir('gerenta', 'hormiga', '¡Perfecto, buenísimo! Dame un momento, voy a buscarte en internet.');
-  luego(500, turnoGerenta);
+  luego(500, buscar);
   return copia(estado);
 }
 
@@ -325,15 +516,31 @@ export const clienteSimulado: ClienteApi = {
 
   async enviarMensaje(_id, m) {
     const adjuntos = (m.adjuntos ?? []).map((id) => subidos.get(id)).filter((a): a is ArchivoRef => !!a);
-    const mensaje = decir(m.hilo, 'dueno', m.texto, { camaraId: m.camaraId ?? null, adjuntos });
+    // Lo que había preguntado la hormiguita justo antes (para saber si contesta su presentación).
+    const anterior = estado?.mensajes.filter((x) => x.hilo === m.hilo).slice(-1)[0];
+    const mensaje = decir(m.hilo, 'dueno', m.texto, { camaraId: m.camaraId ?? null, adjuntos, ...(m.boton ? { boton: m.boton } : {}) });
     if (m.hilo === 'gerenta') {
-      if (estado?.negocio.etapa === 'platica') {
-        pasoPlatica++;
-        turnoGerenta();
+      if (fase === 'lista' || fase === 'pagina') {
+        // "Continuar" (o cualquier cosa que escriba): se sigue sin esperar a nadie; lo que no marcó no se usa.
+        seguirApertura();
+      } else if (fase === 'preguntas' && estado?.negocio.etapa === 'platica') {
+        contestarPregunta(m.texto);
       } else {
+        // La Gerenta es ayuda en cualquier momento (también después del resumen).
         emitir('hilo.actividad', { hilo: 'gerenta', texto: 'Pensando…' });
-        luego(1400, () => decir('gerenta', 'hormiga', 'Anotado. Si es un tema de ventas, cobros o legal, lo dejo en la lista para tu asesor.'));
+        luego(1400, () => {
+          emitir('hilo.actividad', { hilo: 'gerenta', texto: null });
+          decir('gerenta', 'hormiga', 'Anotado. Si es de tus redes, tu marca o tu página, tócale a esa hormiguita en el hormiguero; si es de ventas, cobros o legal, lo dejo en la lista para tu asesor.');
+        });
       }
+    } else if (anterior?.presentacion && anterior.autor === 'hormiga' && anterior.botones.length > 0) {
+      // Contestó la pregunta de su presentación (o la dejó para después).
+      const despues = /despu[eé]s/i.test(`${m.boton ?? ''} ${m.texto}`);
+      emitir('hilo.actividad', { hilo: m.hilo, texto: 'Anotando…' });
+      luego(1100, () => {
+        emitir('hilo.actividad', { hilo: m.hilo, texto: null });
+        decir(m.hilo, 'hormiga', despues ? '¡Va! Lo dejamos para después. Cuando quieras, aquí estoy.' : '¡Gracias! Con eso me pongo a trabajar.');
+      });
     } else {
       // ¿Es la captura que la hormiguita pidió? (en esa cámara o en su plática)
       const pedida = estado!.camaras.find((c) => c.hormiga === m.hilo && c.necesita && D.GRIS_DEMO[c.clave] && (m.camaraId == null || m.camaraId === c.id));
@@ -350,15 +557,32 @@ export const clienteSimulado: ClienteApi = {
     return { mensaje: copia(mensaje) };
   },
 
-  async confirmarActivo(_id, activoId, confirmado) {
+  async confirmarActivo(_id, activoId, confirmado, o) {
     const activo = estado?.activos.find((a) => a.id === activoId);
-    if (!activo) return;
-    emitir('activo.guardado', { ...activo, confirmado });
-    const pendientes = estado!.activos.some((a) => a.confirmado === 'pendiente');
-    if (!pendientes && estado!.negocio.etapa === 'platica' && pasoPlatica === 0) {
-      pasoPlatica++;
-      turnoGerenta();
+    if (!activo) {
+      // Tarjeta de dato ("dato-…"): la respuesta se queda en la tarjeta, como en el servidor.
+      const mensaje = estado?.mensajes.slice().reverse().find((m) => m.tarjetas.some((t) => t.activoId === activoId));
+      if (!mensaje) throw new Error('No encontramos eso que querías confirmar.');
+      emitir('mensaje.guardado', { ...mensaje, tarjetas: mensaje.tarjetas.map((t) => (t.activoId === activoId ? { ...t, estado: confirmado } : t)) });
+      if (o?.turno !== false && !ultimaLista()?.tarjetas.some((t) => t.estado === 'pendiente')) seguirApertura();
+      return;
     }
+    emitir('activo.guardado', { ...activo, confirmado });
+    if (o?.turno === false) return; // la lista con "Continuar": a la Gerenta la despierta el "Continuar"
+    // Tarjeta por tarjeta (como antes): cuando ya no queda ninguna sin contestar en la lista, se sigue.
+    if (!ultimaLista()?.tarjetas.some((t) => t.estado === 'pendiente')) seguirApertura();
+  },
+
+  async cambiarTarea(_id, tareaId, c) {
+    const tarea = (estado?.tareas ?? []).find((t) => t.id === tareaId);
+    if (!tarea) throw new Error('No encontramos esa tarea. Puede que ya no exista.');
+    emitir('tarea.guardada', { ...tarea, estado: c.estado, respuesta: c.estado === 'hecha' ? (c.respuesta?.trim() || tarea.respuesta) : tarea.respuesta, actualizadaEn: ahora() });
+    recalcular();
+  },
+
+  async programarRevision(_id, fecha) {
+    if (!estado) return;
+    emitir('negocio.actualizado', { ...estado.negocio, proximaRevision: fecha });
   },
 
   async subirArchivo(_id, archivo, nombre): Promise<ArchivoRef> {
@@ -372,6 +596,8 @@ export const clienteSimulado: ClienteApi = {
     if (h.activada) return;
     const orden = estado!.hormigas.filter((x) => x.activada && x.clave !== 'gerenta').length;
     emitir('hormiga.llamada', { ...h, activada: true, motivo: 'La activaste tú.', estado: 'trabajando', progreso: 0, orden });
+    presentar(clave);
+    if (estado!.negocio.etapa === 'resumen') emitir('negocio.actualizado', { ...estado!.negocio, etapa: 'trabajando' });
     luego(900, () => abrirTunel(clave, 900));
   },
 
@@ -413,6 +639,16 @@ export const clienteSimulado: ClienteApi = {
   async accionCamara(_id, camaraId, a: AccionCamara) {
     const c = camara(camaraId);
     if (!c) return;
+    if (a.accion === 'finalizar') {
+      // Como el servidor: con una solución lista para ver equivale a "Me gusta"; sin ella, `listo` + `finalizada`.
+      if (c.estado === 'listo') return;
+      if (c.estado === 'construyendo') throw new Error('Todavía la estoy armando. En cuanto esté lista, la puedes dar por terminada.');
+      const e = c.entregableId ? estado!.entregables.find((x) => x.id === c.entregableId) : undefined;
+      if (e && e.version > 0 && (c.estado === 'esperando_visto_bueno' || c.estado === 'omitido')) return clienteSimulado.accionEntregable(_id, e.id, { accion: 'me_gusta' });
+      ponerCamara(c.id, { estado: 'listo', finalizada: true, etiqueta: null, progreso: null, necesita: null });
+      recalcular();
+      return;
+    }
     if (a.accion === 'omitir') {
       // Como el servidor: "Después" sobre algo que la hormiguita pidió solo salta la petición (la cámara sigue
       // su camino con lo que ya se sabe). Sin petición de por medio, sí deja la cámara para después.
@@ -423,10 +659,10 @@ export const clienteSimulado: ClienteApi = {
         for (const x of estado!.camaras) if (x.hormiga === c.hormiga && x.necesita) ponerCamara(x.id, { necesita: null });
         if (ultimo && ultimo.autor === 'hormiga' && (ultimo.pide != null || ultimo.botones.length > 0)) decir(c.hormiga, 'dueno', 'Lo dejo para después.', { camaraId: c.id });
       } else ponerCamara(c.id, { estado: 'omitido', etiqueta: null, progreso: null });
-    } else if (c.estado === 'omitido') {
+    } else if (c.estado === 'omitido' || (c.estado === 'listo' && c.finalizada)) {
       const e = c.entregableId ? estado!.entregables.find((x) => x.id === c.entregableId) : undefined;
-      if (e && e.version > 0) ponerCamara(c.id, { estado: e.estado === 'aprobado' || e.estado === 'publicado' ? 'listo' : 'esperando_visto_bueno' });
-      else ponerCamara(c.id, { estado: 'semaforo' });
+      if (e && e.version > 0) ponerCamara(c.id, { estado: e.estado === 'aprobado' || e.estado === 'publicado' ? 'listo' : 'esperando_visto_bueno', finalizada: false });
+      else ponerCamara(c.id, { estado: 'semaforo', finalizada: false });
     }
     recalcular();
   },

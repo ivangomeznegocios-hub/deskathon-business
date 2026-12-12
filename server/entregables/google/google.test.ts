@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { crearArnes } from '../../arnes';
+import { crearArnes, LECTURAS_DEMO } from '../../arnes';
+import { citaPruebaAsistente, FUENTE_PRUEBA_ASISTENTE } from '../../hormigas/respuestas';
+import { textoParaFicha } from './asistentes';
 import { CONSTRUCTORAS_GOOGLE } from './index';
 
 const JERGAS_PROHIBIDAS = /\b(scraping|prompt|pipeline|api|deploy|token|backend|render|bug|error 500|seo|kpi|cta|engagement|serp|json-ld)\b/i;
@@ -25,7 +27,7 @@ describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
     const res = await CONSTRUCTORAS_GOOGLE.ficha_google!(arnes.contextoConstruccion('ficha_google'));
 
     expect(res.salidas?.conectar).toBe('pronto');
-    const campos = res.vista.find((b) => b.tipo === 'campos');
+    const campos = res.vista.find((b) => b.tipo === 'campos' && /Tu ficha lista/.test(b.titulo ?? ''));
     expect(campos && campos.tipo === 'campos').toBe(true);
     if (campos && campos.tipo === 'campos') {
       const desc = campos.campos.find((c) => c.etiqueta.startsWith('Descripción'));
@@ -179,5 +181,64 @@ describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
     // Dulce Lupita no tiene precios confirmados -> no debe inventar cifras en pesos
     expect(textoDeVista(res.vista)).not.toMatch(/\$\d/);
     expect(JERGAS_PROHIBIDAS.test(textoDeVista(res.vista))).toBe(false);
+    expect(res.archivos).toHaveLength(0);
+    expect(res.salidas?.descargar).toBe(false);
+  });
+
+  it('texto_asistentes (punto 21): por qué importa, la prueba real del día y 3 acciones listas para pegar', async () => {
+    const arnes = crearArnes({ carpeta: 'F-test-google' });
+    const cita = citaPruebaAsistente({
+      fecha: '11 de diciembre',
+      pregunta: '¿Qué pastelería me recomiendas en Puebla? Dame 3 a 5 opciones con su nombre.',
+      menciona: false,
+      respuesta: 'Te recomiendo Pastelería La Central y Dulces de la Abuela…',
+    });
+    const hallazgo = {
+      id: 'hal-asis',
+      camaraId: 'cam-visibilidad.asistentes',
+      resumen: 'Todavía no te menciona.',
+      detalle: null,
+      semaforo: 'amarillo' as const,
+      evidencias: [{ id: 'evi-1', tipo: 'medicion' as const, fuente: FUENTE_PRUEBA_ASISTENTE, url: null, cita, archivoUrl: null, tomadoEn: new Date().toISOString() }],
+      creadoEn: new Date().toISOString(),
+    };
+    const res = await CONSTRUCTORAS_GOOGLE.texto_asistentes!(arnes.contextoConstruccion('texto_asistentes', { hallazgos: [hallazgo] }));
+    const primero = res.vista[0];
+    expect(primero.tipo === 'aviso' ? primero.texto : '').toMatch(/si no te entiende, no te menciona/);
+    const prueba = res.vista.find((b) => b.tipo === 'campos' && /La prueba de hoy \(11 de diciembre\)/.test(b.titulo ?? ''));
+    const valores = prueba && prueba.tipo === 'campos' ? Object.fromEntries(prueba.campos.map((c) => [c.etiqueta, c.valor])) : {};
+    expect(valores['Le preguntamos']).toBe('¿Qué pastelería me recomiendas en Puebla?');
+    expect(valores['Contestó']).toMatch(/Pastelería La Central/);
+    expect(valores['¿Te mencionó?']).toBe('Todavía no');
+    const titulos = res.vista.map((b) => ('titulo' in b ? b.titulo : '') ?? '');
+    expect(titulos.filter((t) => /^[123] · /.test(t))).toHaveLength(3);
+    expect((res.tareas ?? []).map((t) => t.clave)).toEqual(expect.arrayContaining(['asistentes_descripcion', 'asistentes_ficha']));
+    // El texto de la ficha va sin teléfonos ni enlaces.
+    expect(textoParaFicha('Pastelería en Puebla. Se le puede escribir por WhatsApp al 222 123 4567. Hace pasteles de boda.')).toBe('Pastelería en Puebla. Hace pasteles de boda.');
+  });
+
+  it('punto 22: la ficha abre con "Cómo te ve Google hoy" en bloques (estrellas, reseñas y lugar en cada búsqueda, con fuente)', async () => {
+    const lecturas = structuredClone(LECTURAS_DEMO) as Record<string, unknown>;
+    const hoy = new Date().toISOString();
+    lecturas.busquedas = [
+      { consulta: 'Dulce Lupita Puebla', porNombre: true, lugar: 2, vistos: 10, url: 'https://www.google.com/search?q=Dulce+Lupita+Puebla', buscadoEn: hoy },
+      { consulta: 'pastelería en Puebla', porNombre: false, lugar: null, vistos: 10, url: 'https://www.google.com/search?q=pasteleria+en+Puebla', buscadoEn: hoy },
+    ];
+    const arnes = crearArnes({ carpeta: 'F-test-google', lecturas: lecturas as never });
+    const res = await CONSTRUCTORAS_GOOGLE.ficha_google!(arnes.contextoConstruccion('ficha_google'));
+    const primero = res.vista[0];
+    expect(primero.tipo === 'campos' ? primero.titulo : '').toBe('Cómo te ve Google hoy');
+    const valores = primero.tipo === 'campos' ? Object.fromEntries(primero.campos.map((c) => [c.etiqueta, c.valor])) : {};
+    expect(valores['Estrellas']).toBe('4.6 de 5');
+    expect(valores['Reseñas']).toBe('23 reseñas');
+    expect(valores['Al buscar "Dulce Lupita Puebla"']).toBe('Sales en el lugar 2');
+    expect(valores['Al buscar "pastelería en Puebla"']).toBe('No sales en los primeros 10');
+    expect(valores['Fuente']).toMatch(/Google Maps \(\d+ \w+\) y búsquedas en Google/);
+    // La recomendación usa esos mismos números.
+    expect(res.vista[1].tipo === 'aviso' ? res.vista[1].texto : '').toMatch(/pastelería en Puebla/);
+    // Sin nada leído no se dibuja (nunca se inventa).
+    const sinNada = crearArnes({ carpeta: 'F-test-google', lecturas: {} });
+    const vacio = await CONSTRUCTORAS_GOOGLE.ficha_google!(sinNada.contextoConstruccion('ficha_google'));
+    expect(vacio.vista.some((b) => b.tipo === 'campos' && b.titulo === 'Cómo te ve Google hoy')).toBe(false);
   });
 });

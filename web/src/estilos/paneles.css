@@ -1,0 +1,990 @@
+/*
+ * PANELES SIN ASPECTO DE CHAT · carril A5 (vuelta del dueño).
+ * Disposición sin columna fija, "Pregúntale a la Gerenta", la hormiguita como personaje, la tarjeta de ahora,
+ * la lista con un solo "Continuar", lo ya platicado plegado, micrófono, tareas y señales de cada habitación.
+ */
+
+/* La disposición (hormiguero completo / panel a la derecha) vive en disposicion.css. */
+
+/* ═══════════════ "Pregúntale a la Gerenta" (siempre a la mano) ═══════════════ */
+
+.pregunta-gerenta {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 4px 16px 4px 5px;
+  border: 1.5px solid #f3d9a4;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--texto);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.1;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(35, 31, 32, 0.16);
+  transition:
+    background-color var(--transicion),
+    transform 160ms ease;
+  animation: aparecer-suave 320ms ease-out;
+}
+.pregunta-gerenta:hover {
+  background: #fff3dc;
+}
+.pregunta-gerenta:active {
+  transform: scale(0.97);
+}
+/* En el celular: botón redondo abajo a la derecha (no tapa las habitaciones de arriba de cada túnel); el
+   nombre va para lectores de pantalla y la burbujita dice que ahí se pregunta. */
+.app--celular .pregunta-gerenta {
+  top: auto;
+  right: 12px;
+  bottom: 12px;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  border-width: 2px;
+}
+.app--celular .pregunta-gerenta__texto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.app--celular .pregunta-gerenta:not(.pregunta-gerenta--espera) .pregunta-gerenta__retrato::after {
+  content: '…';
+  position: absolute;
+  top: -12px;
+  right: -14px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 18px;
+  border-radius: 9px 9px 9px 2px;
+  border: 1.5px solid #f3d9a4;
+  background: #fff;
+  color: var(--texto);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+.pregunta-gerenta__retrato {
+  position: relative;
+  display: inline-flex;
+}
+.pregunta-gerenta__globo {
+  position: absolute;
+  top: -7px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--ambar);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  animation: pulso 1.6s ease-in-out infinite;
+}
+.pregunta-gerenta--espera {
+  border-color: var(--ambar);
+  background: #fff4dc;
+}
+
+/* ═══════════════ La hormiguita como personaje ═══════════════ */
+
+.personaje {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 11%, #fffdf8) 0%, #fffdf8 100%);
+  border: 1px solid color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 26%, var(--borde));
+}
+.personaje__dibujo {
+  position: relative;
+  flex: none;
+  width: 96px;
+  height: 78px;
+}
+.personaje__hormiga {
+  position: absolute;
+  left: 6px;
+  top: 18px;
+  z-index: 1;
+  display: inline-flex;
+}
+.personaje__escritorio {
+  position: absolute;
+  left: 4px;
+  bottom: 0;
+  z-index: 2;
+}
+.personaje--trabajando .personaje__pantalla {
+  animation: pantalla 1.1s steps(2) infinite;
+}
+.personaje--trabajando .personaje__renglon {
+  animation: renglon 1.6s steps(4) infinite;
+}
+.personaje--trabajando .personaje__renglon--2 {
+  animation-delay: 0.4s;
+}
+.personaje--trabajando .personaje__renglon--3 {
+  animation-delay: 0.8s;
+}
+.personaje--trabajando .personaje__hormiga {
+  animation: tecleo 0.5s steps(2) infinite;
+}
+/* Cuando necesita algo, voltea a verte: deja el escritorio y la tarjeta de abajo es lo importante. */
+.personaje--pregunta {
+  padding: 6px 12px 6px 8px;
+}
+.personaje--pregunta .personaje__dibujo {
+  width: 62px;
+  height: 58px;
+}
+.personaje--pregunta .personaje__hormiga {
+  z-index: 3;
+  left: 2px;
+  top: 3px;
+  animation: voltear 560ms ease-out both;
+}
+.personaje--pregunta .personaje__escritorio {
+  display: none;
+}
+.personaje--pregunta .personaje__globo {
+  right: -2px;
+  top: -2px;
+  width: 26px;
+  height: 26px;
+  font-size: 16px;
+}
+.personaje__globo {
+  position: absolute;
+  right: 2px;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--ambar);
+  color: #fff;
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1;
+  animation: pulso 1.6s ease-in-out infinite;
+}
+.personaje__lado {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.personaje__frase {
+  position: relative;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--borde);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  animation: aparecer-suave 260ms ease-out;
+}
+.personaje__frase::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border-left: 1px solid var(--borde);
+  border-bottom: 1px solid var(--borde);
+  transform: translateY(-50%) rotate(45deg);
+}
+.personaje__avance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.personaje__avance .barra-avance {
+  flex: 1;
+  height: 10px;
+}
+.personaje__porcentaje {
+  flex: none;
+  font-family: var(--fuente-numero);
+  font-weight: var(--peso-numero);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+@keyframes pantalla {
+  0% {
+    fill: #7dd3fc;
+  }
+  100% {
+    fill: #bae6fd;
+  }
+}
+@keyframes renglon {
+  0% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tecleo {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes voltear {
+  0% {
+    transform: scaleX(-1);
+  }
+  40% {
+    transform: scaleX(-1) translateY(-8px);
+  }
+  60% {
+    transform: scaleX(1) translateY(-8px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ═══════════════ La tarjeta de ahora (una sola) ═══════════════ */
+
+.tarjeta-hormiga {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 14px 16px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-left: 5px solid var(--color-hormiga, var(--gerenta));
+  box-shadow: var(--sombra);
+  animation: aparecer-suave 260ms ease-out;
+}
+.tarjeta-hormiga--pregunta {
+  border-color: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 45%, var(--borde));
+  border-left-color: var(--color-hormiga, var(--gerenta));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 16%, transparent),
+    var(--sombra);
+  animation: voltea-tarjeta 460ms ease-out both;
+}
+@keyframes voltea-tarjeta {
+  from {
+    opacity: 0;
+    transform: perspective(800px) rotateY(-24deg) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tarjeta-hormiga__quien {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-weight: var(--peso-titulo);
+  font-size: 14px;
+  color: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 58%, black);
+}
+.tarjeta-hormiga__sobre {
+  position: relative;
+  min-height: 30px;
+  padding: 2px 10px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--fondo-suave);
+  color: var(--texto-2);
+  font-family: var(--fuente);
+  font-size: 13px;
+  font-weight: 700;
+}
+.tarjeta-hormiga__sobre::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--toque));
+  height: var(--toque);
+  transform: translate(-50%, -50%);
+}
+.tarjeta-hormiga__texto {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.tarjeta-hormiga__parrafo {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tarjeta-hormiga--pregunta .tarjeta-hormiga__texto:last-of-type .tarjeta-hormiga__parrafo {
+  font-weight: 700;
+}
+.tarjeta-hormiga__botones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tarjeta-hormiga__botones .rapido {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 18px;
+  text-align: left;
+  line-height: 1.25;
+}
+.rapido--despues {
+  border-color: var(--borde);
+  color: var(--texto-2);
+  font-weight: 700;
+}
+.tarjeta-hormiga__contestar {
+  align-self: flex-start;
+}
+.tarjeta-hormiga .peticion {
+  margin-top: 2px;
+}
+
+/* Texto plegado */
+.plegado {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.plegado__texto {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.plegado__mas {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.plegado__mas::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--toque));
+  height: var(--toque);
+  transform: translate(-50%, -50%);
+}
+
+/* Sección plegada */
+.desplegable {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desplegable__boton {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--texto-2);
+  font-weight: 700;
+  font-size: 15px;
+  text-align: left;
+}
+.desplegable__boton:hover {
+  color: var(--texto);
+}
+.desplegable__flecha {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 7px solid currentColor;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  transition: transform 160ms ease;
+}
+[aria-expanded='true'] > .desplegable__flecha {
+  transform: rotate(90deg);
+}
+.desplegable__contenido {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: aparecer-suave 220ms ease-out;
+}
+
+/* ═══════════════ Lo que encontró: una sola lista con "Continuar" ═══════════════ */
+
+.confirma {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.confirma__lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.confirma__renglon {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'icono datos'
+    'opciones opciones';
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px;
+  border: 1.5px solid var(--borde);
+  border-radius: 14px;
+  background: var(--tarjeta);
+  transition:
+    border-color var(--transicion),
+    background-color var(--transicion);
+}
+@container (min-width: 400px) {
+  .confirma__renglon {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'icono datos opciones';
+    padding: 10px 10px 10px 12px;
+  }
+  .confirma__opciones {
+    grid-template-columns: auto auto;
+  }
+  .confirma__si,
+  .confirma__no {
+    min-height: 44px;
+    padding: 0 14px;
+  }
+}
+.confirma__renglon--si {
+  border-color: #86efac;
+  background: #f3fdf6;
+}
+.confirma__renglon--no {
+  background: #faf7f3;
+}
+.confirma__renglon--no .confirma__datos,
+.confirma__renglon--no .confirma__icono {
+  opacity: 0.55;
+}
+.confirma__icono {
+  grid-area: icono;
+  display: inline-flex;
+}
+.confirma__datos {
+  grid-area: datos;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.confirma__red {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--texto-2);
+}
+.confirma__titulo {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.confirma__enlace {
+  position: relative;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.confirma__enlace::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: var(--toque);
+  transform: translateY(-50%);
+}
+.confirma__enlace-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.confirma__enlace > svg {
+  flex: none;
+}
+.confirma__origen {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfeff;
+  color: #155e75;
+  font-size: 13px;
+  font-weight: 700;
+}
+.confirma__opciones {
+  grid-area: opciones;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.confirma__si,
+.confirma__no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1.5px solid var(--borde);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--texto);
+  font-weight: 800;
+  font-size: 15px;
+  white-space: nowrap;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion),
+    transform 160ms ease;
+}
+.confirma__si:not(:disabled):active,
+.confirma__no:not(:disabled):active {
+  transform: scale(0.97);
+}
+.confirma__si:not([aria-pressed='true']):hover {
+  border-color: #15803d;
+}
+.confirma__si[aria-pressed='true'] {
+  background: #15803d;
+  border-color: #15803d;
+  color: #fff;
+}
+.confirma__no[aria-pressed='true'] {
+  background: #57534e;
+  border-color: #57534e;
+  color: #fff;
+}
+.confirma__nota {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--texto-2);
+}
+/* "Continuar" siempre a la vista mientras se ve la lista (la lista puede ser larga). */
+.confirma__pie {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -14px -16px;
+  padding: 8px 14px 14px;
+  border-radius: 0 0 18px 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #fff 30%);
+}
+.confirma__descripcion {
+  font-size: 14px;
+  color: var(--texto-2);
+}
+
+/* ═══════════════ Lo ya platicado ═══════════════ */
+
+.historial {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--borde);
+}
+.historial__boton {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--texto-2);
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.historial__boton:hover {
+  color: var(--texto);
+}
+.historial__lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  animation: aparecer-suave 220ms ease-out;
+}
+.historial__entrada {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 10px;
+  border-radius: 12px;
+  background: var(--fondo-suave);
+}
+.historial__entrada--tu {
+  background: #fdf3e1;
+}
+.historial__quien {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 55%, black);
+}
+.historial__entrada--tu .historial__quien {
+  color: #8a5a12;
+}
+.historial__texto {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.historial__tarjetas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.historial__tarjetas li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* ═══════════════ "Te presento a mi equipo" ═══════════════ */
+
+.presenta {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  animation: aparecer-suave 300ms ease-out;
+}
+.presenta__texto {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.presenta__fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.presenta__fila li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 800;
+}
+.presenta__falta {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.presenta__llego {
+  animation: brinco 420ms ease-out;
+}
+
+/* ═══════════════ Micrófono ═══════════════ */
+
+.microfono {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+.microfono__boton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: 50%;
+  background: var(--tarjeta);
+  color: var(--texto);
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion);
+}
+.microfono__boton:not(:disabled):hover {
+  background: #f6efe4;
+}
+.microfono__boton:disabled {
+  opacity: 0.5;
+}
+.microfono--escuchando .microfono__boton,
+.microfono--escuchando .microfono__boton:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+  animation: escucha 1.2s ease-in-out infinite;
+}
+@keyframes escucha {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(220, 38, 38, 0);
+  }
+}
+.microfono__aviso {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 8;
+  width: max-content;
+  max-width: min(300px, 72vw);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--texto);
+  color: #fffdf9;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: var(--sombra);
+  animation: aparecer-suave 200ms ease-out;
+}
+.microfono__aviso--problema {
+  background: #7f1d1d;
+}
+.campo-voz {
+  position: relative;
+}
+.campo-voz:has(.microfono) > textarea,
+.campo-voz:has(.microfono) > input {
+  padding-right: 58px;
+}
+.campo-voz:has(.microfono) > textarea {
+  resize: none;
+}
+.campo-voz__microfono {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+}
+.campo-voz--renglon .campo-voz__microfono {
+  top: 50%;
+  bottom: auto;
+  margin-top: -22px;
+}
+
+/* ═══════════════ Tareas del dueño ═══════════════ */
+
+.tareas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tareas__cuenta {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #78350f;
+  font-family: var(--fuente);
+  font-size: 13px;
+  font-weight: 800;
+}
+.tareas__lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tarea {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  background: var(--tarjeta);
+}
+.tarea--pendiente {
+  border-color: #fcd34d;
+  background: #fffdf5;
+}
+.tarea--hecha {
+  border-color: #bbf7d0;
+  background: #f3fdf6;
+}
+.tarea--descartada {
+  background: #faf7f3;
+}
+.tarea--descartada .tarea__titulo {
+  color: var(--texto-2);
+}
+.tarea__icono {
+  flex: none;
+  display: inline-flex;
+  color: var(--texto-2);
+}
+.tarea__cuerpo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tarea__titulo {
+  margin: 0;
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.tarea__detalle {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--texto-2);
+}
+.tarea__botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tarea__hecha,
+.tarea__nota {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: 15px;
+}
+.tarea__hecha {
+  color: #14532d;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.tarea__nota {
+  color: var(--texto-2);
+}
+.tarea__respuesta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tarea__pregunta {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+/* ═══════════════ Habitaciones: se entienden de un vistazo ═══════════════ */
+
+.camara__senal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 18px;
+  line-height: 1;
+}
+.camara__senal--necesita {
+  background: var(--ambar);
+  color: #fff;
+  font-size: 22px;
+  animation: pulso 1.6s ease-in-out infinite;
+}
+.camara__senal--gusta {
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 13px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.camara__senal--terminada {
+  background: #fde68a;
+  color: #a16207;
+  font-size: 22px;
+}
+.camara--necesita {
+  border-color: #fbbf24;
+  background: #fffbeb;
+}

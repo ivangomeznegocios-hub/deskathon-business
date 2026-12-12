@@ -153,10 +153,10 @@ function Burbuja({ m, esUltimo, camaraActual }: { m: MensajeVisible; esUltimo: b
 }
 
 /** Solo las direcciones completas (https://…) se vuelven botón; se abren por la plataforma. */
-function TextoConEnlaces({ texto }: { texto: string }) {
+export function TextoConEnlaces({ texto, className = 'burbuja__texto' }: { texto: string; className?: string }) {
   const partes = texto.split(/(https?:\/\/[^\s<>"']+)/g);
   return (
-    <p className="burbuja__texto">
+    <p className={className}>
       {partes.map((parte, i) =>
         /^https?:\/\//.test(parte) ? (
           <button key={i} type="button" className="enlace-en-texto" onClick={() => plataforma.abrirEnlace(parte.replace(/[.,;:!?)]+$/, ''))}>
@@ -170,7 +170,7 @@ function TextoConEnlaces({ texto }: { texto: string }) {
   );
 }
 
-function Adjuntos({ adjuntos }: { adjuntos: ArchivoRef[] }) {
+export function Adjuntos({ adjuntos }: { adjuntos: ArchivoRef[] }) {
   return (
     <ul className="adjuntos">
       {adjuntos.map((a) =>

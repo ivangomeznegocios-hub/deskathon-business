@@ -671,3 +671,57 @@ describe('B3: dónde nació o dónde vive no es dónde está su negocio (23:18)'
     expect(ciudadDeTexto('Soy de Puebla pero el negocio está en Cholula')).toBe('Cholula');
   });
 });
+
+describe('B3: frases largas como llegan por WhatsApp (23:30)', () => {
+  it('"(@anaplata.mx)" es su cuenta, no una página anaplata.mx', () => {
+    expect(enlacesEnTexto('vendo joyería por Instagram (@anaplata.mx) desde Taxco')).toEqual(['https://www.instagram.com/anaplata.mx/']);
+    expect(enlacesEnTexto('Mi página es anaplata.mx y mi insta @anaplata.mx')).toEqual(['https://anaplata.mx', 'https://www.instagram.com/anaplata.mx/']);
+    expect(enlacesEnTexto('escríbeme a ana@anaplata.mx')).toEqual([]);
+  });
+
+  it('el nombre acaba donde empiezan sus datos de contacto o lo que hace', () => {
+    const f = 'BUENAS TARDES. TENGO UNA ESTETICA CANINA EN QUERETARO SE LLAMA PATITAS FELICES MI NUMERO ES 4421234567';
+    expect(nombreDeFrase(f)).toBe('Patitas Felices');
+    expect(nombreDeFrase('Se llama Dulce Lupita tel 222 123 4567')).toBe('Dulce Lupita');
+    expect(nombreDeFrase('Se llama Panadería Siete Leguas mi whats es 2221234567')).toBe('Panadería Siete Leguas');
+    expect(nombreDeFrase('Mi negocio se llama Pastelería 2000 en Puebla')).toBe('Pastelería 2000');
+    expect(nombreDeFrase('Mi taller se llama Taller El Cel y reparo celulares')).toBe('Taller El Cel');
+    expect(nombreDeRespuesta('Se llama Patitas Felices mi número es 4421234567')).toBe('Patitas Felices');
+    // Una respuesta corta en mayúsculas se respeta: puede ser así su letrero.
+    expect(nombreDeRespuesta('PATITAS FELICES')).toBe('PATITAS FELICES');
+  });
+
+  it('"Somos Tacos El Güero": su nombre, y el giro no es el nombre', () => {
+    const f = 'Hola!! 👋\nSomos Tacos El Güero 🌮\nTenemos 3 sucursales en Monterrey\nWhats 81 1234 5678';
+    expect(nombreDeFrase(f)).toBe('Tacos El Güero');
+    expect(giroDeFrase(f)).toBeNull();
+    expect(nombreDeFrase('Somos Tacos El Güero, taquería en Monterrey')).toBe('Tacos El Güero');
+    expect(giroDeFrase('Somos Tacos El Güero, taquería en Monterrey')?.giro).toBe('Taquería');
+    expect(nombreDeFrase('Hola, somos La Casita del Pan y hacemos pan de fiesta')).toBe('La Casita del Pan');
+    expect(nombreDeFrase('Somos Florería Rosy en Querétaro')).toBe('Florería Rosy');
+    // Personas, lugares, descripciones o todo en mayúsculas: no se adivina.
+    expect(nombreDeFrase('Somos Lupita y Juan, hacemos pasteles en Puebla')).toBeNull();
+    expect(nombreDeFrase('Somos Emprendedoras Mexicanas y vendemos ropa')).toBeNull();
+    expect(nombreDeFrase('Somos Pasteles Puebla')).toBeNull();
+    expect(nombreDeFrase('SOMOS GENTE TRABAJADORA DE PUEBLA Y HACEMOS PAN')).toBeNull();
+    expect(nombreDeFrase('Somos una pastelería en Puebla')).toBeNull();
+  });
+
+  it('"del" y "las" completos en un nombre ("Casa de las Flores", no "Casa de la")', () => {
+    expect(tipoYNombre('Florería Casa de las Flores')?.nombre).toBe('Casa de las Flores');
+    expect(tipoYNombre('Panadería La Casita del Pan')?.nombre).toBe('La Casita del Pan');
+  });
+
+  it('"consultorio dental dra. martínez, en la col. del valle cdmx": giro, ciudad y colonia limpios', () => {
+    const f = 'consultorio dental dra. martínez, en la col. del valle cdmx, tel 55 5555 1234, agenda por whats';
+    expect(giroDeFrase(f)?.giro).toBe('Consultorio dental');
+    expect(ciudadDeFrase(f)).toBe('Ciudad de México');
+    expect(coloniaDeTexto(f)).toBe('Del Valle');
+    expect(direccionDeTexto(f, 'Ciudad de México')).toBe('Colonia Del Valle, Ciudad de México');
+    expect(giroDeFrase('Consultorio dental Dra. Martínez en Puebla')?.giro).toBe('Consultorio dental');
+    expect(ciudadDeFrase('Estoy en la colonia Roma Monterrey')).toBe('Monterrey');
+    // La ciudad dentro del nombre de la colonia se queda en la colonia.
+    expect(coloniaDeTexto('Estamos en col. Nueva Puebla, Puebla')).toBe('Nueva Puebla');
+    expect(ciudadDeFrase('En la colonia La Paz, Puebla')).toBe('Puebla');
+  });
+});

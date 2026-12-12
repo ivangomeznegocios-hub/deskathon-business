@@ -106,7 +106,8 @@ export const MEDIDA = {
   banda: 16,
   separacion: 6,
   margen: 4,
-  ramaArriba: 10,
+  // A4 · Arriba de cada túnel va el letrero de su departamento (franjas de tierra de la vuelta del dueño).
+  ramaArriba: 19,
   nido: 40,
   minCasilla: 50,
   salaMax: 60,
@@ -199,7 +200,7 @@ export function calcularMapa(e: EntradaMapa): Mapa {
   const ramas: RamaUbicada[] = [];
   const camaras = new Map<string, CamaraUbicada>();
   const total = e.ramas.length;
-  let y = suelo + M.ramaArriba + 6;
+  let y = suelo + 10;
   const estratos: { y0: number; y1: number }[] = [
     { y0: suelo, y1: suelo },
     { y0: suelo, y1: suelo },

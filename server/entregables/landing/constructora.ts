@@ -15,7 +15,8 @@ import type { Activo, ArchivoRef, BloqueVista, BotonRapido, PeticionDueno } from
 import type { ParteIA } from '../../ia/tipos';
 import { hayRecurso, leerRecurso } from '../../nucleo/recursos';
 import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
-import { dibujarLanding, etiquetaCortaDe } from './dibujar';
+import { bloquesCotizador, contactoAsesorPagina } from './cotizador';
+import { dibujarLanding, etiquetaCortaDe, modoCotizador } from './dibujar';
 import {
   EsquemaLandingIA,
   detectarVarianteYCotizador,
@@ -1343,6 +1344,20 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const avisoPendientes = avisoDatosDelComentario(pendientes);
   if (avisoPendientes) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoPendientes });
   vista.push({ tipo: 'aviso', tono: 'info', texto: `Trae ${resumenTrae}. Nada se publica sin tu confirmación final.` });
+  // El cotizador de tres formas: en esta página, en su propia página (código para pegar) o con una persona.
+  if (contenido.cotizador.activo && contenido.cotizador.campos.length > 0 && !(contenido.seccionesOcultas ?? []).includes('cotizador')) {
+    vista.push(
+      ...bloquesCotizador({
+        urlCotizador: ctx.urlPublica(`/s/${datos.slug}/cotizador`),
+        urlVistaPrevia: `/s/borrador/${ctx.entregableId}/cotizador${ctx.version > 1 ? `?v=${ctx.version}` : ''}`,
+        nombre: datos.nombre,
+        conPrecios: Boolean(contenido.cotizador.mostrarEstimado),
+        canal: datos.canal,
+        modo: modoCotizador(contenido, ctx.negocio.giro),
+        asesor: contactoAsesorPagina(),
+      }),
+    );
+  }
   if (archivoQr) {
     vista.push({
       tipo: 'qr',

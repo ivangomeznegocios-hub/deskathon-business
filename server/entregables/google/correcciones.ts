@@ -16,11 +16,13 @@ import {
   nombreNegocio,
   nombreRed,
   perfilesLeidos,
+  unirListaEs,
   urlPrincipalNegocio,
 } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { datosBase } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
+import { respuestaTelefonos, type RespuestaTelefonos } from '../../hormigas/respuestas';
 
 const EsquemaCorrecciones = z.object({
   resumen: z.string().describe('1 o 2 frases, máximo 300 caracteres.'),
@@ -43,6 +45,19 @@ interface ObservacionReal {
   valores: { fuente: string; valor: string }[];
   faltantes: string[];
   distinto: boolean;
+  /**
+   * Solo teléfonos (punto 11 del dueño): dos números NO es un error. 'pregunta' = vi varios y no sabemos si todos son
+   * suyos · 'ambos' = nos dijo que todos son suyos · 'viejo' = nos dijo que uno ya no es suyo (ese sí se corrige).
+   */
+  telefonos?: { estado: 'pregunta' | 'ambos' | 'viejo' | 'despues'; viejo: string | null };
+}
+
+/** Lo que contestó el dueño sobre sus teléfonos, como estado de la fila. */
+function estadoTelefonos(r: RespuestaTelefonos | null): NonNullable<ObservacionReal['telefonos']> {
+  if (r?.tipo === 'ambos') return { estado: 'ambos', viejo: null };
+  if (r?.tipo === 'viejo') return { estado: 'viejo', viejo: r.numero };
+  if (r?.tipo === 'despues') return { estado: 'despues', viejo: null };
+  return { estado: 'pregunta', viejo: null };
 }
 
 /** El nombre que dio el dueño, o null si todavía no tiene (el provisional no es un dato que comparar). */
@@ -116,6 +131,9 @@ function analizarFuentesReales(ctx: ContextoConstruccion): {
     else telFaltantes.push('Página web');
   }
   const telsNorm = new Set(telefonos.map((t) => normalizarTelefono(t.valor)).filter(Boolean));
+  const variosTelefonos = telsNorm.size > 1 ? estadoTelefonos(respuestaTelefonos(ctx.hilo, ctx.negocio.perfil)) : undefined;
+  // Un número que dijo que ya no es suyo solo es algo que corregir si sigue publicado en algún lado.
+  const viejoPublicado = variosTelefonos?.viejo ? telefonos.some((t) => normalizarTelefono(t.valor) === variosTelefonos.viejo && !/confirmad/i.test(t.fuente)) : false;
 
   // 3. Dirección
   const direcciones: { fuente: string; valor: string }[] = [];
@@ -154,7 +172,7 @@ function analizarFuentesReales(ctx: ContextoConstruccion): {
 
   const observaciones: ObservacionReal[] = [
     { dato: 'Nombre', valores: nombres, faltantes: [], distinto: nombresNorm.size > 1 },
-    { dato: 'Teléfono / WhatsApp', valores: telefonos, faltantes: telFaltantes, distinto: telsNorm.size > 1 },
+    { dato: 'Teléfono / WhatsApp', valores: telefonos, faltantes: telFaltantes, distinto: viejoPublicado, telefonos: variosTelefonos },
     { dato: 'Dirección', valores: direcciones, faltantes: dirFaltantes, distinto: dirsNorm.size > 1 },
     { dato: 'Horario', valores: horarios, faltantes: horFaltantes, distinto: false },
     { dato: 'Enlace / sitio web', valores: enlaces, faltantes: enlFaltantes, distinto: false },
@@ -164,14 +182,53 @@ function analizarFuentesReales(ctx: ContextoConstruccion): {
   return { hayLecturas, observaciones, hayDiferencias };
 }
 
+/**
+ * La fila de teléfonos, siempre armada con código (punto 11 del dueño): varios números no es un error. Si nos dijo que
+ * uno ya no es suyo, esa sí es una corrección ("Quítalo de…"); si no, solo se le pregunta. Nunca "unifícalos".
+ * `correccion: false` = fila informativa (no cuenta como algo que corregir).
+ */
+function filaTelefonos(o: ObservacionReal): { fila: DatoCorrecciones['filas'][number]; correccion: boolean } | null {
+  const t = o.telefonos;
+  if (!t) return null;
+  const porNumero = new Map<string, { valor: string; fuentes: string[] }>();
+  for (const v of o.valores) {
+    const k = normalizarTelefono(v.valor);
+    const x = porNumero.get(k) ?? { valor: v.valor, fuentes: [] };
+    if (!x.fuentes.includes(v.fuente)) x.fuentes.push(v.fuente);
+    porNumero.set(k, x);
+  }
+  const todos = porNumero.size === 2 ? 'los dos' : 'todos';
+  const vistos = [...porNumero.values()].map((x) => `${x.valor} (${unirListaEs(x.fuentes)})`).join(' · ');
+  if (t.estado === 'viejo' && t.viejo && o.distinto) {
+    const viejo = porNumero.get(t.viejo);
+    const donde = (viejo?.fuentes ?? []).filter((f) => !/confirmad/i.test(f));
+    const quedan = [...porNumero.entries()].filter(([k]) => k !== t.viejo).map(([, x]) => x.valor);
+    return {
+      fila: { dato: 'Teléfono', dondeEstaDistinto: `El ${viejo?.valor ?? t.viejo} ya no es tuyo y sigue en ${unirListaEs(donde)}`, comoDebeQuedar: `Quítalo de ${unirListaEs(donde)}${quedan.length ? `; deja ${unirListaEs(quedan)}` : ''}` },
+      correccion: true,
+    };
+  }
+  if (t.estado === 'ambos' || t.estado === 'viejo') return { fila: { dato: 'Teléfonos', dondeEstaDistinto: vistos, comoDebeQuedar: `Así está bien: nos confirmaste que ${todos} son tuyos` }, correccion: false };
+  return {
+    fila: { dato: 'Teléfonos', dondeEstaDistinto: `Vi ${porNumero.size}: ${vistos}`, comoDebeQuedar: `Si ${todos} son tuyos (WhatsApp y llamadas, o sucursales), así está bien. Si uno ya no lo usas, dime cuál y te digo dónde quitarlo.` },
+    correccion: false,
+  };
+}
+
 function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): DatoCorrecciones {
   const propio = nombreConfirmado(ctx);
   const nombre = propio ?? 'el nombre que elijas';
   const deNombre = propio ? `de ${propio}` : 'de tu negocio';
   const destino = urlPrincipalNegocio(ctx);
   const filas: DatoCorrecciones['filas'] = [];
+  const informativas: DatoCorrecciones['filas'] = [];
 
   for (const o of obs) {
+    const tel = filaTelefonos(o);
+    if (tel) {
+      (tel.correccion ? filas : informativas).push(tel.fila);
+      continue;
+    }
     if (o.distinto) {
       const detalle = o.valores.map((v) => `${v.fuente}: ${v.valor}`).join(' · ');
       const delDueno = o.valores.find((v) => /confirmad|nos dijiste|tú/i.test(v.fuente));
@@ -197,27 +254,31 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
     }
   }
 
-  // También incorporar hallazgos explícitos de la revisión si mencionan discrepancias no cubiertas
+  // También incorporar hallazgos explícitos de la revisión si mencionan discrepancias no cubiertas (nunca los teléfonos:
+  // varios números no es un error).
   for (const h of ctx.hallazgos) {
-    if (/distint|coincid|diferent/i.test(h.resumen) && filas.length === 0) {
+    if (/distint|coincid|diferent/i.test(h.resumen) && !/tel[eé]fono/i.test(h.resumen) && filas.length === 0) {
       filas.push({
         dato: 'Datos de contacto',
         dondeEstaDistinto: h.resumen,
-        comoDebeQuedar: 'Unifica el dato correcto en todas tus plataformas',
+        comoDebeQuedar: 'Revísalo y déjalo como tú decidas en cada lugar',
       });
     }
   }
 
   if (filas.length === 0) {
     return {
-      resumen: `Los datos públicos que pudimos leer ${deNombre} coinciden bien entre sí. Mantén siempre los mismos datos cada vez que cambies de horario o teléfono.`,
+      resumen: informativas.length
+        ? `Tus datos ${deNombre} coinciden en lo que pudimos leer. Solo vi más de un teléfono: si todos son tuyos, así está bien.`
+        : `Los datos públicos que pudimos leer ${deNombre} coinciden bien entre sí. Mantén siempre los mismos datos cada vez que cambies de horario o teléfono.`,
       filas: [
+        ...informativas,
         {
           dato: 'Nombre y contacto',
           dondeEstaDistinto: 'Sin diferencias encontradas en lo leído',
           comoDebeQuedar: propio
-            ? `Conserva siempre "${propio}" y tu mismo contacto en Google, redes y página`
-            : 'Cuando elijas tu nombre, escríbelo igual en Google, redes y página, con tu mismo contacto',
+            ? `Conserva siempre "${propio}" en Google, redes y página`
+            : 'Cuando elijas tu nombre, escríbelo igual en Google, redes y página',
         },
       ],
       pasos: [
@@ -230,12 +291,12 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
   }
 
   return {
-    resumen: `Encontré ${filas.length === 1 ? 'un dato' : `${filas.length} datos`} ${deNombre} que ${filas.length === 1 ? 'está distinto o incompleto' : 'están distintos o incompletos'} entre tus canales. Dejarlos iguales evita que un cliente marque a un número equivocado o piense que estás cerrado.`,
-    filas,
+    resumen: `Encontré ${filas.length === 1 ? 'un dato' : `${filas.length} datos`} ${deNombre} que ${filas.length === 1 ? 'está distinto o incompleto' : 'están distintos o incompletos'} entre tus canales. Corregirlos evita que un cliente llegue a otro lugar o piense que estás cerrado.`,
+    filas: [...filas, ...informativas],
     pasos: [
       {
-        titulo: 'Define un solo número oficial y nombre exacto',
-        detalle: 'Usa siempre el mismo nombre comercial y el mismo teléfono/WhatsApp en todos lados.',
+        titulo: 'Escribe tu nombre igual en todos lados',
+        detalle: 'Usa el mismo nombre en Google, redes y página. Si usas más de un teléfono, di para qué es cada uno (WhatsApp o llamadas).',
       },
       {
         titulo: 'Corrige primero Google Maps y luego tus redes',
@@ -321,6 +382,7 @@ export const construirTablaCorrecciones: Constructora = async (ctx) => {
     .map((o) => {
       const vals = o.valores.map((v) => `${v.fuente}="${v.valor}"`).join(' | ') || 'ninguno leído';
       const falt = o.faltantes.length > 0 ? ` | Falta en: ${o.faltantes.join(', ')}` : '';
+      if (o.telefonos) return `- ${o.dato} (VARIOS NÚMEROS: no es error; esa fila la armamos nosotros): ${vals}`;
       return `- ${o.dato} (${o.distinto ? 'DISTINTO' : 'revisar faltantes'}): ${vals}${falt}`;
     })
     .join('\n');
@@ -330,7 +392,7 @@ Tu tarea: armar una tabla clara de "Qué corregir y dónde" usando ÚNICAMENTE l
 
 Reglas estrictas:
 - NUNCA inventes un teléfono, dirección ni horario.
-- Si hay dos teléfonos distintos en dos plataformas y no es seguro cuál es el vigente, escribe en "comoDebeQuedar": "El número oficial que tú nos confirmes (dejar el mismo en todos lados)".
+- TELÉFONOS: no escribas filas de teléfono (esa fila la armamos nosotros). Dos números distintos NO son un error: muchos negocios tienen uno para WhatsApp y otro para llamadas, o uno por sucursal. Nunca digas que los unifique, que deje uno solo ni "el mismo teléfono en todos lados".
 - Incluye solo diferencias reales o campos clave que realmente faltan (ej. falta horario en Google Maps, falta enlace en Instagram).
 - Español de México, de tú, claro y sin tecnicismos (NO digas "NAP", "citaciones", "SEO local").
 
@@ -354,15 +416,22 @@ ${REGLAS_COMUNES_F}`;
     maxMs: 80_000,
     respaldo: () => respaldo,
   });
+  // Nada de "unifica", "un solo número" ni "el mismo teléfono en todos lados" (punto 11 del dueño).
+  const UNIFICA = /unific|un solo (n[uú]mero|tel[eé]fono)|el mismo (n[uú]mero|tel[eé]fono)|mismo tel[eé]fono|deja(r)? (solo )?uno/i;
+  const filaTel = analisis.observaciones.map(filaTelefonos).find((x) => x) ?? null;
   const filasIA = (Array.isArray(ia.dato.filas) ? ia.dato.filas : [])
     .map((f) => ({ dato: limpiarTexto(f.dato), dondeEstaDistinto: recortarFrase(limpiarTexto(f.dondeEstaDistinto), 260), comoDebeQuedar: recortarFrase(limpiarTexto(f.comoDebeQuedar), 220) }))
-    .filter((f) => f.dato.length >= 2 && f.dato.length <= 40 && f.dondeEstaDistinto.length >= 4 && f.comoDebeQuedar.length >= 4);
+    .filter((f) => f.dato.length >= 2 && f.dato.length <= 40 && f.dondeEstaDistinto.length >= 4 && f.comoDebeQuedar.length >= 4)
+    // La fila de teléfonos siempre es la nuestra.
+    .filter((f) => !/tel[eé]fono|whats|celular|n[uú]mero/i.test(f.dato) && !UNIFICA.test(`${f.dondeEstaDistinto} ${f.comoDebeQuedar}`));
+  if (filaTel && filasIA.length > 0) filasIA.push(filaTel.fila);
   const pasosIA = (Array.isArray(ia.dato.pasos) ? ia.dato.pasos : [])
     .map((p) => ({ titulo: recortarFrase(limpiarTexto(p.titulo), 100), detalle: recortarFrase(limpiarTexto(p.detalle), 240) }))
-    .filter((p) => p.titulo.length >= 4 && p.detalle.length >= 6)
+    .filter((p) => p.titulo.length >= 4 && p.detalle.length >= 6 && !UNIFICA.test(`${p.titulo} ${p.detalle}`))
     .slice(0, 5);
+  const resumenIA = limpiarTexto(ia.dato.resumen);
   const dato: DatoCorrecciones = {
-    resumen: limpiarTexto(ia.dato.resumen).length >= 15 ? recortarFrase(limpiarTexto(ia.dato.resumen), 380) : respaldo.resumen,
+    resumen: resumenIA.length >= 15 && !UNIFICA.test(resumenIA) ? recortarFrase(resumenIA, 380) : respaldo.resumen,
     filas: filasIA.length > 0 ? filasIA : respaldo.filas,
     pasos: pasosIA.length > 0 ? pasosIA : respaldo.pasos,
   };
@@ -405,7 +474,7 @@ ${REGLAS_COMUNES_F}`;
     {
       tipo: 'tabla',
       titulo: 'Qué corregir y dónde',
-      columnas: ['Dato', 'Dónde está distinto o falta', 'Cómo debe quedar'],
+      columnas: ['Dato', 'Qué vi', 'Qué hacer'],
       filas: dato.filas.map((f) => [f.dato, f.dondeEstaDistinto, f.comoDebeQuedar]),
     },
     {

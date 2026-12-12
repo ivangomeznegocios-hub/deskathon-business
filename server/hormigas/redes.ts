@@ -184,6 +184,15 @@ function evPerfil(d: DatosRedes, p: LecturaPerfilAmplia, cita: string): Evidenci
 }
 
 /**
+ * Evidencia de una publicación suya: el enlace para "ver la fuente" y, si ya bajamos su imagen, la miniatura
+ * guardada con nosotros (punto 15: que el dueño vea de qué publicación se habla sin salir de la ficha).
+ */
+function evPublicacion(red: string, x: PublicacionLeida, cita: string): EvidenciaNueva {
+  const e = ev.enlace(nombreRed(red), x.url as string, cita);
+  return x.imagenId ? { ...e, archivoId: x.imagenId } : e;
+}
+
+/**
  * ¿Se pudieron ver sus publicaciones? Las lecturas con la forma básica del contrato no traen
  * `publicacionesLeidas`: ahí cuenta si trae publicaciones.
  */
@@ -420,7 +429,7 @@ export function dictamenFrecuencia(r: Revision, d: DatosRedes): Dictamen | null 
   if (mejor) {
     const post = mejor.posts[0];
     const cita = `Tu publicación más reciente es del ${fechaLarga(mejor.ultima as string)}.`;
-    evidencias.push(post?.url && !d.capturaDe.has(mejor.p) ? ev.enlace(nombreRed(mejor.p.red), post.url, cita) : evPerfil(d, mejor.p, cita));
+    evidencias.push(post?.url && !d.capturaDe.has(mejor.p) ? evPublicacion(mejor.p.red, post, cita) : evPerfil(d, mejor.p, cita));
   }
   const leidasTexto = filas
     .filter((f) => f.posts.length)
@@ -540,8 +549,14 @@ export function dictamenContenido(r: Revision, d: DatosRedes): Dictamen | null {
       `De tus ${posts.length} publicaciones más recientes (leídas el ${r.fecha}), ${invitan.length} invitan a pedir, escribir o visitar${sinTexto ? ` y ${sinTexto} no tienen texto` : ''}${conTipo.length ? `; ${videos} son video` : ''}.`,
     ),
   ];
-  if (ejemploNo?.x.url) evidencias.push(ev.enlace(nombreRed(ejemploNo.p.red), ejemploNo.x.url, ejemploNo.x.texto?.trim() ? `Dice: "${recorte(ejemploNo.x.texto)}" (no dice cómo pedir).` : 'Publicación sin texto.'));
-  if (ejemploSi?.x.url) evidencias.push(ev.enlace(nombreRed(ejemploSi.p.red), ejemploSi.x.url, `Dice: "${recorte(ejemploSi.x.texto)}".`));
+  if (ejemploNo?.x.url) evidencias.push(evPublicacion(ejemploNo.p.red, ejemploNo.x, ejemploNo.x.texto?.trim() ? `Dice: "${recorte(ejemploNo.x.texto)}" (no dice cómo pedir).` : 'Publicación sin texto.'));
+  if (ejemploSi?.x.url) evidencias.push(evPublicacion(ejemploSi.p.red, ejemploSi.x, `Dice: "${recorte(ejemploSi.x.texto)}".`));
+  // Hasta 3 publicaciones suyas a la vista (con miniatura si la bajamos), de la más nueva a la más vieja.
+  for (const { p, x } of posts) {
+    if (evidencias.filter((e) => e.tipo === 'enlace').length >= 3) break;
+    if (!x.url || !x.imagenId || x === ejemploNo?.x || x === ejemploSi?.x) continue;
+    evidencias.push(evPublicacion(p.red, x, `${x.fecha ? `Publicación del ${fechaLarga(x.fecha)}` : 'Publicación'}${x.texto?.trim() ? `: "${recorte(x.texto, 80)}"` : '.'}`));
+  }
   const semaforo = pct >= 0.5 && sinTexto <= posts.length * 0.3 ? 'verde' : 'amarillo';
   return {
     camara: 'redes.contenido',

@@ -156,6 +156,24 @@ describe('redes', () => {
     comprobarReglas(r);
   });
 
+  it('punto 15: las publicaciones que citan Contenido y Frecuencia llevan su miniatura guardada con nosotros', async () => {
+    const l = lecturasFrescas();
+    const ig = l.instagram as NonNullable<Lecturas['instagram']>;
+    ig.publicaciones = ig.publicaciones.map((p, i) => ({ ...p, imagenId: `img-pub-${i + 1}` }));
+    const r = await correr('redes', { lecturas: l });
+    const evidencias = (clave: string) => r.hallazgos.filter((h) => h.camaraId === `cam-${clave}`).flatMap((h) => h.evidencias);
+    const deContenido = evidencias('redes.contenido').filter((e) => e.tipo === 'enlace' && /\/p\//.test(e.url ?? ''));
+    expect(deContenido.length).toBeGreaterThanOrEqual(1);
+    expect(deContenido.length).toBeLessThanOrEqual(3);
+    // Cada publicación citada trae su enlace ("ver la fuente") y su miniatura nuestra.
+    for (const e of deContenido) {
+      expect(e.url).toMatch(/^https:\/\/www\.instagram\.com\//);
+      expect(e.archivoUrl).toMatch(/^\/f\/img-pub-\d/);
+    }
+    expect(evidencias('redes.frecuencia').some((e) => e.archivoUrl === '/f/img-pub-1/captura')).toBe(true);
+    comprobarReglas(r);
+  });
+
   it('perfiles que solo enlaza su página: cuentan como suyos y, sin poder leerlos, quedan en gris pidiendo captura', async () => {
     const l = lecturasFrescas();
     delete l.instagram;
@@ -273,13 +291,56 @@ describe('visibilidad', () => {
     comprobarReglas(r);
   });
 
-  it('teléfono distinto en Facebook → datos en rojo con alerta', async () => {
+  it('dos teléfonos no es un error: se pregunta si los dos son suyos (amarillo, sin alerta, con botones), nunca "unifícalos"', async () => {
     const l = lecturasFrescas();
     l.facebook = { ...l.facebook!, telefono: '222 999 8888', direccion: null } as never;
-    const r = await correr('visibilidad', { lecturas: l });
-    expect(r.cierres.get('visibilidad.datos')?.semaforo).toBe('rojo');
-    expect(r.alertas.some((a) => a.tipo === 'datos_distintos')).toBe(true);
-    comprobarReglas(r);
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: l });
+    const dichos: { texto: string; botones: { valor: string; texto: string }[] }[] = [];
+    const r = arnes.contextoRevision('visibilidad', {
+      async decir(texto, o) {
+        dichos.push({ texto, botones: o?.botones ?? [] });
+      },
+    });
+    await REVISORAS.visibilidad!(r.ctx);
+    const cierre = r.cierres.get('visibilidad.datos');
+    expect(cierre?.semaforo).toBe('amarillo');
+    expect(cierre?.necesita?.tipo).toBe('dato');
+    expect(r.alertas.some((a) => a.tipo === 'datos_distintos')).toBe(false);
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-visibilidad.datos')!;
+    expect(h.resumen).toMatch(/222 999 8888 \(Facebook\)/);
+    expect(h.resumen).toMatch(/son tuyos\?/);
+    const todo = [h.resumen, h.detalle ?? '', ...dichos.map((d) => d.texto)].join(' ');
+    expect(todo).not.toMatch(/unific|un solo (número|teléfono)|deja(r)? (solo )?uno/i);
+    const pregunta = dichos.find((d) => d.botones.length);
+    // Su WhatsApp (dato del dueño), el de su ficha y el de Facebook: tres números; los dos que no dio él se pueden marcar.
+    expect(pregunta?.botones.map((b) => b.valor)).toEqual(['telefonos_ambos', 'telefonos_viejo_2227654321', 'telefonos_viejo_2229998888', 'despues']);
+    expect(pregunta?.botones[0].texto).toBe('Sí, todos son míos');
+    expect(pregunta?.botones[2].texto).toBe('El 222 999 8888 ya no es mío');
+  });
+
+  it('dos teléfonos: si dice que los dos son suyos, verde; si dice que uno ya no es suyo, rojo con alerta para quitarlo', async () => {
+    const l = lecturasFrescas();
+    l.google = { ...l.google!, telefono: '222 123 4567' };
+    l.facebook = { ...l.facebook!, telefono: '222 999 8888', direccion: l.google.direccion } as never;
+    const pregunta = { id: 'p1', hilo: 'visibilidad' as const, autor: 'hormiga' as const, texto: 'Vi dos teléfonos… ¿Los dos son tuyos?', botones: [{ valor: 'telefonos_ambos', texto: 'Sí, los dos son míos' }, { valor: 'telefonos_viejo_2229998888', texto: 'El 222 999 8888 ya no es mío' }, { valor: 'despues', texto: 'Después' }], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: new Date().toISOString() };
+    const contesta = (texto: string) => [pregunta, { ...pregunta, id: 'p2', autor: 'dueno' as const, texto, botones: [] }];
+    silencio();
+    const a = crearArnes({ carpeta: 'C/pruebas', lecturas: structuredClone(l) });
+    const ra = a.contextoRevision('visibilidad', { hilo: contesta('Sí, los dos son míos') });
+    await REVISORAS.visibilidad!(ra.ctx);
+    expect(ra.cierres.get('visibilidad.datos')?.semaforo).toBe('verde');
+    expect(ra.cierres.get('visibilidad.datos')?.necesita ?? null).toBeNull();
+    const ha = ra.hallazgos.find((x) => x.camaraId === 'cam-visibilidad.datos')!;
+    expect(ha.evidencias.some((e) => e.tipo === 'dato_del_dueno' && /los dos teléfonos son tuyos/.test(e.cita ?? ''))).toBe(true);
+
+    const b = crearArnes({ carpeta: 'C/pruebas', lecturas: structuredClone(l) });
+    const rb = b.contextoRevision('visibilidad', { hilo: contesta('El 222 999 8888 ya no es mío') });
+    await REVISORAS.visibilidad!(rb.ctx);
+    expect(rb.cierres.get('visibilidad.datos')?.semaforo).toBe('rojo');
+    const alerta = rb.alertas.find((x) => x.tipo === 'datos_distintos');
+    expect(alerta?.titulo).toBe('Un teléfono que ya no usas sigue en Facebook');
+    expect(alerta?.texto).toMatch(/Quítalo de ahí/);
   });
 
   it('sin Apify ni IA real, la búsqueda en Google queda en gris pidiendo una captura (nunca inventada)', async () => {

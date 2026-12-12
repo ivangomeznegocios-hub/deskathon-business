@@ -9,7 +9,7 @@ import { fichaCoincide, mapearFacebook, mapearFicha, mapearInstagram, mapearTikt
 import { zlibSync } from 'fflate';
 import { coloresDeCss, coloresDeImagen, contraste, decodificarPng, esColorDeMarca, medidasDeImagen, nombreColor } from './colores';
 import { dominioRegistrable, interpretarRdap, interpretarWhoisMx, limpiarDominio } from './dominio';
-import { analizarHtml, clasificarRed, coloresDePagina, esSubdominioGratis, leerPagina, nombreTipografia, normalizarWhatsapp } from './pagina';
+import { analizarHtml, clasificarRed, coloresDePagina, direccionEnTexto, esSubdominioGratis, horarioEnTexto, leerContacto, leerPagina, nombreTipografia, normalizarWhatsapp } from './pagina';
 import { fechaCorta, normalizarDireccion, traer } from './red';
 import { correosEnTexto, diasDesde, fechaLarga, haceCuanto, parecido, telefonoMx, telefonosEnTexto } from './texto';
 import { interpretarPerfilPublico, revisarUsuario, usuarioValido } from './usuario';
@@ -239,6 +239,71 @@ describe('red', () => {
     } finally {
       servidor.close();
     }
+  });
+
+  it('lee también su página de contacto: WhatsApp, teléfonos, correo, redes, dirección y horario', async () => {
+    const PORTADA = `<!doctype html><html><head><title>Taller Bravo</title></head><body>
+<nav><a href="/">Inicio</a> <a href="/servicios">Servicios</a> <a href="/contacto">Contacto</a></nav>
+<h1>Taller Bravo</h1><p>Afinación y frenos.</p>
+<a href="https://wa.me/5214421234567?text=Hola">Escríbenos</a>
+<a href="https://www.instagram.com/tallerbravo/">IG</a></body></html>`;
+    const CONTACTO = `<!doctype html><html><head><title>Contacto · Taller Bravo</title></head><body>
+<h2>Contáctanos</h2>
+<p>Teléfono: <a href="tel:+524427654321">442 765 4321</a></p>
+<p>WhatsApp: 442 123 4567</p>
+<p>Correo: <a href="mailto:hola@tallerbravo.mx">hola@tallerbravo.mx</a></p>
+<p>Dirección:</p><p>Av. Constituyentes 120, Col. Centro, C.P. 76000, Querétaro</p>
+<p>Horario: Lunes a viernes de 9:00 a 18:00</p><p>Sábado 9:00 - 14:00</p><p>Domingo: cerrado</p>
+<a href="https://www.facebook.com/tallerbravoqro">Facebook</a>
+<a href="https://www.facebook.com/wix">Hecho con Wix</a>
+<p>© 2026 Taller Bravo. Todos los derechos reservados. Aviso de privacidad.</p></body></html>`;
+    const servidor = createServer((req, res) => {
+      const html = req.url === '/' ? PORTADA : req.url === '/contacto' ? CONTACTO : null;
+      if (!html) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    await new Promise<void>((r) => servidor.listen(0, '127.0.0.1', r));
+    const { port } = servidor.address() as AddressInfo;
+    try {
+      const l = await leerPagina(`http://127.0.0.1:${port}/`, { velocidad: false, permitirInternas: true });
+      expect(l.contacto?.paginas).toEqual([`http://127.0.0.1:${port}/`, `http://127.0.0.1:${port}/contacto`]);
+      expect(l.contacto?.whatsapp).toEqual(['https://wa.me/524421234567']);
+      expect(l.contacto?.telefonos).toEqual([
+        { numero: '442 765 4321', whatsapp: false, llamadas: true },
+        { numero: '442 123 4567', whatsapp: true, llamadas: false },
+      ]);
+      expect(l.contacto?.correos).toEqual(['hola@tallerbravo.mx']);
+      expect(l.contacto?.redes).toEqual([
+        { red: 'instagram', url: 'https://www.instagram.com/tallerbravo/' },
+        { red: 'facebook', url: 'https://www.facebook.com/tallerbravoqro' },
+      ]);
+      expect(l.contacto?.direccion).toBe('Av. Constituyentes 120, Col. Centro, C.P. 76000, Querétaro');
+      expect(l.contacto?.horario).toEqual(['Lunes a viernes de 9:00 a 18:00', 'Sábado 9:00 - 14:00', 'Domingo: cerrado']);
+      // Lo de su página de contacto también queda en la lectura de siempre.
+      expect(l.telefonos).toContain('442 765 4321');
+      expect(l.correos).toContain('hola@tallerbravo.mx');
+      expect(l.redes).toContain('https://www.facebook.com/tallerbravoqro');
+      const solo = await leerContacto(`http://127.0.0.1:${port}/`, { permitirInternas: true });
+      expect(solo.abre).toBe(true);
+      expect(solo.direccion).toContain('Av. Constituyentes 120');
+      const no = await leerContacto(`http://127.0.0.1:${port}/no-existe`, { permitirInternas: true });
+      expect(no.abre).toBe(false);
+    } finally {
+      servidor.close();
+    }
+  });
+
+  it('dirección y horario escritos en la página, sin confundirlos con otra cosa', () => {
+    expect(direccionEnTexto('Inicio\nUbicación: Calle 5 de Mayo 45, Centro, Puebla\nPedidos')).toBe('Calle 5 de Mayo 45, Centro, Puebla');
+    expect(direccionEnTexto('Envíos a todo México\n© 2026 Calle Falsa 123, Col. Centro')).toBeNull();
+    expect(direccionEnTexto('Pasteles de 3 pisos para tu boda')).toBeNull();
+    expect(horarioEnTexto('Abierto: Lun a Sáb 10am - 8pm\nTe esperamos')).toEqual(['Lun a Sáb 10am - 8pm']);
+    expect(horarioEnTexto('Lunes 5 de mayo lanzamos sabores nuevos')).toEqual([]);
   });
 
   it('nunca se queda esperando: corta a tiempo aunque el servidor se quede callado a medias', async () => {

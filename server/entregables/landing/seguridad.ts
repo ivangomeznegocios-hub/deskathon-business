@@ -347,7 +347,7 @@ export function sanitizarSvgLogo(svg: string | null | undefined): string | null 
 
 /* ═══════════════════════════ Cabeceras HTTP de seguridad ═══════════════════════════ */
 
-export function cabecerasSeguridadHtml(opciones: { borrador: boolean }): Record<string, string> {
+export function cabecerasSeguridadHtml(opciones: { borrador: boolean; incrustable?: boolean }): Record<string, string> {
   // CSP estricta: cero recursos de otros sitios, cero eval, solo estilos/scripts propios inline
   // y fuentes/imágenes servidas por nuestro propio servidor ('self' y data: para SVG inline).
   // Nota: los borradores permiten ser incrustados en la vista previa de la app y del panel de Deska.
@@ -361,7 +361,12 @@ export function cabecerasSeguridadHtml(opciones: { borrador: boolean }): Record<
     "form-action 'self' https://wa.me",
     "base-uri 'none'",
     "object-src 'none'",
-    opciones.borrador ? "frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*" : "frame-ancestors 'self'",
+    // El cotizador publicado se puede insertar en la página propia del dueño (cualquier sitio): solo trae lo público.
+    opciones.incrustable && !opciones.borrador
+      ? 'frame-ancestors *'
+      : opciones.borrador
+        ? "frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*"
+        : "frame-ancestors 'self'",
   ].join('; ');
 
   const headers: Record<string, string> = {

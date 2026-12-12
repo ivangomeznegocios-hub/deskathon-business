@@ -22,6 +22,7 @@ import { kitNeutro } from '../../nucleo/kit';
 import { crearRutasPublicas, type NucleoPublico } from '../../rutas/publico';
 import type { FilaNegocio, KitMarca, Lecturas, SitioGuardado } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
+import { codigoInsertarCotizador } from './cotizador';
 
 interface CasoDemo {
   clave: string;
@@ -235,6 +236,24 @@ const CASOS_EXTRA: CasoDemo[] = [
     sinLecturas: true,
   },
   {
+    // Escuela: "Pide informes" en lugar de "Cotizar" (pendiente de D4).
+    clave: 'escuela',
+    titulo: 'Idiomas Sol · escuela de inglés en León (pide informes, no cotiza)',
+    negocio: {
+      slug: 'idiomas-sol',
+      nombre: 'Idiomas Sol',
+      frase: 'Escuela de inglés para niños y adultos en León',
+      giro: 'Escuela de inglés',
+      tipo: 'fisico',
+      cliente: 'personas',
+      ciudad: 'León',
+      whatsapp: '4771234567',
+      perfil: { queVende: 'Cursos de inglés para niños y adultos' },
+    },
+    kit: kitNeutro('Idiomas Sol'),
+    sinLecturas: true,
+  },
+  {
     clave: 'sin-nombre',
     titulo: 'Sin nombre todavía (H-26) · "Vendo tamales ricos", Toluca, sin WhatsApp',
     negocio: {
@@ -426,6 +445,10 @@ async function correrDemo() {
     publicados.set(`landing:${slug}`, { ...sitio, publicado: true });
     indice.push({ href: `/s/borrador/ent-${caso.clave}`, texto: `Borrador: ${caso.titulo}` });
     indice.push({ href: `/s/${slug}`, texto: `Publicada: ${caso.titulo}` });
+    if (contenidoCaso.cotizador.activo) {
+      indice.push({ href: `/s/borrador/ent-${caso.clave}/cotizador`, texto: `Cotizador solo (vista previa): ${caso.titulo}` });
+      indice.push({ href: `/insertado/${slug}`, texto: `Cotizador insertado en otra página: ${caso.titulo}` });
+    }
     console.log(
       `✔ ${caso.clave} (${contenidoCaso.variante} / ${contenidoCaso.cotizador.tipo}) en ${segundosDesde(t0)}: ${(Buffer.byteLength(htmlCaso, 'utf8') / 1024).toFixed(1)} KB · WA=${Boolean(contenidoCaso.contacto.whatsapp)} · estimado=${contenidoCaso.cotizador.mostrarEstimado} · sinIA=${Boolean(contenidoCaso.armadoSinIA)}`,
     );
@@ -469,6 +492,14 @@ ${indice.map((i) => `  <li><a href="${i.href}">${i.texto.replace(/[<>&]/g, '')}<
   <li><a href="/s/no-existe">Página 404 amable</a></li>
 </ul></body></html>`),
     );
+    // Una página cualquiera "del dueño" con el código para pegar del cotizador (prueba de "Ponlo en tu propia página").
+    app.get('/insertado/:slug', (c) => {
+      const slug = c.req.param('slug').replace(/[^a-z0-9-]/g, '');
+      const codigo = codigoInsertarCotizador(`http://127.0.0.1:${puerto}/s/${slug}/cotizador`, slug);
+      return c.html(`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi página</title>
+<body style="font-family:Georgia,serif;margin:0;background:#eef2f7;color:#1f2937"><header style="padding:18px 20px;background:#1f2937;color:#fff">Mi página de siempre</header>
+<main style="max-width:1040px;margin:0 auto;padding:18px 12px"><p>Aquí va lo que el dueño ya tenía, y debajo, el cotizador pegado:</p>${codigo}</main></body></html>`);
+    });
     // Archivos guardados por el arnés (QR, fotos, imagen para compartir) para verlos en la demostración.
     app.get('/f/:id/:nombre', (c) => {
       const a = archivosDemo.get(c.req.param('id'));

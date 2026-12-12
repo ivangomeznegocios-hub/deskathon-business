@@ -415,7 +415,20 @@ export function conNombreSeguro(fn: Constructora, opciones: { aviso?: boolean } 
  * El orden importa: sin nombre, el de una ficha ajena no debe tomarse como el suyo.
  */
 export function conDatosSeguros(fn: Constructora, opciones: { aviso?: boolean } = {}): Constructora {
-  return conFichaPropia(conNombreSeguro(fn, opciones));
+  return sinNotas(conFichaPropia(conNombreSeguro(fn, opciones)));
+}
+
+/**
+ * "Nada se descarga como nota" (punto 14 del dueño): las recomendaciones viven dentro de la habitación (bloques y
+ * tareas), no en un archivo de texto. Se quitan los .txt de lo descargable; si no queda nada que bajar (imágenes, PDF),
+ * no hay botón de descargar.
+ */
+export function sinNotas(fn: Constructora): Constructora {
+  return async (ctx) => {
+    const res = await fn(ctx);
+    const archivos = res.archivos.filter((a) => !/^text\/plain/i.test(a.mime) && !/\.txt$/i.test(a.nombre));
+    return { ...res, archivos, salidas: { descargar: (res.salidas?.descargar ?? true) && archivos.length > 0, conectar: res.salidas?.conectar ?? 'no' } };
+  };
 }
 
 export function datosBase(ctx: ContextoConstruccion): DatosBase {

@@ -26,6 +26,8 @@ import type {
   MensajeVisible,
   PeticionDueno,
   Semaforo,
+  Tarea,
+  TipoActivo,
   TipoAlerta,
   TipoCliente,
   TipoEntregable,
@@ -103,6 +105,8 @@ export interface FilaNegocio {
   etapa: Etapa;
   perfil: PerfilNegocio;
   creadoEn: string;
+  /** Próxima revisión que programó el dueño ("AAAA-MM-DD"). Ausente o null = sin programar. */
+  proximaRevision?: string | null;
 }
 
 /* ═══════════════════════════ Lecturas (carril C las escribe; D, E y F las leen) ═══════════════════════════ */
@@ -299,6 +303,30 @@ export interface ContextoConstruccion extends ContextoBase {
   hilo: MensajeVisible[];
   /** Otros entregables vigentes del negocio (p. ej. la landing, para la liga única). */
   otros: { tipo: TipoEntregable; estado: EstadoEntregable; contenido: unknown; publicadoUrl: string | null; archivos: ArchivoRef[] }[];
+  /**
+   * Tareas del dueño que ya existen en estas cámaras (de una versión anterior), con lo que decidió: "Ya lo hice"
+   * con su usuario, "No lo quiero", "Después". Úsalas al rehacer para no volver a pedir lo que ya hizo.
+   * (Opcional: los arneses viejos no la traen.)
+   */
+  tareas?: Tarea[];
+}
+
+/**
+ * Tarea para el dueño que entrega una constructora junto con su solución (acuerdo D). La orquesta le pone id,
+ * cámara (la principal), hormiguita, estado `pendiente` y fecha. Al rehacer, una tarea con la misma `clave` (o
+ * el mismo título) conserva lo que el dueño ya decidió.
+ */
+export interface TareaNueva {
+  /** Corta y estable ("abrir_tiktok"): sirve para reconocerla al rehacer. Si falta, se usa el título. */
+  clave?: string;
+  /** "Abre tu cuenta de TikTok" (empieza con verbo, de tú). */
+  titulo: string;
+  /** Una o dos frases: para qué y cómo. */
+  detalle?: string | null;
+  /** Red para su ícono. */
+  red?: TipoActivo | null;
+  /** Qué se le pide al marcarla hecha: su usuario o enlace, o una respuesta corta. */
+  pide?: 'enlace' | 'texto' | null;
 }
 
 export interface ResultadoConstruccion {
@@ -322,6 +350,11 @@ export interface ResultadoConstruccion {
   preguntas?: { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null }[];
   /** Qué debe revisar la Inspectora. Si falta, ve la vista y los archivos de imagen. */
   inspeccion?: { rubrica: string; material?: ParteIA[] };
+  /**
+   * Tareas para el dueño dentro de la habitación (acuerdo D): en vez de un archivo de texto con
+   * recomendaciones, "Abre tu TikTok" con Ya lo hice / No lo quiero / Después. Máximo 6.
+   */
+  tareas?: TareaNueva[];
 }
 
 export type Revisora = (ctx: ContextoRevision) => Promise<void>;
@@ -438,8 +471,11 @@ export interface Nucleo {
 
   /* Plática */
   leerHilo(id: string, hilo: ClaveHormiga): Promise<MensajeVisible[]>;
-  /** Mensaje de la hormiguita en su hilo (`mensaje.guardado`). */
-  decir(id: string, hilo: ClaveHormiga, m: { texto: string; botones?: BotonRapido[]; tarjetas?: import('../shared/contrato').TarjetaVerificacion[]; pide?: PeticionDueno | null; camaraId?: string | null }): Promise<MensajeVisible>;
+  /**
+   * Mensaje de la hormiguita en su hilo (`mensaje.guardado`). `presentacion: true` lo marca como su presentación
+   * (acuerdo B); lo normal es pasarla en `DecisionHormiga.presentacion` y que la orquesta la guarde al llamarla.
+   */
+  decir(id: string, hilo: ClaveHormiga, m: { texto: string; botones?: BotonRapido[]; tarjetas?: import('../shared/contrato').TarjetaVerificacion[]; pide?: PeticionDueno | null; camaraId?: string | null; presentacion?: boolean }): Promise<MensajeVisible>;
   /** Frase viva del hilo mientras piensa o busca; null para callar (`hilo.actividad`). */
   actividad(id: string, hilo: ClaveHormiga, texto: string | null): Promise<void>;
   /** Historial crudo de la API por hilo: se guarda y se devuelve sin editar. */
@@ -464,6 +500,13 @@ export interface Nucleo {
   leerPublicado(slug: string, tipo: 'landing' | 'liga_unica'): Promise<SitioGuardado | null>;
   /** Para /s/borrador/:entregableId: la versión pedida o la vigente. */
   leerBorrador(entregableId: string, version?: number): Promise<SitioGuardado | null>;
+
+  /* Tareas del dueño (acuerdo D). Opcional para que las memorias de prueba no tengan que implementarlo. */
+  /**
+   * Agrega (o actualiza por `clave`/título) tareas en una habitación, p. ej. desde el mini-chat de una hormiguita.
+   * `camara` es id o clave del catálogo. Conserva lo que el dueño ya decidió. Devuelve las tareas de esa cámara.
+   */
+  guardarTareas?(id: string, camara: string, tareas: TareaNueva[]): Promise<Tarea[]>;
 }
 
 export interface SitioGuardado {
@@ -485,11 +528,35 @@ export interface DecisionHormiga {
   motivo: string;
   /** Claves del catálogo. Si falta, entran todas las que aplican. */
   elementos?: string[];
+  /**
+   * Su presentación (acuerdo B): dos frases (qué hace y qué pedirle) y a lo más UNA pregunta con botones
+   * (siempre con una salida tipo "Después"). La orquesta la guarda como PRIMER mensaje de su hilo, con
+   * `presentacion: true`, en cuanto la llama y antes de que empiece a revisar. Solo cuenta la primera vez.
+   * Si no viene, la orquesta usa `presentacionDe` de server/platica/presentacion.ts (y si tampoco, una de respaldo).
+   */
+  presentacion?: { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null };
+}
+
+/** Opciones de `activarHormigas`. */
+export interface OpcionesLlamado {
+  /**
+   * true = llamado TEMPRANO: entran y empiezan a revisar ya, pero la apertura de la Gerenta sigue (la etapa se
+   * queda en `platica`) y sus soluciones esperan al cierre. Sin esto (o false) la llamada cierra la apertura:
+   * etapa → `llamado` → `trabajando`, se vuelve a revisar lo que se revisó con datos viejos y se empieza a
+   * construir. Se puede llamar temprano varias veces y cerrar al final (con las 5 decisiones o con
+   * `cerrarApertura`). Un "no" temprano se ignora: descartar es cosa del cierre.
+   */
+  temprano?: boolean;
+  /** Lo mismo que `temprano`, dicho al revés: `cerrarApertura: false` ⇔ `temprano: true`. */
+  cerrarApertura?: boolean;
 }
 
 export interface Orquesta {
-  /** La Gerenta decide a quién llama: crea túneles y arranca las revisiones. */
-  activarHormigas(negocioId: string, decisiones: DecisionHormiga[]): Promise<void>;
+  /**
+   * La Gerenta decide a quién llama: crea túneles y arranca las revisiones. Se puede llamar varias veces:
+   * las que ya están trabajando no se llaman de nuevo (ver `OpcionesLlamado`).
+   */
+  activarHormigas(negocioId: string, decisiones: DecisionHormiga[], o?: OpcionesLlamado): Promise<void>;
   /** El dueño activa a mano una que no entró. */
   activarAMano(negocioId: string, hormiga: ClaveRama): Promise<void>;
   /** Volver a revisar cámaras (p. ej. cuando llega la captura que faltaba). */
@@ -502,4 +569,17 @@ export interface Orquesta {
   solicitarResumen(negocioId: string): Promise<void>;
   /** Recalcula calificación, estados del dock y píldora guía, y avisa a la interfaz. */
   recalcular(negocioId: string): Promise<void>;
+  /**
+   * Llegó un dato tarde (después de que una rama ya revisó): vuelve a revisar SOLO las ramas cuyos datos
+   * cambiaron y solo lo que aún no se construye. Ya se llama solo al cerrar la apertura y cuando el dueño
+   * confirma algo después; llámalo si guardas un dato importante fuera de eso. Devuelve las ramas que revisan.
+   * (Opcional para que las memorias de prueba no tengan que implementarlo.)
+   */
+  refrescarRevisiones?(negocioId: string): Promise<ClaveRama[]>;
+  /**
+   * Cierra la apertura sin llamar a nadie más (después de llamados tempranos): etapa → `llamado` → `trabajando`,
+   * revisa otra vez lo que cambió y arranca las soluciones. Igual a `activarHormigas(id, [])`.
+   * (Opcional para que las memorias de prueba no tengan que implementarlo.)
+   */
+  cerrarApertura?(negocioId: string): Promise<void>;
 }

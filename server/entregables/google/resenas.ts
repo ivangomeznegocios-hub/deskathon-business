@@ -18,6 +18,7 @@ import { enlacesMapsDelDueno, fichaSinConfirmar, yaSePidioLaFicha } from '../red
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { type DatosBase, datosBase, fechaHumana, loQueRecibio, normalizar, telefonoDelDueno } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
+import { comoTeVeGoogleHoy } from './hoy';
 
 const EsquemaRespuestas = z.object({
   respuestas: z
@@ -336,6 +337,8 @@ ${REGLAS_COMUNES_F}`;
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Punto 22: tus estrellas y reseñas de hoy, en bloques, con fecha y fuente.
+  vista.push(...comoTeVeGoogleHoy(ctx, { para: 'resenas', busquedas: false }));
   vista.push({
     tipo: 'aviso',
     tono: sinRespuestaCount > 0 ? 'riesgo' : 'bien',

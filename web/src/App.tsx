@@ -1,23 +1,26 @@
 /**
- * DISPOSICIÓN · carril A2 (documento visual §2).
+ * DISPOSICIÓN · carril A5 (vuelta del dueño: "que no se sienta como un chat").
  *
  *  Celular (< 760 px de ANCHO DEL CONTENEDOR):
  *    barra fija · hormiguero a pantalla completa con scroll vertical · píldora guía y dock fijos abajo.
- *    Al tocar una hormiguita o cámara sube un cajón al ~80 % que deja asomar una franja viva del hormiguero.
+ *    Al tocar una hormiguita, una habitación o "Pregúntale a la Gerenta" sube un cajón al ~80 % que deja
+ *    asomar una franja viva del hormiguero.
  *  Escritorio y panel de Deska (≥ 760 px):
- *    barra fija · hormiguero 55 % | trabajo 45 % · píldora guía sobre el hormiguero · dock abajo.
+ *    sin nada abierto, el hormiguero ocupa todo (ya no hay columna de chat fija). Al tocar una habitación,
+ *    una hormiguita o "Pregúntale a la Gerenta" se abre el panel de la derecha (hormiguero | panel); al
+ *    cerrarlo vuelve el hormiguero completo.
  *
- *  El <Hormiguero /> (carril A1) se monta SIEMPRE en el mismo lugar del árbol para no reiniciar sus
- *  animaciones al pasar de la escena 0 a la 1 ni al cambiar de disposición.
+ *  El <Hormiguero /> se monta SIEMPRE en el mismo lugar del árbol para no reiniciar sus animaciones al pasar
+ *  de la escena 0 a la 1 ni al cambiar de disposición.
  *
  *  ?bloques  → galería con un ejemplo de cada tipo de bloque de vista previa.
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Barra } from './barra/Barra';
-import { Dock } from './dock/Dock';
+import { Dock, estadoDeGerenta } from './dock/Dock';
 import { acciones, useEstado, useVista, vista } from './estado';
 import { Guia } from './guia/Guia';
-import { Hormiguero } from './hormiguero';
+import { Hormiguero, RetratoHormiga } from './hormiguero';
 import { Inicio } from './inicio/Inicio';
 import { Reabrir, negocioSinAbrir } from './inicio/Reabrir';
 import { GaleriaBloques } from './trabajo/bloques/Galeria';
@@ -35,6 +38,7 @@ import './estilos/platica.css';
 import './estilos/ficha.css';
 import './estilos/bloques.css';
 import './estilos/resumen.css';
+import './estilos/paneles.css';
 
 /** Bajar el cajón: cierra lo que esté abierto (también el resumen). */
 function cerrarCajon() {
@@ -104,21 +108,23 @@ function Aplicacion() {
     return () => el.removeEventListener('scroll', volver);
   }, []);
 
-  // En celular el cajón sigue mostrando lo último mientras baja (no salta a otra cosa).
+  // Algo abierto: el panel de la derecha (computadora) o el cajón (celular). Sin nada abierto, solo el hormiguero.
   const abierto = !!estado && (v.resumenAbierto || v.hormiga !== null || v.camaraId !== null);
+  // En celular el cajón sigue mostrando lo último mientras baja (no salta a otra cosa).
   const objetivoVivo = objetivoDe(v);
   const ultimoAbierto = useRef(objetivoVivo);
   if (abierto) ultimoAbierto.current = objetivoVivo;
   const objetivo = amplio ? objetivoVivo : ultimoAbierto.current;
+  const gerentaAbierta = abierto && !v.resumenAbierto && v.camaraId === null && v.hormiga === 'gerenta';
 
   // Franja viva del hormiguero que queda a la vista sobre el cajón (≈ 20 % de alto, mínimo 64 px).
   const franja = Math.max(64, Math.round(alto * 0.2) - ALTO_BARRA);
-  const clases = ['app', amplio ? 'app--amplio' : 'app--celular', estado ? 'app--activa' : 'app--inicio'];
+  const clases = ['app', amplio ? 'app--amplio' : 'app--celular', estado ? 'app--activa' : 'app--inicio', amplio && abierto ? 'app--con-panel' : ''];
 
   return (
     <div
       ref={raiz}
-      className={clases.join(' ')}
+      className={clases.filter(Boolean).join(' ')}
       data-cajon={!amplio && abierto ? 'abierto' : undefined}
       style={{ '--franja': `${franja}px` } as CSSProperties}
     >
@@ -130,13 +136,16 @@ function Aplicacion() {
             <Hormiguero className="app__lienzo" />
           </Resguardo>
           {estado && amplio && <Guia amplio />}
+          {estado && !gerentaAbierta && <PreguntaGerenta amplio={amplio} />}
         </section>
         {!estado ? (
           sinAbrir ? <Reabrir alAbrir={alReabrir} alEmpezarOtro={() => setSinAbrir(null)} /> : <Inicio />
         ) : amplio ? (
-          <div className="app__trabajo">
-            <Trabajo amplio objetivo={objetivo} />
-          </div>
+          abierto && (
+            <div className="app__trabajo">
+              <Trabajo amplio objetivo={objetivo} />
+            </div>
+          )
         ) : (
           <Cajon abierto={abierto} alCerrar={cerrarCajon}>
             <Trabajo amplio={false} objetivo={objetivo} />
@@ -151,5 +160,35 @@ function Aplicacion() {
       )}
       <Avisos mostrarError={!!estado} />
     </div>
+  );
+}
+
+/**
+ * "Pregúntale a la Gerenta": siempre a la mano (punto 18 del dueño), como ayuda por si se pierde. Abre su
+ * panel; ahí contesta corto y dice a qué hormiguita ir. Se esconde mientras su panel ya está abierto.
+ */
+function PreguntaGerenta({ amplio }: { amplio: boolean }) {
+  const estado = useEstado();
+  // Si la Gerenta te hizo una pregunta y no la estás viendo, el botón lo dice (sin insistir: un "?" que late).
+  const espera = !!estado && estadoDeGerenta(estado) === 'te_necesita';
+  return (
+    <button
+      type="button"
+      className={`pregunta-gerenta ${espera ? 'pregunta-gerenta--espera' : ''}`}
+      onClick={() => vista.abrirHormiga('gerenta')}
+      aria-label={espera ? 'La Gerenta te hizo una pregunta: ir con ella' : 'Pregúntale a la Gerenta'}
+    >
+      <span className="pregunta-gerenta__retrato">
+        <RetratoHormiga clave="gerenta" tamano={amplio ? 30 : 36} etiqueta="" estado={espera ? 'te_necesita' : null} />
+        {espera && (
+          <span className="pregunta-gerenta__globo" aria-hidden="true">
+            ?
+          </span>
+        )}
+      </span>
+      <span className="pregunta-gerenta__texto" aria-hidden="true">
+        {espera ? (amplio ? 'La Gerenta te preguntó algo' : 'Te preguntó algo') : amplio ? 'Pregúntale a la Gerenta' : 'Pregúntale'}
+      </span>
+    </button>
   );
 }

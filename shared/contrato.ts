@@ -63,11 +63,16 @@ export type EstadoCamara =
 export type EstadoHormiga = 'trabajando' | 'te_necesita' | 'listo_para_ver' | 'termino';
 
 /**
- * Etapa del recorrido en el servidor:
- *  platica     → la Gerenta platica y busca (escena 1)
- *  llamado     → ya decidió a quién llama (escenas 2 y 3)
- *  trabajando  → revisión y soluciones en paralelo (escenas 4 y 5)
- *  resumen     → lo principal ya terminó; se sugiere el resumen (escena 6)
+ * Etapa del recorrido en el servidor (vuelta del dueño: las hormiguitas trabajan desde el principio):
+ *  platica     → la Gerenta abre: lista de lo encontrado con "Continuar", lo visto en su página y a lo más 2
+ *                preguntas. YA PUEDE HABER hormiguitas llamadas (`Hormiga.activada = true`) con su túnel abierto
+ *                y revisando "detrás", aunque el dueño todavía no las vea. Sus soluciones NO se construyen
+ *                todavía: esperan a que cierre la apertura (así salen con todo lo que el dueño confirmó).
+ *  llamado     → la Gerenta cerró la apertura y llama/presenta al equipo (momentáneo). La interfaz presenta a
+ *                las hormiguitas de una en una, en el `orden` en que fueron llamadas.
+ *  trabajando  → revisión y soluciones en paralelo; la Gerenta sigue disponible como ayuda en todo momento.
+ *  resumen     → lo principal ya terminó y se armó el resumen. NO es el final: se puede seguir pidiendo,
+ *                rehaciendo, dando por terminadas habitaciones y activando hormiguitas (todo sigue vivo).
  * La escena 0 es de la interfaz: todavía no existe el negocio.
  */
 export type Etapa = 'platica' | 'llamado' | 'trabajando' | 'resumen';
@@ -93,6 +98,11 @@ export interface Negocio {
   whatsapp: string | null;
   etapa: Etapa;
   creadoEn: string;
+  /**
+   * Próxima revisión que programó el dueño (fecha "AAAA-MM-DD"). null o ausente = sin programar.
+   * Se cambia con POST /api/negocios/:id/seguimiento. (Los negocios guardados antes no traen el campo.)
+   */
+  proximaRevision?: string | null;
 }
 
 export interface Puntaje {
@@ -173,7 +183,17 @@ export interface BotonRapido {
   texto: string;
 }
 
+/**
+ * Renglón de la lista "¿Es tuyo?" de la Gerenta. La interfaz dibuja TODAS las tarjetas de un mensaje como UNA
+ * lista con renglones y un solo botón "Continuar" (acuerdo A de la vuelta del dueño):
+ *   - renglón marcado     → confirmarActivo(…, 'si')
+ *   - rechazado a propósito → confirmarActivo(…, 'no')
+ *   - sin tocar           → no se manda nada (se queda 'pendiente' y no se usa)
+ *   - y al final, en el hilo de la Gerenta: { texto: 'Continuar', boton: BOTON_CONTINUAR } (no se espera a nadie).
+ * Contestar tarjeta por tarjeta, como antes, sigue funcionando.
+ */
 export interface TarjetaVerificacion {
+  /** Id del activo. En una tarjeta de DATO (ver `dato`) empieza con "dato-" y no hay activo detrás. */
   activoId: string;
   tipo: TipoActivo;
   titulo: string;
@@ -181,7 +201,24 @@ export interface TarjetaVerificacion {
   descripcion: string | null;
   imagenUrl: string | null;
   estado: 'pendiente' | 'si' | 'no';
+  /** Viene ya marcada: está enlazada desde una página que el dueño ya confirmó. Ausente = false. */
+  marcada?: boolean;
+  /** De dónde salió, para el dueño: "Lo vi en tu página". Ausente o null = lo encontró la Gerenta buscando. */
+  origen?: string | null;
+  /**
+   * Tarjeta de un dato que no es un enlace (lo leído en su página): teléfono, WhatsApp, correo, dirección u
+   * horario. `titulo` trae el dato tal cual ("222 123 4567"); `url` puede ser "tel:…", "mailto:…" o "".
+   * Se contesta igual que las demás (POST …/activos/:activoId con su `activoId` "dato-…"): la respuesta queda en
+   * `estado` de esta misma tarjeta (evento `mensaje.guardado`) y la Gerenta la lee de ahí.
+   */
+  dato?: TipoDato | null;
 }
+
+/** Datos que se confirman con una tarjeta sin activo detrás (ver `TarjetaVerificacion.dato`). */
+export type TipoDato = 'telefono' | 'whatsapp' | 'correo' | 'direccion' | 'horario';
+
+/** Valor del botón "Continuar" de la lista de confirmación (va en `EnvioMensaje.boton` al hilo de la Gerenta). */
+export const BOTON_CONTINUAR = 'identidad_continuar';
 
 /** Algo que la hormiguita necesita del dueño. Siempre se puede dejar para después. */
 export interface PeticionDueno {
@@ -206,6 +243,13 @@ export interface MensajeVisible {
   /** Si el mensaje habla de una cámara en particular. */
   camaraId: string | null;
   creadoEn: string;
+  /** Solo en mensajes del dueño: `valor` del botón rápido que tocó (p. ej. BOTON_CONTINUAR). Ausente = escribió. */
+  boton?: string | null;
+  /**
+   * Es la presentación de la hormiguita (acuerdo B): el primer mensaje de su hilo, dos frases (qué hace y qué
+   * pedirle) y a lo más una pregunta con `botones` (siempre con una salida tipo "Después"). Ausente = false.
+   */
+  presentacion?: boolean;
 }
 
 /* ═══════════════════════════ Hormigas y cámaras ═══════════════════════════ */
@@ -250,6 +294,47 @@ export interface Camara {
   entregableId: string | null;
   /** Si está detenida esperando algo del dueño. */
   necesita: PeticionDueno | null;
+  /**
+   * El dueño la dio por terminada con su estrella sin aprobar una solución (acción `finalizar`): está en `listo`
+   * pero no cuenta como resuelta en la calificación (se queda con el color de su semáforo). Ausente = false.
+   */
+  finalizada?: boolean;
+}
+
+/* ═══════════════════════════ Tareas del dueño (acuerdo D) ═══════════════════════════ */
+
+/** pendiente → el dueño todavía no decide · hecha → "Ya lo hice" · descartada → "No lo quiero" · despues → "Después". */
+export type EstadoTarea = 'pendiente' | 'hecha' | 'descartada' | 'despues';
+
+/**
+ * Algo que le toca hacer al dueño, dentro de su habitación ("Abre tu cuenta de TikTok"). Nada se descarga como
+ * nota: las recomendaciones son tareas. Las constructoras las entregan junto con su solución.
+ * Una habitación con tareas `pendiente` no se da por terminada sola; `despues` la deja en espera (no detiene al
+ * equipo) y la guía lo recuerda sin insistir.
+ */
+export interface Tarea {
+  id: string;
+  camaraId: string;
+  hormiga: ClaveRama;
+  /** "Abre tu cuenta de TikTok". */
+  titulo: string;
+  /** Una o dos frases: para qué y cómo. */
+  detalle: string | null;
+  /** Para dibujar su ícono. */
+  red: TipoActivo | null;
+  /** Qué se le pide al marcarla hecha: su usuario o enlace ('enlace') o una respuesta corta ('texto'). */
+  pide: 'enlace' | 'texto' | null;
+  estado: EstadoTarea;
+  /** Lo que escribió al marcarla hecha ("@dulcelupita"). */
+  respuesta: string | null;
+  actualizadaEn: string;
+}
+
+/** Cuerpo de POST /api/negocios/:id/tareas/:tareaId. */
+export interface CambioTarea {
+  estado: EstadoTarea;
+  /** Su usuario, enlace o respuesta corta (solo con `hecha`). */
+  respuesta?: string | null;
 }
 
 /* ═══════════════════════════ Hallazgos y evidencia ═══════════════════════════ */
@@ -398,7 +483,15 @@ export type AccionEntregable =
   /** Confirmación final del dueño. Sin esta acción nada se publica. */
   | { accion: 'publicar' };
 
-export type AccionCamara = { accion: 'omitir' } | { accion: 'retomar' };
+/**
+ * omitir    → "Después" (si la hormiguita le pidió algo, solo salta esa petición).
+ * retomar   → la regresa (también deshace un `finalizar`).
+ * finalizar → "Dar por terminada" con su estrella (acuerdo C): la habitación pasa a `listo`. Vale desde
+ *             `semaforo`, `esperando_visto_bueno`, `omitido` y mientras se revisa; si tiene una solución lista
+ *             para ver, equivale a "Me gusta". No cambia el color del semáforo ni infla la calificación.
+ *             Mientras se construye su solución contesta 409 ("todavía la estoy armando").
+ */
+export type AccionCamara = { accion: 'omitir' } | { accion: 'retomar' } | { accion: 'finalizar' };
 
 /* ═══════════════════════════ Resumen ═══════════════════════════ */
 
@@ -463,6 +556,12 @@ export interface EstadoNegocio {
   competidores: Competidor[];
   asesor: AsesorItem[];
   cierre: CierreResumen | null;
+  /**
+   * Tareas del dueño, de todas las habitaciones (acuerdo D). Siempre viene: los negocios guardados antes de la
+   * vuelta del dueño no la traen en la base, pero el núcleo, el cliente y el reductor la completan con `[]`
+   * (`normalizarEstado` de shared/reductor.ts).
+   */
+  tareas: Tarea[];
   /** Id del último evento ya incluido en esta foto. */
   ultimoEvento: number;
 }
@@ -503,6 +602,8 @@ export type Evento =
   | Ev<'competidor.guardado', Competidor>
   | Ev<'asesor.anotado', AsesorItem>
   | Ev<'resumen.listo', CierreResumen>
+  /** Una tarea del dueño, nueva o cambiada (entidad completa). */
+  | Ev<'tarea.guardada', Tarea>
   /** Aviso suave para el dueño (nunca un modal). */
   | Ev<'aviso', { tono: 'info' | 'problema'; texto: string; hormiga: ClaveHormiga | null; camaraId: string | null }>;
 
@@ -518,11 +619,14 @@ export type DatosEvento<T extends TipoEvento> = Extract<Evento, { tipo: T }>['da
  *  GET  /api/negocios/:id                                                         → EstadoNegocio
  *  GET  /api/negocios/:id/eventos?desde=n                                         → { eventos, ultimo }
  *  POST /api/negocios/:id/mensajes                 EnvioMensaje                   → { mensaje }
- *  POST /api/negocios/:id/activos/:activoId        { confirmado: 'si' | 'no' }    → { ok }
+ *  POST /api/negocios/:id/activos/:activoId        { confirmado: 'si' | 'no', turno?: false } → { ok }
+ *        `turno: false` = la lista con "Continuar": no despierta a la Gerenta (la despierta el "Continuar").
  *  POST /api/negocios/:id/archivos                 multipart: archivo, nombre     → ArchivoRef
  *  POST /api/negocios/:id/hormigas/:clave/activar                                 → { ok }
  *  POST /api/negocios/:id/entregables/:eid/accion  AccionEntregable               → { ok }
  *  POST /api/negocios/:id/camaras/:cid/accion      AccionCamara                   → { ok }
+ *  POST /api/negocios/:id/tareas/:tareaId          CambioTarea                    → { ok }
+ *  POST /api/negocios/:id/seguimiento              { proximaRevision: 'AAAA-MM-DD' | null } → { ok }
  *  POST /api/negocios/:id/resumen                                                 → { ok }
  *  GET  /api/negocios/:id/paquete                                                 → Paquete
  *  GET  /api/salud                                                                → Salud
@@ -572,11 +676,16 @@ export interface ClienteApi {
   leerEstado(id: string): Promise<EstadoNegocio>;
   leerEventos(id: string, desde: number): Promise<{ eventos: Evento[]; ultimo: number }>;
   enviarMensaje(id: string, m: EnvioMensaje): Promise<{ mensaje: MensajeVisible }>;
-  confirmarActivo(id: string, activoId: string, confirmado: 'si' | 'no'): Promise<void>;
+  /** `o.turno = false`: parte de la lista con "Continuar" (no despierta a la Gerenta en cada renglón). */
+  confirmarActivo(id: string, activoId: string, confirmado: 'si' | 'no', o?: { turno?: boolean }): Promise<void>;
   subirArchivo(id: string, archivo: Blob, nombre: string): Promise<ArchivoRef>;
   activarHormiga(id: string, hormiga: ClaveRama): Promise<void>;
   accionEntregable(id: string, entregableId: string, a: AccionEntregable): Promise<void>;
   accionCamara(id: string, camaraId: string, a: AccionCamara): Promise<void>;
+  /** "Ya lo hice" (con su usuario o enlace si la tarea lo `pide`) · "No lo quiero" · "Después". */
+  cambiarTarea(id: string, tareaId: string, c: CambioTarea): Promise<void>;
+  /** Programa (o quita, con null) la próxima revisión: "AAAA-MM-DD". */
+  programarRevision(id: string, fecha: string | null): Promise<void>;
   pedirResumen(id: string): Promise<void>;
   leerPaquete(id: string): Promise<Paquete>;
 }
@@ -598,6 +707,13 @@ export const TEXTO_ESTADO_CAMARA: Record<EstadoCamara, string> = {
   esperando_visto_bueno: 'Esperando tu visto bueno',
   listo: 'Listo',
   omitido: 'Después',
+};
+
+export const TEXTO_ESTADO_TAREA: Record<EstadoTarea, string> = {
+  pendiente: 'Por hacer',
+  hecha: 'Ya lo hice',
+  descartada: 'No lo quiero',
+  despues: 'Para después',
 };
 
 export const TEXTO_ESTADO_HORMIGA: Record<EstadoHormiga, string> = {

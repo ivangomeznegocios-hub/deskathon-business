@@ -189,3 +189,30 @@ export const IconoAsesor = (p: Props) => (
     <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" />
   </Icono>
 );
+
+export const IconoMicrofono = (p: Props) => (
+  <Icono {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3M9 21h6" />
+  </Icono>
+);
+
+export const IconoAlto = ({ tamano = 20, ...resto }: Props) => (
+  <svg width={tamano} height={tamano} viewBox="0 0 24 24" aria-hidden="true" focusable="false" {...resto}>
+    <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" />
+  </svg>
+);
+
+export const IconoCandado = (p: Props) => (
+  <Icono {...p}>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+    <path d="M8 10.5V8a4 4 0 018 0v2.5" />
+  </Icono>
+);
+
+export const IconoTarea = (p: Props) => (
+  <Icono {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="3.5" />
+    <path d="M8.5 12.5l2.4 2.4 4.8-5.4" />
+  </Icono>
+);

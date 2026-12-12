@@ -18,6 +18,7 @@ import type {
   Negocio,
   PeticionDueno,
   Semaforo,
+  Tarea,
   TipoEntregable,
   TipoEvidencia,
 } from './contrato';
@@ -247,6 +248,7 @@ const VISTAS: Partial<Record<TipoEntregable, BloqueVista[]>> = {
       ['Facebook', 'Las mamás y tías preguntan por aquí.', 'Dejarla al día con los mismos datos.'],
       ['WhatsApp Business', 'Donde cierras el pedido.', 'Poner catálogo y mensaje de bienvenida.'],
     ] },
+    { tipo: 'aviso', tono: 'info', texto: 'Lo que te toca hacer quedó como tareas aquí mismo: márcalas cuando las hagas, o déjalas para después.' },
   ],
   semana1: [
     { tipo: 'calendario', titulo: 'Tu semana 1', dias: POSTS.map((p) => ({ dia: p.dia, red: 'Instagram', titulo: p.titulo.replace('\n', ' '), hora: p.hora })) },
@@ -522,7 +524,6 @@ const NOMBRE_TEXTO: Partial<Record<TipoEntregable, string>> = {
   paleta: 'paleta-y-tipografias',
   textos_marca: 'textos-de-marca',
   pasos_registro: `pasos-registro-impi-${SLUG_DEMO}`,
-  recomendacion_redes: 'recomendacion-redes',
   semana1: 'semana-1-textos',
   perfiles_redes: 'perfiles-redes',
   usuario_sugerido: 'usuario-sugerido',
@@ -627,7 +628,8 @@ export function entregableDemo(tipo: TipoEntregable, version = 1): Entregable {
     vista,
     archivos: archivosDemo(tipo, vista),
     miniaturaUrl: miniaturaDemo(tipo, vista),
-    salidas: { descargar: true, conectar: publicable ? 'publicar' : tipo === 'semana1' || tipo === 'ficha_google' ? 'pronto' : 'no' },
+    // Nada se descarga como nota (vuelta del dueño): las recomendaciones de redes son tareas, no un archivo.
+    salidas: { descargar: tipo !== 'recomendacion_redes', conectar: publicable ? 'publicar' : tipo === 'semana1' || tipo === 'ficha_google' ? 'pronto' : 'no' },
     publicadoUrl: null,
     descargado: false,
     versiones: Array.from({ length: version }, (_, i) => ({ numero: i + 1, creadoEn: HOY_DEMO, comentarioDueno: null })),
@@ -655,6 +657,89 @@ export const ASESOR_DEMO: AsesorItem[] = [
   { id: 'ase-1', tema: 'Precios y anticipos', nota: 'Comentaste que no sabes cuánto anticipo pedir. Eso lo ve un asesor contigo.' },
   { id: 'ase-2', tema: 'Facturación', nota: 'Preguntaste si debes facturar los pasteles de boda: es tema para un asesor.' },
 ];
+
+/* ───────────── Vuelta del dueño: la apertura corta de la demostración del navegador ───────────── */
+
+/** Su página (ficticia), que la Gerenta encuentra buscando. Solo la usa la demostración del navegador. */
+export const SITIO_DEMO: Activo = {
+  id: 'act-sitio',
+  tipo: 'sitio',
+  url: 'https://www.dulcelupita.demo/',
+  origen: 'encontrado',
+  confirmado: 'pendiente',
+  titulo: 'Dulce Lupita · Pasteles para bodas',
+  descripcion: 'dulcelupita.demo · página con galería de pasteles',
+  imagenUrl: imagenDemo('Web', '#D9467A', 200, 200),
+};
+
+/** Lo que "se lee" en su página si la confirma: se le pide confirmar todo junto, ya marcado (acuerdo A, punto 4). */
+export const PAGINA_VISTA_DEMO: { dato: 'whatsapp' | 'telefono' | 'correo'; titulo: string; descripcion: string; url: string }[] = [
+  { dato: 'whatsapp', titulo: '222 123 4567', descripcion: 'Tu WhatsApp (botón de tu página)', url: 'https://wa.me/522221234567' },
+  { dato: 'telefono', titulo: '222 765 4321', descripcion: 'Teléfono para llamadas', url: 'tel:+522227654321' },
+  { dato: 'correo', titulo: 'hola@dulcelupita.demo', descripcion: 'Tu correo', url: 'mailto:hola@dulcelupita.demo' },
+];
+
+export const TEXTO_LISTA_DEMO = 'Mira lo que encontré en internet. Marca lo que sí es tuyo: con uno basta para empezar.';
+export const TEXTO_PAGINA_DEMO = 'Leí tu página completa. En ella vi esto y ya lo dejé marcado: ¿está bien?';
+export const ORIGEN_PAGINA_DEMO = 'Lo vi en tu página';
+
+/** A lo más 2 preguntas generales de la Gerenta (aquí, una): solo lo que no encontró y hace falta. */
+export const PREGUNTAS_GERENTA_DEMO: { clave: string; texto: string; botones: string[] }[] = [
+  { clave: 'atencion', texto: '¿Dónde atiendes a tus clientes?', botones: ['En mi local', 'A domicilio', 'Solo en línea'] },
+];
+
+export const CIERRE_APERTURA_DEMO = '¡Listo, con eso ya trabajamos! Te presento a mi equipo: cada una ya empezó con lo suyo.';
+
+/** Redes que enlaza su página de ejemplo: si confirmó su página, esto ya se sabe y no se pregunta. */
+export const ENLAZADAS_EN_PAGINA_DEMO: Activo['tipo'][] = ['instagram', 'facebook'];
+
+/**
+ * Presentación de cada hormiguita (acuerdo B): qué hace y qué pedirle, y a lo más UNA pregunta con "Después".
+ * Si el dato ya se sabe (`conocidas`: lo que confirmó o lo que enlaza su página confirmada), no pregunta: dice con
+ * qué se pone a trabajar.
+ */
+export function presentacionDemo(hormiga: ClaveRama, conocidas: Activo['tipo'][]): { texto: string; botones: { valor: string; texto: string }[] } {
+  const suyo = (tipo: Activo['tipo']) => conocidas.includes(tipo);
+  const despues = { valor: 'despues', texto: 'Después' };
+  switch (hormiga) {
+    case 'marca':
+      return { texto: 'Soy Marca: cuido tu logo, tus colores y tus textos, y te los dejo listos. ¿Ya tienes un logo que te guste?', botones: [{ valor: 'logo_si', texto: 'Sí, ya tengo' }, { valor: 'logo_no', texto: 'Todavía no' }, despues] };
+    case 'redes':
+      if (suyo('instagram') || suyo('facebook')) {
+        const cuales = [suyo('instagram') ? 'tu Instagram' : null, suyo('facebook') ? 'tu Facebook' : null].filter(Boolean).join(' y ');
+        return { texto: `Soy Redes: reviso tus redes y te dejo lista tu primera semana de publicaciones. Ya tengo ${cuales}: con eso me pongo a trabajar.`, botones: [] };
+      }
+      return { texto: 'Soy Redes: reviso tus redes y te dejo lista tu primera semana de publicaciones. ¿Cuál usas más?', botones: [{ valor: 'red_instagram', texto: 'Instagram' }, { valor: 'red_facebook', texto: 'Facebook' }, despues] };
+    case 'visibilidad':
+      return { texto: 'Soy Visibilidad: veo que te encuentren en Google y en Maps, con buenas reseñas. ¿Tus clientes te dejan reseñas en Google?', botones: [{ valor: 'resenas_si', texto: 'Sí, algunas' }, { valor: 'resenas_nose', texto: 'No sé' }, despues] };
+    case 'infraestructura':
+      return suyo('sitio')
+        ? { texto: 'Soy Infraestructura: me encargo de tu página, tu cotizador y tu liga para tus perfiles. Ya tengo tu página: con eso me pongo a trabajar.', botones: [] }
+        : { texto: 'Soy Infraestructura: me encargo de tu página, tu cotizador y tu liga para tus perfiles. ¿Te escriben más por WhatsApp o por teléfono?', botones: [{ valor: 'contacto_whatsapp', texto: 'WhatsApp' }, { valor: 'contacto_telefono', texto: 'Teléfono' }, despues] };
+    case 'publicidad':
+    default:
+      return { texto: 'Soy Publicidad: te preparo anuncios listos para cuando quieras lanzarlos, y nada se publica sin ti.', botones: [] };
+  }
+}
+
+/** Tareas para el dueño que entrega cada solución en la demostración (acuerdo D): nada se descarga como nota. */
+export const TAREAS_DEMO: Partial<Record<TipoEntregable, Pick<Tarea, 'titulo' | 'detalle' | 'red' | 'pide'>[]>> = {
+  recomendacion_redes: [
+    { titulo: 'Abre tu cuenta de TikTok', detalle: 'Ahí es donde más se descubren pasteles hoy. Con dos videos cortos por semana basta para empezar.', red: 'tiktok', pide: 'enlace' },
+    { titulo: 'Activa WhatsApp Business', detalle: 'Es gratis: pon tu catálogo y un mensaje de bienvenida para cerrar pedidos más rápido.', red: 'whatsapp', pide: null },
+    { titulo: 'Pon el enlace de tu página en tu Instagram', detalle: 'Así quien te ve en Instagram llega directo a cotizar.', red: 'instagram', pide: null },
+  ],
+  ficha_google: [{ titulo: 'Pega tu ficha nueva en Google', detalle: 'Entra a tu perfil de negocio, toca "Editar perfil" y pega cada texto de esta habitación.', red: 'google_maps', pide: null }],
+};
+
+/** Con su página confirmada, la revisión de su página cambia (la demostración del navegador). */
+export const REVISION_CON_PAGINA_DEMO: Record<string, { semaforo: Semaforo; porque: string; evidencia: { tipo: TipoEvidencia; fuente: string; url?: string; cita: string } }> = {
+  'infra.pagina': {
+    semaforo: 'amarillo',
+    porque: 'Tu página abre, pero en celular tarda casi 6 segundos y no dice cómo pedir un pastel.',
+    evidencia: { tipo: 'medicion', fuente: 'Medición de tu página', url: 'https://www.dulcelupita.demo/', cita: 'Medición en celular, 11 dic 2026: 5.8 s en cargar; sin botón para escribirte.' },
+  },
+};
 
 /** Guion de la plática de la Gerenta en el simulador. Cada paso espera una respuesta del dueño. */
 export const PLATICA_DEMO: { texto: string; botones?: string[]; tarjetas?: string[]; actividad?: string }[] = [

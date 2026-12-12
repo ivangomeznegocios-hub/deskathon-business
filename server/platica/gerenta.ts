@@ -11,11 +11,11 @@
  * Si la IA falla, ese mismo guion contesta para que el dueño nunca se quede esperando.
  */
 import { z } from 'zod';
-import { RAMAS, type Activo, type MensajeVisible, type TipoActivo } from '../../shared/contrato';
+import { BOTON_CONTINUAR, RAMAS, type Activo, type MensajeVisible, type TipoActivo } from '../../shared/contrato';
 import { ACTIVOS_DEMO, NEGOCIO_DEMO } from '../../shared/ejemplo';
 import type { MensajeIA, ParteIA } from '../ia/tipos';
 import { normalizarUrl } from '../nucleo/evidencia';
-import type { EntornoTrabajo, FilaNegocio, PerfilNegocio, Trabajo } from '../tipos';
+import type { DecisionHormiga, EntornoTrabajo, FilaNegocio, PerfilNegocio, Trabajo } from '../tipos';
 import {
   BOTONES_DE_LA_FICHA,
   adjuntosParaIA,
@@ -58,7 +58,7 @@ import {
   leerBoton,
   noEntiende,
   noSabeComo,
-  pendientes,
+  pendientesGerenta,
   revisarDecisiones,
   revisarTexto,
   temaParaAsesor,
@@ -68,13 +68,18 @@ import {
   type ParcheDatos,
   type Pendiente,
 } from './reglas';
+import { presentacionDe } from './presentacion';
+import { TEXTO_PAGINA, datosConfirmadosDeSuPagina, datosSinContestar, huellaDatos, mostrarLoDeSuPagina, paginaConfirmada } from './supagina';
 
 export { nombreDeFrase } from './datos';
 
 export const APERTURA = '¡Perfecto, buenísimo! Dame un momento, voy a buscarte en internet.';
-export const CIERRE_PLATICA = '¡Buenísimo! Ya entendí tu negocio. Voy a ir llamando solo a las hormiguitas que sí necesitas hoy.';
-/** Después de unas 8 preguntas la Gerenta ya no pregunta más: llama al equipo con lo que sabe. */
-export const MAX_PREGUNTAS = 8;
+export const CIERRE_PLATICA = '¡Buenísimo! Con esto ya podemos trabajar. Te presento a mi equipo: cada hormiguita te dice en qué te ayuda.';
+/**
+ * La Gerenta pregunta a lo más 2 cosas generales (vuelta del dueño): con 3 o 4 respuestas ya se trabaja. Lo demás lo
+ * pregunta cada hormiguita al presentarse, una sola cosa.
+ */
+export const MAX_PREGUNTAS = 2;
 
 const TIPOS_ACTIVO = ['sitio', 'instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'x', 'pinterest', 'whatsapp', 'google_maps', 'marketplace', 'otro'] as const satisfies readonly TipoActivo[];
 
@@ -103,12 +108,12 @@ Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, 
    - Búscalo de verdad con web_search, con AL MENOS 2 búsquedas: una con "Nombre giro ciudad" y otra con "Nombre Instagram Facebook" (sus redes casi nunca salen en la primera). Si hace falta, abre con web_fetch una página para ver si de verdad es suyo.
    - Si su negocio todavía no tiene nombre, no hay cómo reconocerlo en internet: no lo busques ni propongas nada. Dile que, sin nombre todavía, no hay cómo encontrarlo en internet y que está bien, y pregúntale si tiene algo que te pueda pasar. Nunca digas que buscaste o que no encontraste algo si no lo buscaste.
    - Por cada cosa que muy probablemente sea suya (página, Instagram, Facebook, TikTok, Google Maps, tienda en línea…), llama a proponer_activo con la URL exacta que viste. No propongas cosas de otros negocios con nombre parecido ni enlaces genéricos. Lo que el dueño ya te pasó viene confirmado: no lo vuelvas a proponer.
-   - Termina con decirle_al_dueno con las tarjetas (ids de los activos que propusiste) y un texto corto de entrada SIN pregunta, porque cada tarjeta ya le pregunta "¿es tu negocio?" con sus botones. Ej.: "Mira lo que encontré en internet. Dime cuáles sí son tuyos." Si no encontraste nada claro, pregúntale si tiene algo en internet que te pueda pasar, con los botones de la lista de pendientes.
-2. Lo que el dueño no confirme como suyo no se usa para nada. Nunca des algo por suyo sin su confirmación.
-3. Preguntas: UNA por mensaje, la primera de <pendientes> (o la que mejor siga a la plática), con los botones que trae (mismos valores, incluido "Después") y su "pide" si trae uno (la pantalla le pone al dueño un botón para escribirlo o subirlo y otro de "Dejar para después": ahí no agregues tú un botón "Después"). Lo que el dueño contestó con un botón, o escribió y se entendió, ya viene guardado (lo ves en "ya_guardado" de su mensaje); si escribió algo más que no se guardó, guárdalo tú con guardar_dato antes de preguntar lo siguiente. "No sé" y "Después" siempre valen: guárdalos en "omitidos" y sigue, sin insistir ni regañar. Si no le entendiste, pregúntale una sola vez más con otras palabras; si tampoco, déjalo para después. Si el dueño contesta otra cosa o pregunta algo, respóndele en corto y luego sigue.
+   - Termina con decirle_al_dueno con las tarjetas (ids de los activos que propusiste) y un texto corto de entrada SIN pregunta: el dueño ve todo en una sola lista, marca lo que sí es suyo y toca Continuar (con uno basta). Ej.: "Mira lo que encontré en internet. Marca lo que sí es tuyo: con uno basta para empezar." Si no encontraste nada claro, pregúntale si tiene algo en internet que te pueda pasar, con los botones de la lista de pendientes.
+2. Lo que el dueño no confirme como suyo no se usa para nada. Nunca des algo por suyo sin su confirmación. Si toca Continuar, sigue sin esperar lo que no marcó: eso no se usa, no se vuelve a enseñar y no se pregunta. Si confirmó su página, el sistema la lee completa y le enseña lo que trae en una lista ya marcada; lo que confirme (WhatsApp, teléfonos, correo, dirección, horario, redes) se guarda solo y ya no se le pregunta.
+3. Preguntas: a lo más ${MAX_PREGUNTAS} en toda la plática (sin contar la de sus enlaces cuando no encontraste nada), y solo de <pendientes> (ya vienen solo las generales que faltan). Nunca le preguntes por su logo, su registro de marca, contraseñas, qué redes usa, su página ni su WhatsApp: eso lo pregunta cada hormiguita al presentarse. UNA por mensaje, la primera de <pendientes> (o la que mejor siga a la plática), con los botones que trae (mismos valores, incluido "Después") y su "pide" si trae uno (la pantalla le pone al dueño un botón para escribirlo o subirlo y otro de "Dejar para después": ahí no agregues tú un botón "Después"). Lo que el dueño contestó con un botón, o escribió y se entendió, ya viene guardado (lo ves en "ya_guardado" de su mensaje); si escribió algo más que no se guardó, guárdalo tú con guardar_dato antes de preguntar lo siguiente. "No sé" y "Después" siempre valen: guárdalos en "omitidos" y sigue, sin insistir ni regañar. Si no le entendiste, pregúntale una sola vez más con otras palabras; si tampoco, déjalo para después. Si el dueño contesta otra cosa o pregunta algo, respóndele en corto y luego sigue.
 4. Clasifica tú, sin preguntar, solo si es obvio por lo que dijo: tipo (fisico = atiende en un local, taller o zona; en_linea = solo vende por internet; mixto = las dos) y cliente (personas, empresas o ambos). Guárdalo con guardar_dato. Si no es obvio, pregúntalo (viene en <pendientes>) o déjalo sin dato: no lo adivines.
-5. Cuando ya no haya pendientes, o ya lleves unas ${MAX_PREGUNTAS} preguntas, llama a llamar_hormiguitas con una decisión para CADA una de las 5 hormiguitas y su motivo corto para el dueño. Esa herramienta ya le dice "${CIERRE_PLATICA}": no lo repitas.
-6. Después del llamado sigues disponible: contesta dudas breves con decirle_al_dueno. Si habla de un tema fuera de alcance, no opines: anótalo con anotar_para_asesor y dile que eso lo ve un asesor de Punto Empresarios. ${BOTONES_DE_LA_FICHA}
+5. Cuando ya no haya pendientes, o ya lleves ${MAX_PREGUNTAS} preguntas, llama a llamar_hormiguitas con una decisión para CADA una de las 5 hormiguitas y su motivo corto para el dueño. Esa herramienta ya le dice "${CIERRE_PLATICA}" y cada hormiguita se presenta sola, con su pregunta: no lo repitas ni le hagas sus preguntas.
+6. Después del llamado sigues disponible como ayuda: si pregunta dónde se hace algo o quién ve algo, contéstale en una o dos frases y dile con qué hormiguita ir (Marca: logo, colores y textos · Redes: redes y publicaciones · Visibilidad: Google, Google Maps y reseñas · Infraestructura: página, cotizador, liga y dominio · Publicidad: anuncios). Contesta dudas breves con decirle_al_dueno. Si habla de un tema fuera de alcance, no opines: anótalo con anotar_para_asesor y dile que eso lo ve un asesor de Punto Empresarios. ${BOTONES_DE_LA_FICHA}
 </guion>
 
 <a_quien_llamar>
@@ -152,14 +157,62 @@ interface EstadoTurno {
 }
 
 /** Huella de los activos y su confirmación: si no cambia y no hay mensajes nuevos, no hay nada que hacer. */
-export function huellaActivos(activos: Activo[]): string {
-  const texto = activos
+export function huellaActivos(activos: Activo[], extra = ''): string {
+  const texto = `${activos
     .map((a) => `${a.id}:${a.confirmado}`)
     .sort()
-    .join('|');
+    .join('|')}#${extra}`;
   let h = 5381;
   for (let i = 0; i < texto.length; i++) h = ((h << 5) + h + texto.charCodeAt(i)) >>> 0;
   return h.toString(36);
+}
+
+/* ───────────── "Continuar" de la lista de lo encontrado (acuerdo A) ───────────── */
+
+/** ¿Es el "Continuar" de la lista? Por su botón (`boton`) o, si la ruta no lo guardó, por su texto tras una lista. */
+export function esContinuar(m: MensajeVisible, hilo: MensajeVisible[]): boolean {
+  if (m.autor !== 'dueno') return false;
+  if (m.boton === BOTON_CONTINUAR) return true;
+  if (!/^\s*continuar\s*[.!]*\s*$/i.test(m.texto)) return false;
+  const i = hilo.findIndex((x) => x.id === m.id);
+  return hilo.slice(0, i < 0 ? hilo.length : i).some((x) => x.autor === 'hormiga' && x.tarjetas.length > 0);
+}
+
+/** El valor del botón que tocó: el que guardó la interfaz, el que se reconoce por su texto, o el de "Continuar". */
+function botonDelDueno(m: MensajeVisible, hilo: MensajeVisible[]): string | null {
+  return m.boton ?? botonDe(m, hilo) ?? (esContinuar(m, hilo) ? BOTON_CONTINUAR : null);
+}
+
+/** Lo que se le enseñó en una lista y dejó sin tocar al darle "Continuar": no se usa ni detiene la plática. */
+export function ignoradosConContinuar(hilo: MensajeVisible[]): Set<string> {
+  const ignorados = new Set<string>();
+  let mostrados: string[] = [];
+  for (const m of hilo) {
+    if (m.autor === 'hormiga' && m.tarjetas.length) mostrados.push(...m.tarjetas.map((t) => t.activoId));
+    else if (esContinuar(m, hilo)) {
+      for (const x of mostrados) ignorados.add(x);
+      mostrados = [];
+    }
+  }
+  return ignorados;
+}
+
+/** Los activos que cuentan: sin los pendientes que el dueño dejó sin marcar al darle "Continuar". */
+export function activosVigentes(activos: Activo[], hilo: MensajeVisible[]): Activo[] {
+  const ignorados = ignoradosConContinuar(hilo);
+  return activos.filter((a) => !(a.confirmado === 'pendiente' && ignorados.has(a.id)));
+}
+
+/**
+ * "Continuar" que llega cuando la Gerenta ya siguió (el dueño contestó todas las tarjetas una por una y la última ya
+ * la hizo seguir): no hay nada que contestar.
+ */
+function continuarDeMas(hilo: MensajeVisible[], nuevos: MensajeVisible[]): boolean {
+  if (!nuevos.length || !nuevos.every((m) => esContinuar(m, hilo))) return false;
+  const i = hilo.findIndex((x) => x.id === nuevos[0].id);
+  const antes = hilo.slice(0, i < 0 ? hilo.length : i);
+  const lista = antes.map((x) => x.autor === 'hormiga' && x.tarjetas.length > 0).lastIndexOf(true);
+  return lista >= 0 && antes.slice(lista + 1).some((x) => x.autor === 'hormiga');
 }
 
 /** Cómo recibe la Gerenta (sin IA) lo que el dueño contestó, antes de la siguiente pregunta. */
@@ -172,18 +225,27 @@ export function preguntasHechas(hilo: MensajeVisible[]): number {
 
 /**
  * Preguntas que cuentan para el tope: una por tema. Volver a preguntar lo mismo porque no se entendió ("Te lo pregunto
- * de otra forma…") no gasta otra, para que un dueño que se confunde no se quede sin la del WhatsApp o la del logo.
+ * de otra forma…") no gasta otra, para que un dueño que se confunde no se quede sin la de su nombre o lo que vende. La
+ * de sus enlaces (cuando no se encontró nada) no cuenta: es la confirmación de lo que tiene, como la lista.
  */
 export function preguntasParaElTope(hilo: MensajeVisible[]): number {
-  const temas = new Set<string>();
-  let sueltas = 0;
-  for (const m of hilo) {
-    if (m.autor !== 'hormiga' || !m.texto.includes('?') || m.tarjetas.length) continue;
-    const clave = m.botones.map((bt) => leerBoton(bt.valor)?.clave).find(Boolean) ?? claveDePeticion(m.pide);
-    if (clave) temas.add(clave);
-    else sueltas++;
-  }
+  const temas = temasPreguntados(hilo);
+  temas.delete('enlaces');
+  const sueltas = hilo.filter((m) => esPregunta(m) && !claveDePregunta(m)).length;
   return temas.size + sueltas;
+}
+
+function esPregunta(m: MensajeVisible): boolean {
+  return m.autor === 'hormiga' && m.texto.includes('?') && m.tarjetas.length === 0;
+}
+
+function claveDePregunta(m: MensajeVisible): ClavePendiente | null {
+  return m.botones.map((bt) => leerBoton(bt.valor)?.clave).find(Boolean) ?? claveDePeticion(m.pide);
+}
+
+/** Los temas que ya se le preguntaron (por los botones o lo que pide cada pregunta). */
+function temasPreguntados(hilo: MensajeVisible[]): Set<ClavePendiente> {
+  return new Set(hilo.filter(esPregunta).map(claveDePregunta).filter((c): c is ClavePendiente => !!c));
 }
 
 function sinDato(v: unknown): string {
@@ -196,8 +258,15 @@ function perfilVisible(perfil: PerfilNegocio): string {
   return Object.keys(limpio).length ? JSON.stringify(limpio) : '(nada todavía)';
 }
 
-function lineaActivo(a: Activo): string {
-  const estado = a.confirmado === 'si' ? 'confirmado: SÍ es suyo' : a.confirmado === 'no' ? 'NO es suyo (no lo uses)' : 'pendiente (esperando que el dueño confirme)';
+function lineaActivo(a: Activo, ignorados: Set<string>): string {
+  const estado =
+    a.confirmado === 'si'
+      ? 'confirmado: SÍ es suyo'
+      : a.confirmado === 'no'
+        ? 'NO es suyo (no lo uses)'
+        : ignorados.has(a.id)
+          ? 'lo dejó sin marcar al tocar Continuar: no lo uses, no lo vuelvas a enseñar ni le preguntes por él'
+          : 'pendiente (esperando que el dueño confirme)';
   const origen = a.origen === 'dueno' ? 'te lo pasó el dueño' : 'lo encontraste tú';
   return `- ${a.id} · ${a.tipo} · ${a.url} · ${origen} · ${estado}${a.titulo ? ` · "${escapar(a.titulo)}"` : ''}`;
 }
@@ -215,21 +284,29 @@ function indicacion(e: EstadoTurno, lista: Pendiente[], hechas: number): string 
   if (e.primerTurno) {
     return `Es tu primer turno y ya le dijiste "${APERTURA}". Guarda lo que trae su frase, búscalo en internet (al menos 2 búsquedas: su nombre con giro y ciudad, y su nombre con Instagram y Facebook) y propón con tarjetas lo que sea suyo.`;
   }
-  const pendientesTarjeta = e.activos.filter((a) => a.confirmado === 'pendiente');
-  if (pendientesTarjeta.length && e.nuevos.length) {
+  const continuo = e.nuevos.some((m) => esContinuar(m, e.hilo));
+  const pendientesTarjeta = activosVigentes(e.activos, e.hilo).filter((a) => a.confirmado === 'pendiente');
+  if (pendientesTarjeta.length && e.nuevos.length && !continuo) {
     return 'Hay tarjetas sin contestar; el dueño escribió otra cosa. Contéstale y sigue: lo que no confirme no se usa.';
   }
-  if (hechas >= MAX_PREGUNTAS || lista.length === 0) {
-    return 'Ya no hace falta preguntar más. Guarda lo último que dijo (si dijo algo) y llama a llamar_hormiguitas con las 5 decisiones y sus motivos.';
+  const antes = continuo ? 'El dueño tocó Continuar con lo que marcó: sigue sin esperar lo que no marcó (eso no se usa). ' : '';
+  if (lista.length === 0) {
+    return `${antes}Ya no hace falta preguntar más. Guarda lo último que dijo (si dijo algo) y llama a llamar_hormiguitas con las 5 decisiones y sus motivos.`;
   }
-  return 'Guarda lo que acaba de contestar (si contestó algo) y haz la siguiente pregunta de <pendientes>.';
+  if (hechas >= MAX_PREGUNTAS) {
+    return `${antes}Ya no hagas preguntas nuevas. Si no le entendiste su respuesta a la última, pregúntale esa misma una sola vez más con otras palabras; si no, guarda lo último que dijo (si dijo algo) y llama a llamar_hormiguitas con las 5 decisiones y sus motivos.`;
+  }
+  return `${antes}Guarda lo que acaba de contestar (si contestó algo) y haz la siguiente pregunta de <pendientes>.`;
 }
 
 export function armarEntrada(e: EstadoTurno): string {
   const n = e.negocio;
-  const lista = pendientes(n, e.activos);
+  const ignorados = ignoradosConContinuar(e.hilo);
+  const lista = pendientesGerenta(n, activosVigentes(e.activos, e.hilo));
   const hechas = preguntasParaElTope(e.hilo);
-  const nuevos = e.nuevos.map((m) => mensajeParaIA(m, botonDe(m, e.hilo), preguntaDe(m, e.hilo), e.guardado.get(m.id))).join('\n');
+  const nuevos = e.nuevos
+    .map((m) => mensajeParaIA(m, botonDelDueno(m, e.hilo), esContinuar(m, e.hilo) ? null : preguntaDe(m, e.hilo), e.guardado.get(m.id)))
+    .join('\n');
   return `<turno>
 <datos_del_negocio>
 frase con la que llegó: "${escapar(n.frase)}"
@@ -238,7 +315,7 @@ etapa: ${n.etapa === 'platica' ? 'platica (todavía no llamas al equipo)' : `${n
 perfil confirmado: ${perfilVisible(n.perfil)}
 </datos_del_negocio>
 <activos huella="${e.huella}">
-${e.activos.length ? e.activos.map(lineaActivo).join('\n') : '(ninguno todavía)'}
+${e.activos.length ? e.activos.map((a) => lineaActivo(a, ignorados)).join('\n') : '(ninguno todavía)'}
 </activos>
 <pendientes>
 ${n.etapa !== 'platica' ? '(ya no aplica)' : lista.length ? lista.map(lineaPendiente).join('\n') : '(nada: ya puedes llamar al equipo)'}
@@ -246,7 +323,7 @@ ${n.etapa !== 'platica' ? '(ya no aplica)' : lista.length ? lista.map(lineaPendi
 <mensajes_nuevos_del_dueno>
 ${nuevos || '(ninguno: solo contestó tarjetas)'}
 </mensajes_nuevos_del_dueno>
-<llevas>${hechas} preguntas de unas ${MAX_PREGUNTAS}</llevas>
+<llevas>${hechas} preguntas de ${MAX_PREGUNTAS} como máximo</llevas>
 <indicacion>${indicacion(e, lista, hechas)}</indicacion>
 </turno>`;
 }
@@ -315,7 +392,7 @@ interface Registro {
 const RED_SIN_PERFIL = /^(instagram|facebook|tiktok|youtube|linkedin|x|twitter|pinterest)\.com$/;
 
 /** Enlaces que el dueño dio como suyos en su mensaje (sin los de otro negocio ni "instagram.com" a secas). */
-function enlacesSuyos(texto: string, delParche?: string[]): string[] {
+export function enlacesSuyos(texto: string, delParche?: string[]): string[] {
   if (hablaDeOtroNegocio(texto)) return [];
   return (delParche ?? enlacesEnTexto(texto)).filter((u) => {
     const n = normalizarUrl(/^https?:\/\//i.test(u) ? u : `https://${u}`);
@@ -383,6 +460,9 @@ function crearHerramientas(deps: Deps, negocioId: string, registro: Registro, mo
         descripcion: e.descripcion ?? null,
       });
       if (activo.confirmado === 'si') return `${activo.id} (${activo.tipo}) ya está confirmado como suyo: no hace falta tarjeta.`;
+      if (ignoradosConContinuar(await nucleo.leerHilo(negocioId, 'gerenta')).has(activo.id)) {
+        return `${activo.id}: el dueño ya lo vio en su lista y no lo marcó. No lo vuelvas a enseñar ni le preguntes por él.`;
+      }
       if (activo.confirmado === 'no') return `${activo.id}: el dueño ya dijo que NO es suyo. No lo vuelvas a proponer.`;
       return `Propuesto: ${activo.id} (${activo.tipo}). Pendiente: ponlo en "tarjetas" de decirle_al_dueno para que el dueño confirme.`;
     },
@@ -457,13 +537,34 @@ function crearHerramientas(deps: Deps, negocioId: string, registro: Registro, mo
       if (!registro.dichos.some((m) => m.texto === CIERRE_PLATICA)) {
         registro.dichos.push(await nucleo.decir(negocioId, 'gerenta', { texto: CIERRE_PLATICA }));
       }
-      await orquesta.activarHormigas(negocioId, decisiones);
+      // Cada una llega con su presentación (acuerdo B): la orquesta la guarda como primer mensaje de su hilo.
+      await orquesta.activarHormigas(negocioId, await conPresentaciones(deps, negocioId, negocio, activos, decisiones));
       registro.llamado = true;
       return { contenido: 'Listo: el equipo ya va en camino. Tu turno termina aquí.', detener: true };
     },
   };
 
   return [decir, proponer, guardar, llamar, herramientaAsesor(deps, negocioId)];
+}
+
+/**
+ * Las decisiones con la presentación de cada hormiguita que entra (acuerdo B): su primer mensaje, con a lo más una
+ * pregunta (la que más les sirve a sus habitaciones, siempre con "Después"); si ya se sabe, dice con qué se pone a
+ * trabajar. La orquesta la guarda como primer mensaje de su hilo, en el orden en que las llama.
+ */
+export async function conPresentaciones(
+  deps: Deps,
+  negocioId: string,
+  negocio: FilaNegocio,
+  activos: Activo[],
+  decisiones: DecisionHormiga[],
+): Promise<DecisionHormiga[]> {
+  const vigentes = activosVigentes(activos, await deps.nucleo.leerHilo(negocioId, 'gerenta'));
+  return decisiones.map((d) => {
+    if (!d.activar) return d;
+    const p = presentacionDe(d.hormiga, negocio, vigentes);
+    return { ...d, presentacion: { texto: p.texto, botones: p.botones } };
+  });
 }
 
 /**
@@ -550,7 +651,7 @@ async function guardarRespuestasClaras(deps: Deps, negocio: FilaNegocio, nuevos:
 }
 
 /** Guarda un parche de datos (negocio + perfil). Devuelve qué se guardó. */
-async function aplicarParche(deps: Deps, negocioId: string, parche: ParcheDatos): Promise<string[]> {
+export async function aplicarParche(deps: Deps, negocioId: string, parche: ParcheDatos): Promise<string[]> {
   const guardado: string[] = [];
   const n = Object.fromEntries(Object.entries(parche.negocio ?? {}).filter(([, v]) => v !== undefined && v !== null));
   if (Object.keys(n).length) {
@@ -575,7 +676,7 @@ function esDemo(negocio: FilaNegocio): boolean {
 }
 
 /** Para qué se pregunta cada cosa (si el dueño pregunta "¿para qué?"). */
-const PARA_QUE: Record<ClavePendiente, string> = {
+export const PARA_QUE: Record<ClavePendiente, string> = {
   enlaces: 'Así reviso lo que ya tienes y no empezamos de cero.',
   nombre: 'Va en tu logo, tu página y todos tus textos.',
   giro: 'Así tu equipo sabe qué hacer por ti.',
@@ -591,7 +692,7 @@ const PARA_QUE: Record<ClavePendiente, string> = {
   logo: 'Para que tu marca se vea igual en todos lados.',
 };
 /** La misma pregunta con otras palabras, para cuando no se le entendió (una sola pregunta por mensaje). */
-const OTRA_VEZ: Record<ClavePendiente, string> = {
+export const OTRA_VEZ: Record<ClavePendiente, string> = {
   enlaces: '¿Tienes redes, página o ficha de Google? Si sí, pégame aquí el enlace.',
   nombre: '¿Cuál es el nombre de tu negocio, como lo conocen tus clientes?',
   giro: '¿Qué vendes? Con unas palabras basta, por ejemplo: pasteles para bodas.',
@@ -611,14 +712,14 @@ const OTRA_VEZ: Record<ClavePendiente, string> = {
  * IA, se le explica en una frase antes de volver a preguntarle (la IA ya lo explica sola). Sin explicación aquí, se le
  * pregunta de otra forma (`OTRA_VEZ`).
  */
-const QUE_ES: Partial<Record<ClavePendiente, string>> = {
+export const QUE_ES: Partial<Record<ClavePendiente, string>> = {
   marca_registrada: 'No te preocupes: registrar tu marca es apartar su nombre para que nadie más lo use. ',
 };
 
 /** "No sé cómo se pasa el enlace": cómo hacerlo, en una frase, antes de volver a preguntar. */
 const COMO_PASAR_ENLACE =
   'Es fácil: abre tu perfil, toca "Compartir" (o los tres puntitos), luego "Copiar enlace", y pégalo aquí. Si se te complica, no pasa nada: lo vemos después. ';
-const COMO: Partial<Record<ClavePendiente, string>> = {
+export const COMO: Partial<Record<ClavePendiente, string>> = {
   enlaces: COMO_PASAR_ENLACE,
   redes: COMO_PASAR_ENLACE,
   enlace_pagina:
@@ -626,10 +727,10 @@ const COMO: Partial<Record<ClavePendiente, string>> = {
 };
 
 /** "¿Para qué quieres saber eso?", "¿por qué?", "¿y eso?" (sin \b: no funciona después de una "é"). */
-const PREGUNTA_PARA_QUE = /^[\s¿¡]*(?:y\s+)?(?:para\s+qu[eé]|por\s*qu[eé]|y\s+eso|eso\s+para\s+qu[eé])(?![a-záéíóúñ])/i;
+export const PREGUNTA_PARA_QUE = /^[\s¿¡]*(?:y\s+)?(?:para\s+qu[eé]|por\s*qu[eé]|y\s+eso|eso\s+para\s+qu[eé])(?![a-záéíóúñ])/i;
 
 /** Cuántas veces la Gerenta ya hizo la pregunta de esta clave (por sus botones o por lo que pide). */
-function vecesPreguntada(hilo: MensajeVisible[], clave: ClavePendiente): number {
+export function vecesPreguntada(hilo: MensajeVisible[], clave: ClavePendiente): number {
   return hilo.filter((m) => m.autor === 'hormiga' && (m.botones.some((bt) => leerBoton(bt.valor)?.clave === clave) || claveDePeticion(m.pide) === clave)).length;
 }
 
@@ -669,6 +770,8 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
   const noEntendio = new Set<ClavePendiente>();
   const sinSaberComo = new Set<ClavePendiente>();
   for (const m of e.nuevos) {
+    // "Continuar" de la lista: sigue con lo que marcó; no contesta ninguna pregunta.
+    if (esContinuar(m, e.hilo)) continue;
     const boton = leerBoton(botonDe(m, e.hilo));
     const clave = boton?.clave ?? preguntaDe(m, e.hilo);
     const parche = clave ? interpretar(clave, boton?.valor ?? null, m.texto) : null;
@@ -718,15 +821,17 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
   const mostrados = new Set(e.hilo.flatMap((m) => m.tarjetas.map((t) => t.activoId)));
   const sinMostrar = activos.filter((a) => a.origen === 'encontrado' && a.confirmado === 'pendiente' && !mostrados.has(a.id));
   if (sinMostrar.length) {
-    // Cada tarjeta ya pregunta "¿es tu negocio?": el texto solo la presenta.
-    const texto = sinMostrar.length > 1 ? 'Mira lo que encontré en internet. Dime cuáles sí son tuyos.' : 'Mira lo que encontré en internet.';
+    // Una sola lista: marca lo suyo y sigue; con uno basta y lo que no marque no se usa.
+    const texto =
+      sinMostrar.length > 1 ? 'Mira lo que encontré en internet. Marca lo que sí es tuyo: con uno basta para empezar.' : 'Mira lo que encontré en internet. Si es tuyo, márcalo.';
     await decir({ texto, tarjetas: sinMostrar.slice(0, 8).map((a) => a.id) });
     return dicho.join('\n');
   }
 
   // 4) Siguiente pregunta o llamado. Lo que no se le entendió se pregunta una vez más con otras palabras; a
   //    la tercera, se deja para después sin insistir.
-  let lista = pendientes(negocio, activos);
+  const vigentes = activosVigentes(activos, e.hilo);
+  let lista = pendientesGerenta(negocio, vigentes);
   let prefijo = '';
   let texto: string | null = null;
   const dudosa = lista.find((x) => sinEntender.has(x.clave) || preguntoParaQue.has(x.clave) || noEntendio.has(x.clave));
@@ -752,7 +857,8 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
     }
   }
   if (fueraDeAlcance) prefijo = `Eso lo ve mejor un asesor de Punto Empresarios: ya te lo dejé anotado. ${prefijo}`;
-  if (lista.length && preguntasParaElTope(e.hilo) < MAX_PREGUNTAS) {
+  // Volver a preguntar algo que ya se le preguntó (no se entendió, preguntó para qué) no gasta otra pregunta.
+  if (lista.length && (temasPreguntados(e.hilo).has(lista[0].clave) || preguntasParaElTope(e.hilo) < MAX_PREGUNTAS)) {
     const p = lista[0];
     const ultimo = e.nuevos.at(-1);
     const omitio = !!ultimo && esParaDespues(botonDe(ultimo, e.hilo), ultimo.texto);
@@ -763,8 +869,9 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
     await decir({ texto: `${prefijo}${gracias}${texto ?? p.texto}`, botones: p.botones, pide: p.pide ?? null });
     return dicho.join('\n');
   }
-  await usar('llamar_hormiguitas', { decisiones: decisionesPorReglas(negocio, activos) });
-  return CIERRE_PLATICA;
+  if (prefijo) await decir({ texto: prefijo.trim() });
+  await usar('llamar_hormiguitas', { decisiones: decisionesPorReglas(negocio, vigentes) });
+  return [...dicho, CIERRE_PLATICA].join('\n');
 }
 
 /* ═══════════════════════════ El turno ═══════════════════════════ */
@@ -783,22 +890,59 @@ export async function turnoGerenta(deps: Deps, trabajo: Trabajo, entorno: Entorn
   let guardado = new Map<string, string>();
   if (negocio.etapa === 'platica') {
     if (primerTurno && (await guardarDeLaFrase(deps, negocio))) negocio = (await nucleo.leerNegocio(id)) ?? negocio;
+    // Lo que confirmó de su página (su WhatsApp, su horario…) se guarda donde todavía no hay nada.
+    const dePagina = datosConfirmadosDeSuPagina(negocio, hilo);
+    if ((await aplicarParche(deps, id, dePagina)).length) negocio = (await nucleo.leerNegocio(id)) ?? negocio;
     guardado = await guardarRespuestasClaras(deps, negocio, nuevos, hilo);
     if (guardado.size) {
       negocio = (await nucleo.leerNegocio(id)) ?? negocio;
       activos = await nucleo.leerActivos(id);
     }
   }
-  const huella = huellaActivos(activos);
+  // También cuentan los renglones de dato de su página (WhatsApp, horario…) que contestó sin escribir.
+  const huella = huellaActivos(activos, huellaDatos(hilo));
 
   if (!primerTurno && nuevos.length === 0) {
     // Turno sin mensajes: solo vale si el dueño ya contestó todas las tarjetas que se le mostraron.
     if (huella === ultimaMarca(historial, 'activos', 'huella')) return;
     const mostrados = new Set(hilo.flatMap((m) => m.tarjetas.map((t) => t.activoId)));
-    if (activos.some((a) => a.confirmado === 'pendiente' && mostrados.has(a.id))) return;
+    const ignorados = ignoradosConContinuar(hilo);
+    if (activos.some((a) => a.confirmado === 'pendiente' && mostrados.has(a.id) && !ignorados.has(a.id))) return;
+    if (datosSinContestar(hilo, (m) => esContinuar(m, hilo))) return;
+  }
+  if (continuarDeMas(hilo, nuevos)) {
+    // Ya siguió con lo que contestó una por una: se anota como visto y no se repite nada.
+    await nucleo.guardarHistorialIA(id, 'gerenta', [
+      ...historial,
+      { role: 'user', content: [{ type: 'text', text: `<turno>${nuevos.map((m) => mensajeParaIA(m, BOTON_CONTINUAR)).join('\n')}</turno>` }] },
+      { role: 'assistant', content: [{ type: 'text', text: '(Ya había seguido: no hacía falta contestar.)' }] },
+    ]);
+    return;
   }
 
   const estado: EstadoTurno = { negocio, hilo, activos, historial, nuevos, primerTurno, huella, simulada: entorno.ia.modo === 'simulada', guardado };
+
+  // Si ya confirmó su página, se lee completa y se le enseña lo que trae para que lo confirme junto (una sola vez):
+  // lo que esté ahí ya no se le pregunta. Se espera a que haya contestado la lista de lo encontrado.
+  if (negocio.etapa === 'platica' && !primerTurno) {
+    const mostrados = new Set(hilo.flatMap((m) => m.tarjetas.map((t) => t.activoId)));
+    const vigentes = activosVigentes(activos, hilo);
+    const listaAbierta = vigentes.some((a) => a.confirmado === 'pendiente' && mostrados.has(a.id)) || datosSinContestar(hilo, (m) => esContinuar(m, hilo));
+    if (!listaAbierta && paginaConfirmada(vigentes)) {
+      sinEsperar(nucleo.actividad(id, 'gerenta', 'Leyendo tu página…'));
+      const tiempoMs = Math.max(3_000, Math.min(20_000, entorno.quedaMs() - 90_000));
+      const mostrada = await mostrarLoDeSuPagina(deps, negocio, vigentes, hilo, { leer: deps.leerContacto, tiempoMs }).catch(() => false);
+      sinEsperar(nucleo.actividad(id, 'gerenta', null));
+      if (mostrada) {
+        await nucleo.guardarHistorialIA(id, 'gerenta', [
+          ...historial,
+          { role: 'user', content: [{ type: 'text', text: armarEntrada(estado) }] },
+          { role: 'assistant', content: [{ type: 'text', text: `(Leí su página y le enseñé lo que vi ahí en una lista ya marcada: "${TEXTO_PAGINA}". Lo que confirme se guarda solo.)` }] },
+        ]);
+        return;
+      }
+    }
+  }
 
   // Tope duro: si ya van dos preguntas de más sin llamar al equipo (o demasiados mensajes con pregunta, aunque se
   // repitan: cada tema se pregunta a lo más dos veces), las reglas guardan lo último y llaman.

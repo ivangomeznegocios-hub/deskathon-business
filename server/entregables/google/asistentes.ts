@@ -4,17 +4,22 @@
  * y perfiles, de modo que asistentes de IA entiendan bien qué hace el negocio.
  * Solo usa datos confirmados o públicos; nunca inventa precios, horarios, teléfonos,
  * años de experiencia ni garantías. Lo que falta queda como pendiente claro.
+ * Punto 21 de la vuelta del dueño: abre con por qué importa (una línea), enseña la prueba real del día (qué le
+ * preguntamos a un asistente y qué contestó, con fecha y fuente) y deja 3 acciones con el texto listo para pegar:
+ * preguntas frecuentes para su página, descripción para sus perfiles y texto para su ficha de Google.
  */
 import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
-import type { Constructora, ContextoConstruccion } from '../../tipos';
-import { REGLAS_COMUNES_F, construirResumenDatos, enlaceWhatsapp, guardarArchivoTexto, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
+import { FUENTE_PRUEBA_ASISTENTE, leerPruebaAsistente, type PruebaAsistenteLeida } from '../../hormigas/respuestas';
+import type { Constructora, ContextoConstruccion, TareaNueva } from '../../tipos';
+import { REGLAS_COMUNES_F, construirResumenDatos, enlaceWhatsapp, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { type DatosBase, datosBase, telefonoDelDueno, telefonosLeidos, yaDiceConQuien } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
 
 const EsquemaAsistentes = z.object({
   resumenNegocio: z.string().describe('Un párrafo de 2 a 5 frases, en tercera persona, máximo 700 caracteres.'),
+  descripcionCorta: z.string().describe('Descripción para sus perfiles de redes: una o dos frases, máximo 150 caracteres, qué vende y dónde.'),
   preguntasFrecuentes: z
     .array(
       z.object({
@@ -173,7 +178,30 @@ function construirSimulado(ctx: ContextoConstruccion, d: DatosContacto): DatoAsi
   ];
   if (d.horario) preguntas.push({ pregunta: '¿Qué horario tienen?', respuesta: `Nuestro horario es: ${d.horario}.` });
 
-  return { resumenNegocio: resumen, preguntasFrecuentes: preguntas };
+  const corta = `${base.ofertaTitulo}${base.enCiudad}.`;
+  const conContacto = `${corta} ${contacto.primera}`;
+  return { resumenNegocio: resumen, descripcionCorta: conContacto.length <= 150 ? conContacto : corta, preguntasFrecuentes: preguntas };
+}
+
+/** El texto de la ficha de Google no lleva teléfonos ni enlaces (Google no los acepta en la descripción). */
+export function textoParaFicha(resumen: string): string {
+  return resumen
+    .split(/(?<=[.!?])\s+/)
+    .filter((f) => !/(?:\d[\s-]?){8,}|https?:\/\/|www\.|whats ?app|escribir|llamar/i.test(f))
+    .join(' ')
+    .trim();
+}
+
+/** La prueba del día con un asistente, tal como la dejó la revisión (null si hoy no se hizo). */
+export function pruebaDelDia(ctx: ContextoConstruccion): PruebaAsistenteLeida | null {
+  for (const h of ctx.hallazgos) {
+    for (const e of h.evidencias) {
+      if (e.fuente !== FUENTE_PRUEBA_ASISTENTE) continue;
+      const p = leerPruebaAsistente(e.cita);
+      if (p) return { ...p, pregunta: p.pregunta.replace(/\s*Dame \d.*$/i, '').trim() };
+    }
+  }
+  return null;
 }
 
 /** Quita respuestas de la IA que traigan datos que nadie confirmó (precios, horas, teléfonos). */
@@ -249,45 +277,47 @@ ${REGLAS_COMUNES_F}`;
     })
     .slice(0, 6);
   const preguntas = preguntasIA.length >= 4 ? preguntasIA : respaldo.preguntasFrecuentes;
-  const dato: DatoAsistentes = { resumenNegocio: resumen, preguntasFrecuentes: preguntas };
+  const cortaIA = limpiarTexto(ia.dato.descripcionCorta ?? '');
+  const descripcionCorta = cortaIA.length >= 20 && cortaIA.length <= 150 && !traeDatoInventado(cortaIA, d, hayPrecios) ? cortaIA : respaldo.descripcionCorta;
+  const dato: DatoAsistentes = { resumenNegocio: resumen, descripcionCorta, preguntasFrecuentes: preguntas };
 
   await ctx.avance('Guardando tus preguntas frecuentes…', 0.8);
 
   const faltantes = [d.direccion ? null : 'tu dirección o zona de servicio', d.horario ? null : 'tu horario', d.telefono ? null : d.telefonosEnConflicto ? 'cuál de tus teléfonos es el bueno' : 'tu teléfono'].filter(
     (x): x is string => Boolean(x),
   );
-
-  const txt = [
-    `TEXTO Y PREGUNTAS FRECUENTES PARA ASISTENTES DE IA — ${base.nombre.toUpperCase()}`,
-    '='.repeat(62),
-    '',
-    'TEXTO "QUIÉN ERES" (PEGA EN TU PÁGINA Y PERFILES):',
-    dato.resumenNegocio,
-    '',
-    'PREGUNTAS FRECUENTES LISTAS PARA TU PÁGINA:',
-    ...dato.preguntasFrecuentes.flatMap((pf, i) => [`${i + 1}. ${pf.pregunta}`, `   ${pf.respuesta}`, '']),
-    ...(faltantes.length ? [`PENDIENTE: cuando tengas ${unirListaEs(faltantes)}, agrégalo aquí y en tu ficha de Google.`, ''] : []),
-  ].join('\n');
-
-  const [archivo, miniatura] = await Promise.all([
-    guardarArchivoTexto(ctx, 'texto-asistentes-ia.txt', txt),
-    crearMiniaturaMarca(ctx, 'miniatura-asistentes.png', 'Asistentes de IA', 'Texto y preguntas'),
-  ]);
+  const prueba = pruebaDelDia(ctx);
+  const ficha = textoParaFicha(dato.resumenNegocio);
+  const tieneFicha = Boolean(ctx.lecturas.google) || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
+  const miniatura = await crearMiniaturaMarca(ctx, 'miniatura-asistentes.png', 'Asistentes de IA', 'Texto y preguntas');
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push({
+    tipo: 'aviso',
+    tono: 'info',
+    texto: 'Cada vez más gente le pregunta a un asistente de IA qué negocio le recomienda: si no te entiende, no te menciona.',
+  });
+  if (prueba) {
+    vista.push({
+      tipo: 'campos',
+      titulo: `La prueba de hoy (${prueba.fecha})`,
+      campos: [
+        { etiqueta: 'Le preguntamos', valor: prueba.pregunta },
+        { etiqueta: 'Contestó', valor: prueba.respuesta },
+        { etiqueta: '¿Te mencionó?', valor: prueba.menciona ? 'Sí, te mencionó' : 'Todavía no' },
+        { etiqueta: 'Fuente', valor: 'Un asistente de IA con búsqueda en internet' },
+      ],
+    });
+  }
   vista.push(
     {
-      tipo: 'texto',
-      titulo: 'Texto claro sobre tu negocio (listo para copiar)',
-      texto: dato.resumenNegocio,
-      copiable: true,
-    },
-    {
       tipo: 'campos',
-      titulo: 'Preguntas frecuentes que los asistentes sí entienden',
+      titulo: '1 · Pon estas preguntas en tu página',
       campos: dato.preguntasFrecuentes.map((pf) => ({ etiqueta: pf.pregunta, valor: pf.respuesta, copiable: true })),
     },
+    { tipo: 'texto', titulo: '2 · Tu descripción para tus perfiles', texto: dato.descripcionCorta, copiable: true },
+    { tipo: 'texto', titulo: '3 · El texto para tu ficha de Google', texto: ficha || dato.resumenNegocio, copiable: true },
   );
   if (faltantes.length) {
     vista.push({
@@ -296,33 +326,32 @@ ${REGLAS_COMUNES_F}`;
       texto: `${faltantes.length === 1 ? 'Quedó pendiente' : 'Quedaron pendientes'} ${unirListaEs(faltantes)}: no lo puse para no inventar. Cuando me lo digas, lo agrego.`,
     });
   }
-  vista.push({
-    tipo: 'pasos',
-    titulo: 'Dónde pegar este contenido para que funcione',
-    pasos: [
-      {
-        titulo: 'Pégalo en la sección de preguntas frecuentes de tu página',
-        detalle: 'Los asistentes leen tu página para responderle a la gente que pregunta por lo que haces.',
-      },
-      {
-        titulo: 'Usa el mismo texto en tu ficha de Google y tus redes',
-        detalle: 'Cuando encuentran los mismos datos claros en varios lugares, te recomiendan con más seguridad.',
-      },
-    ],
-  });
+
+  // Acuerdo D: las tres acciones, como tareas del dueño.
+  const posibles: (TareaNueva | null)[] = [
+    d.pagina
+      ? { clave: 'asistentes_faq', titulo: 'Pon las preguntas frecuentes en tu página', detalle: 'Cópialas tal cual en una sección de "Preguntas frecuentes": es lo que más leen los asistentes.', red: 'sitio', pide: null }
+      : null,
+    { clave: 'asistentes_descripcion', titulo: 'Cambia la descripción de tus perfiles', detalle: 'Pega la misma descripción en Instagram, Facebook y donde estés: así todos dicen lo mismo de ti.', red: null, pide: null },
+    tieneFicha
+      ? { clave: 'asistentes_ficha', titulo: 'Pega el texto en tu ficha de Google', detalle: 'En tu perfil de negocio de Google: "Editar perfil" → "Descripción".', red: 'google_maps', pide: null }
+      : null,
+  ];
+  const tareas = posibles.filter((t): t is TareaNueva => t != null);
 
   await ctx.avance('Texto para asistentes listo', 1);
 
   return {
     titulo: 'Tu texto para asistentes de IA',
-    contenido: { ...dato, faltantes, deIA: ia.deIA },
+    contenido: { ...dato, textoFicha: ficha, faltantes, prueba, deIA: ia.deIA },
     vista,
-    archivos: [archivo],
+    archivos: [],
     miniatura,
-    salidas: { descargar: true, conectar: 'no' },
+    tareas,
+    salidas: { descargar: false, conectar: 'no' },
     inspeccion: {
       rubrica:
-        'Resumen claro y 5–6 preguntas frecuentes 100% basadas en datos confirmados (sin precios, horarios ni premios inventados). Español de México, sin tecnicismos.',
+        'Abre con por qué importa en una línea; si hubo prueba con un asistente, la muestra tal cual (pregunta, lo que contestó, fecha y fuente); deja 3 acciones con texto listo para pegar: 5–6 preguntas frecuentes, descripción corta para perfiles y texto para la ficha (sin teléfonos ni enlaces). Todo 100% con datos confirmados (sin precios, horarios ni premios inventados). Español de México, sin tecnicismos.',
     },
   };
 };

@@ -1,41 +1,80 @@
 /**
- * Ficha de una cámara: siempre los mismos 4 bloques (documento visual, escena 5).
- *   1. Encabezado: retrato + nombre del elemento + insignia de semáforo (forma + color + texto).
- *   2. Qué encontramos, con su evidencia (fuente, fecha, cita, captura, enlace).
- *   3. Tu solución ya hecha: el dibujante genérico de bloques.
- *   4. Acciones claras.   + La plática con esa hormiguita (mismo componente, con camaraId).
+ * Ficha de una habitación EN PASOS, no en texto (vuelta del dueño):
+ *   1. Lo que encontré: una o dos frases, con la evidencia a la vista (miniatura, fuente con su ícono y fecha).
+ *   2. Mi propuesta: primero lo visual; los textos largos, plegados. Y las tareas que te deja.
+ *   3. ¿Qué hacemos?: Me gusta · Hazlo de nuevo · Después, o "Dar por terminada" con su estrella.
+ * Arriba, si la hormiguita te pregunta algo de esta habitación, esa sola tarjeta. Abajo, la caja para pedirle
+ * algo (con micrófono) y lo ya platicado, plegado.
  */
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ELENCO, type Camara, type Entregable, type Evidencia, type Hallazgo, type PeticionDueno } from '../../../shared/contrato';
-import { entregableDe, hallazgosDe } from '../../../shared/reductor';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ELENCO, type AccionCamara, type BloqueVista, type Camara, type Entregable, type Evidencia, type Hallazgo, type PeticionDueno } from '../../../shared/contrato';
+import { entregableDe, hallazgosDe, mensajesDe } from '../../../shared/reductor';
 import { acciones, urlPropia, useEstado, vista } from '../estado';
 import { plataforma } from '../plataforma';
-import { Peticion, Platica } from '../platica/Platica';
+import { Peticion } from '../platica/Platica';
 import { Redactor } from '../platica/Redactor';
+import { Historial, TarjetaActual, bloqueActual, esperaRespuesta } from '../platica/Tarjetas';
 import { BotonCopiar } from '../ui/Copiar';
 import { fechaCorta, listaHumana, urlCorta } from '../ui/formato';
-import { IconoDescargar, IconoEstrella, IconoExterno, IconoLupa, IconoPalomita, IconoPausa, IconoPlay, IconoRehacer } from '../ui/iconos';
+import { IconoAtras, IconoDescargar, IconoEstrella, IconoExterno, IconoPalomita, IconoPausa, IconoPlay, IconoRehacer, IconoSiguiente } from '../ui/iconos';
 import { Imagen } from '../ui/Imagen';
 import { FormaSemaforo, InsigniaCamara, InsigniaSemaforo } from '../ui/Insignias';
+import { BotonMicrofono, unirDictado } from '../ui/Microfono';
+import { Desplegable, TextoPlegado } from '../ui/Plegable';
+import { IconoRed, redDeNombre, redDeUrl } from '../ui/Redes';
 import { Trabajando } from '../ui/Trabajando';
 import { Bloques, faltaElegir } from './bloques/Bloques';
 import { descargarSolucion, direccionCompleta } from './descargas';
 import { usePospuestas } from './memoria';
 import { CabezaPanel, Panel } from './Panel';
+import { Tareas, tareaAbierta, tareasDeCamara } from './Tareas';
 
 const EN_OBRA = new Set<Entregable['estado']>(['pendiente', 'construyendo', 'en_revision']);
+const PASOS = ['Lo que encontré', 'Mi propuesta', '¿Qué hacemos?'] as const;
+
+/** Paso en el que se quedó el dueño en cada habitación (mientras la página esté abierta). */
+const pasoVisto = new Map<string, number>();
+
+function pasoInicial(camara: Camara): number {
+  const visto = pasoVisto.get(camara.id);
+  if (visto != null) return visto;
+  return camara.estado === 'listo' ? 1 : 0;
+}
 
 export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
   const estado = useEstado();
+  const [paso, setPaso] = useState(() => pasoInicial(camara));
+  const raiz = useRef<HTMLDivElement>(null);
+
+  // Al cambiar de paso: arriba del panel, para leerlo desde el principio.
+  const primero = useRef(true);
+  useEffect(() => {
+    pasoVisto.set(camara.id, paso);
+    if (primero.current) {
+      primero.current = false;
+      return;
+    }
+    const caja = raiz.current?.closest('.panel__cuerpo');
+    if (caja) caja.scrollTop = 0;
+  }, [paso, camara.id]);
+
   if (!estado) return null;
   const entregable = entregableDe(estado, camara);
   const hallazgos = hallazgosDe(estado, camara.id);
   const elenco = ELENCO[camara.hormiga];
   const companeras = entregable ? estado.camaras.filter((c) => c.entregableId === entregable.id && c.id !== camara.id) : [];
+  const tareas = tareasDeCamara(estado, camara.id);
+
+  // Si la hormiguita te pregunta algo de esta habitación, va arriba (salvo la captura, que ya está en el paso 1).
+  const ultimo = bloqueActual(mensajesDe(estado, camara.hormiga)).at(-1) ?? null;
+  const preguntaAqui =
+    !!ultimo && esperaRespuesta(ultimo) && ultimo.camaraId === camara.id && !(ultimo.pide && ultimo.botones.length === 0 && ultimo.tarjetas.length === 0 && camara.necesita);
+
+  const ir = (i: number) => setPaso(Math.max(0, Math.min(PASOS.length - 1, i)));
 
   return (
     <Panel
-      etiqueta={`Ficha: ${camara.titulo}`}
+      etiqueta={`Habitación: ${camara.titulo}`}
       clave={`camara-${camara.id}`}
       color={elenco.color}
       cabeza={
@@ -45,25 +84,64 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
           subtitulo={<EstadoFicha camara={camara} entregable={entregable} />}
           atras={{ texto: elenco.nombre, alTocar: () => vista.abrirHormiga(camara.hormiga) }}
           alCerrar={() => vista.cerrar()}
-          textoCerrar={amplio ? 'Cerrar la ficha y volver con la Gerenta' : 'Bajar el cajón'}
+          textoCerrar={amplio ? 'Cerrar y ver todo el hormiguero' : 'Bajar el cajón'}
         />
       }
     >
-      <QueEncontramos camara={camara} hallazgos={hallazgos} />
-      <TuSolucion camara={camara} entregable={entregable} companeras={companeras} negocio={estado.negocio.nombre} />
-      <Acciones camara={camara} entregable={entregable} negocio={estado.negocio.nombre} />
-      <section className="bloque-ficha" aria-labelledby={`platica-ficha-${camara.id}`}>
-        <h3 className="bloque-ficha__titulo" id={`platica-ficha-${camara.id}`}>
-          Plática con {elenco.nombre}
-        </h3>
-        <Platica hilo={camara.hormiga} camaraId={camara.id} compacta />
-        <Redactor hilo={camara.hormiga} camaraId={camara.id} invitacion={`Pídele a ${elenco.nombre} un ajuste o mándale una foto…`} />
-      </section>
+      <div className="ficha" ref={raiz}>
+        {camara.estado === 'listo' && <Terminada camara={camara} entregable={entregable} />}
+        {preguntaAqui && <TarjetaActual hilo={camara.hormiga} camaraId={camara.id} />}
+
+        <ol className="pasos-ficha" aria-label="Pasos de esta habitación">
+          {PASOS.map((t, i) => (
+            <li key={t}>
+              <button
+                type="button"
+                className={`pasos-ficha__paso ${i === paso ? 'pasos-ficha__paso--actual' : ''} ${i < paso ? 'pasos-ficha__paso--visto' : ''}`}
+                aria-current={i === paso ? 'step' : undefined}
+                onClick={() => ir(i)}
+              >
+                <span className="pasos-ficha__numero" aria-hidden="true">
+                  {i < paso ? <IconoPalomita tamano={14} /> : i + 1}
+                </span>
+                <span className="pasos-ficha__texto">{t}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        <section className="paso-ficha" aria-label={PASOS[paso]} key={paso}>
+          {paso === 0 && <QueEncontre camara={camara} hallazgos={hallazgos} />}
+          {paso === 1 && <TuSolucion camara={camara} entregable={entregable} companeras={companeras} negocio={estado.negocio.nombre} tareas={<Tareas tareas={tareas} titulo="Tus tareas aquí" />} />}
+          {paso === 2 && <QueHacemos camara={camara} entregable={entregable} negocio={estado.negocio.nombre} tareasAbiertas={tareas.filter(tareaAbierta).length} />}
+        </section>
+
+        <div className="pasos-ficha__nav">
+          {paso > 0 && (
+            <button type="button" className="boton boton--fantasma" onClick={() => ir(paso - 1)}>
+              <IconoAtras tamano={16} />
+              {PASOS[paso - 1]}
+            </button>
+          )}
+          {paso < PASOS.length - 1 && (
+            <button type="button" className="boton boton--principal pasos-ficha__siguiente" onClick={() => ir(paso + 1)}>
+              Siguiente: {PASOS[paso + 1]}
+              <IconoSiguiente tamano={18} />
+            </button>
+          )}
+        </div>
+
+        <section className="ficha__platica" aria-label={`Pídele algo a ${elenco.nombre}`}>
+          <p className="ficha__platica-titulo">¿Quieres pedirle algo a {elenco.nombre} sobre esto?</p>
+          <Redactor hilo={camara.hormiga} camaraId={camara.id} invitacion={`Pídele un ajuste a ${elenco.nombre} o mándale una foto…`} />
+          <Historial hilo={camara.hormiga} camaraId={camara.id} />
+        </section>
+      </div>
     </Panel>
   );
 }
 
-/* ───────────── 1 · Encabezado ───────────── */
+/* ───────────── Encabezado ───────────── */
 
 function EstadoFicha({ camara, entregable }: { camara: Camara; entregable: Entregable | null }) {
   const publicado = entregable?.estado === 'publicado';
@@ -80,6 +158,11 @@ function EstadoFicha({ camara, entregable }: { camara: Camara; entregable: Entre
             <IconoEstrella tamano={13} />
             Publicado
           </span>
+        ) : camara.estado === 'listo' ? (
+          <span className="insignia insignia--verde insignia--chica">
+            <IconoEstrella tamano={13} />
+            Terminada
+          </span>
         ) : (
           <InsigniaCamara camara={camara} chica />
         ))}
@@ -87,15 +170,32 @@ function EstadoFicha({ camara, entregable }: { camara: Camara; entregable: Entre
   );
 }
 
-/* ───────────── 2 · Qué encontramos ───────────── */
+/** La estrella grande: esta habitación ya quedó. */
+function Terminada({ camara, entregable }: { camara: Camara; entregable: Entregable | null }) {
+  const publicado = entregable?.estado === 'publicado';
+  return (
+    <div className="terminada" role="status">
+      <span className="terminada__estrella" aria-hidden="true">
+        <IconoEstrella tamano={34} />
+      </span>
+      <div>
+        <p className="terminada__titulo">{publicado ? '¡Terminada y publicada!' : '¡Terminada!'}</p>
+        <p className="terminada__texto">
+          {entregable ? `«${camara.titulo}» ya quedó. Si un día quieres cambiarle algo, aquí sigue.` : `«${camara.titulo}» ya quedó. Aquí sigue por si un día quieres volver a verla.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── 1 · Lo que encontré ───────────── */
 
 const PIDE_CAPTURA: PeticionDueno = {
   tipo: 'captura',
   texto: 'No pudimos verlo por nuestra cuenta. Si nos mandas una captura de pantalla, lo revisamos con eso.',
 };
 
-function QueEncontramos({ camara, hallazgos }: { camara: Camara; hallazgos: Hallazgo[] }) {
-  const id = useId();
+function QueEncontre({ camara, hallazgos }: { camara: Camara; hallazgos: Hallazgo[] }) {
   const pospuestas = usePospuestas();
   const nombre = ELENCO[camara.hormiga].nombre;
   const pide = camara.estado === 'omitido' ? null : (camara.necesita ?? (camara.semaforo === 'gris' ? PIDE_CAPTURA : null));
@@ -104,11 +204,11 @@ function QueEncontramos({ camara, hallazgos }: { camara: Camara; hallazgos: Hall
   const local = !camara.necesita;
   const calma = local && (pospuestas.has(camara.id) || camara.estado === 'listo');
 
-  let contenido;
+  let contenido: ReactNode;
   if (camara.estado === 'por_revisar') {
     contenido = <p className="ficha__nota">Todavía no le toca. {nombre} la revisa en cuanto termine lo que está haciendo.</p>;
   } else if (camara.estado === 'revisando' && hallazgos.length === 0) {
-    contenido = <Trabajando clave={camara.hormiga} texto={camara.etiqueta ?? 'Revisando con calma'} progreso={camara.progreso} />;
+    contenido = <Trabajando clave={camara.hormiga} texto={camara.etiqueta ?? 'Revisando con calma'} progreso={camara.progreso ?? 0.1} />;
   } else if (hallazgos.length > 0) {
     contenido = (
       <ul className="hallazgos">
@@ -118,19 +218,16 @@ function QueEncontramos({ camara, hallazgos }: { camara: Camara; hallazgos: Hall
       </ul>
     );
   } else if (camara.porque) {
-    contenido = <p className="ficha__texto">{camara.porque}</p>;
+    contenido = <TextoPlegado texto={camara.porque} className="ficha__texto" limite={200} />;
   } else {
     contenido = <p className="ficha__nota">Aquí va a aparecer lo que {nombre} encuentre, con su fuente.</p>;
   }
 
   return (
-    <section className="bloque-ficha" aria-labelledby={id}>
-      <h3 className="bloque-ficha__titulo" id={id}>
-        Qué encontramos
-      </h3>
+    <>
       {contenido}
       {pide && <Peticion key={local ? 'local' : 'servidor'} pide={pide} hilo={camara.hormiga} camaraId={camara.id} activa local={local} pospuesta={calma} />}
-    </section>
+    </>
   );
 }
 
@@ -138,16 +235,20 @@ function HallazgoFicha({ h }: { h: Hallazgo }) {
   return (
     <li className={`hallazgo hallazgo--${h.semaforo}`}>
       <div className="hallazgo__cabeza">
-        <FormaSemaforo semaforo={h.semaforo} tamano={22} conNombre />
-        <p className="hallazgo__resumen">{h.resumen}</p>
+        <FormaSemaforo semaforo={h.semaforo} tamano={24} conNombre />
+        <TextoPlegado texto={h.resumen} limite={180} className="hallazgo__resumen" />
       </div>
-      {h.detalle && <p className="hallazgo__detalle">{h.detalle}</p>}
       {h.evidencias.length > 0 && (
         <ul className="evidencias" aria-label="De dónde lo sacamos">
           {h.evidencias.map((e) => (
             <EvidenciaFicha key={e.id} e={e} />
           ))}
         </ul>
+      )}
+      {h.detalle && (
+        <Desplegable titulo="Ver más detalle" className="hallazgo__mas">
+          <p className="hallazgo__detalle">{h.detalle}</p>
+        </Desplegable>
       )}
     </li>
   );
@@ -163,53 +264,69 @@ const ORIGEN: Record<Evidencia['tipo'], string> = {
 function EvidenciaFicha({ e }: { e: Evidencia }) {
   const fecha = fechaCorta(e.tomadoEn);
   const fuente = e.tipo === 'dato_del_dueno' ? e.fuente || ORIGEN.dato_del_dueno : `${ORIGEN[e.tipo]} ${e.fuente}`;
+  const red = e.tipo === 'dato_del_dueno' ? null : (redDeNombre(e.fuente) ?? (e.url ? redDeUrl(e.url) : null));
   return (
-    <li className="evidencia">
-      <p className="evidencia__fuente">
-        <IconoLupa tamano={15} />
-        <span>
-          {fuente}
-          {fecha && (
-            <>
-              {' · '}
-              <time dateTime={e.tomadoEn}>{fecha}</time>
-            </>
-          )}
-        </span>
-      </p>
-      {e.cita && <blockquote className="evidencia__cita">“{e.cita}”</blockquote>}
+    <li className={`evidencia ${e.archivoUrl ? 'evidencia--con-imagen' : ''}`}>
       {e.archivoUrl && (
-        <div className="evidencia__captura">
-          <Imagen src={e.archivoUrl} alt={`Captura: ${e.fuente}`} />
-        </div>
-      )}
-      {e.url && (
-        <button type="button" className="boton boton--chico boton--fantasma evidencia__enlace" onClick={() => plataforma.abrirEnlace(e.url!)}>
-          Ver la fuente
-          <span className="evidencia__direccion">{urlCorta(e.url, 30)}</span>
-          <IconoExterno tamano={15} />
+        <button type="button" className="evidencia__miniatura" onClick={() => plataforma.abrirEnlace(urlPropia(e.archivoUrl))} aria-label={`Ver en grande: ${e.fuente}`}>
+          <Imagen src={e.archivoUrl} alt={`Lo que vimos en ${e.fuente}`} />
         </button>
       )}
+      <div className="evidencia__textos">
+        <p className="evidencia__fuente">
+          {red ? <IconoRed red={red} tamano={18} /> : <span className="evidencia__tuyo" aria-hidden="true" />}
+          <span>
+            {fuente}
+            {fecha && (
+              <>
+                {' · '}
+                <time dateTime={e.tomadoEn}>{fecha}</time>
+              </>
+            )}
+          </span>
+        </p>
+        {e.cita && <TextoPlegado texto={`“${e.cita}”`} limite={140} className="evidencia__cita" />}
+        {e.url && (
+          <button type="button" className="boton boton--chico boton--fantasma evidencia__enlace" onClick={() => plataforma.abrirEnlace(e.url!)}>
+            Ver la fuente
+            <span className="evidencia__direccion">{urlCorta(e.url, 30)}</span>
+            <IconoExterno tamano={15} />
+          </button>
+        )}
+      </div>
     </li>
   );
 }
 
-/* ───────────── 3 · Tu solución ya hecha ───────────── */
+/* ───────────── 2 · Mi propuesta ───────────── */
+
+/** Bloques que se ven (imágenes, opciones, publicaciones…): van primero. */
+const VISUALES = new Set<BloqueVista['tipo']>(['imagen', 'galeria', 'opciones', 'paleta', 'tipografias', 'publicaciones', 'anuncio', 'sitio', 'qr', 'resenas', 'calendario']);
+
+/** Lo visual primero, luego los avisos; el resto (textos, tablas, pasos) se pliega si ya hay algo que ver. */
+export function repartirBloques(bloques: BloqueVista[]): { vista: BloqueVista[]; plegados: BloqueVista[] } {
+  const visuales: BloqueVista[] = bloques.filter((b) => VISUALES.has(b.tipo) || (b.tipo === 'archivo' && !!b.vistaUrl));
+  const avisos: BloqueVista[] = bloques.filter((b) => b.tipo === 'aviso');
+  const resto = bloques.filter((b) => !visuales.includes(b) && !avisos.includes(b));
+  if (visuales.length > 0) return { vista: [...visuales, ...avisos], plegados: resto };
+  // Sin nada visual (p. ej. textos listos para pegar): se ven los dos primeros y lo demás se pliega.
+  return { vista: [...avisos, ...resto.slice(0, 2)], plegados: resto.slice(2) };
+}
 
 interface PropsSolucion {
   camara: Camara;
   entregable: Entregable | null;
   companeras: Camara[];
   negocio: string | null;
+  tareas: ReactNode;
 }
 
-function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) {
-  const id = useId();
+function TuSolucion({ camara, entregable, companeras, negocio, tareas }: PropsSolucion) {
   const nombre = ELENCO[camara.hormiga].nombre;
   const enObra = camara.estado === 'construyendo' || (!!entregable && EN_OBRA.has(entregable.estado));
   const puedeElegir = !!entregable && (entregable.estado === 'listo' || entregable.estado === 'aprobado') && camara.estado !== 'omitido';
 
-  let contenido;
+  let contenido: ReactNode;
   if (enObra) {
     const otraVersion = !!entregable && entregable.version > 0;
     contenido = (
@@ -217,7 +334,7 @@ function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) 
         <Trabajando
           clave={camara.hormiga}
           texto={camara.etiqueta ?? (entregable?.estado === 'en_revision' ? 'Revisando que quede perfecto' : otraVersion ? 'Haciendo una versión nueva' : 'Preparando tu solución')}
-          progreso={camara.progreso}
+          progreso={camara.progreso ?? 0.1}
         />
         <p className="ficha__nota">
           {otraVersion ? `Está haciendo la versión ${entregable!.version + 1}.` : 'Cuando esté lista, aparece aquí.'} Mientras, puedes ver a las demás hormiguitas.
@@ -225,22 +342,25 @@ function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) 
       </>
     );
   } else if (entregable && entregable.vista.length > 0) {
+    const { vista: aLaVista, plegados } = repartirBloques(entregable.vista);
+    const contexto = {
+      negocio,
+      alElegir: puedeElegir ? (opcion: string) => void acciones.accionEntregable(entregable.id, { accion: 'elegir', opcion }) : undefined,
+      publicadoUrl: entregable.estado === 'publicado' ? entregable.publicadoUrl : null,
+    };
     contenido = (
       <>
-        {companeras.length > 0 && (
-          <p className="ficha__compartida">
-            Esta misma solución también resuelve: {listaHumana(companeras.map((c) => `«${c.titulo}»`))}.
-          </p>
+        <p className="ficha__propuesta">
+          {entregable.titulo}
+          {entregable.estado === 'listo' && <span className="ficha__gusta">¿Te gusta?</span>}
+        </p>
+        {companeras.length > 0 && <p className="ficha__compartida">Esta misma propuesta también resuelve: {listaHumana(companeras.map((c) => `«${c.titulo}»`))}.</p>}
+        <Bloques bloques={aLaVista} llave={`${entregable.id}:${entregable.version}`} contexto={contexto} />
+        {plegados.length > 0 && (
+          <Desplegable titulo={plegados.length === 1 ? 'Ver el detalle' : `Ver todo el detalle (${plegados.length})`} className="ficha__detalle">
+            <Bloques bloques={plegados} llave={`${entregable.id}:${entregable.version}:mas`} contexto={contexto} />
+          </Desplegable>
         )}
-        <Bloques
-          bloques={entregable.vista}
-          llave={`${entregable.id}:${entregable.version}`}
-          contexto={{
-            negocio,
-            alElegir: puedeElegir ? (opcion) => void acciones.accionEntregable(entregable.id, { accion: 'elegir', opcion }) : undefined,
-            publicadoUrl: entregable.estado === 'publicado' ? entregable.publicadoUrl : null,
-          }}
-        />
         <Version entregable={entregable} />
       </>
     );
@@ -252,20 +372,18 @@ function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) 
       </p>
     );
   } else if (camara.estado === 'por_revisar' || camara.estado === 'revisando') {
-    contenido = <p className="ficha__nota">Cuando {nombre} termine de revisar, aquí aparece tu solución ya hecha.</p>;
+    contenido = <p className="ficha__nota">Cuando {nombre} termine de revisar, aquí aparece su propuesta ya hecha.</p>;
   } else if (camara.estado === 'omitido') {
     contenido = <p className="ficha__nota">Lo dejaste para después. Aquí se queda guardado para cuando quieras.</p>;
   } else {
-    contenido = <p className="ficha__nota">{nombre} todavía no prepara una solución para esto.</p>;
+    contenido = <p className="ficha__nota">{nombre} no tiene una propuesta para esto. Si así está bien para ti, en el paso 3 la puedes dar por terminada.</p>;
   }
 
   return (
-    <section className="bloque-ficha bloque-ficha--solucion" aria-labelledby={id}>
-      <h3 className="bloque-ficha__titulo" id={id}>
-        Tu solución ya hecha
-      </h3>
+    <>
       {contenido}
-    </section>
+      {tareas}
+    </>
   );
 }
 
@@ -297,18 +415,28 @@ function Version({ entregable }: { entregable: Entregable }) {
       </p>
       {igual && (
         <p className="ficha__version ficha__version--igual" role="status">
-          Esta versión quedó igual a la anterior. Si quieres otro cambio, cuéntaselo a {nombre} con otras palabras en su plática.
+          Esta versión quedó igual a la anterior. Si quieres otro cambio, cuéntaselo a {nombre} con otras palabras abajo.
         </p>
       )}
     </>
   );
 }
 
-/* ───────────── 4 · Acciones ───────────── */
+/* ───────────── 3 · ¿Qué hacemos? ───────────── */
 
-function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable: Entregable | null; negocio: string | null }) {
+/** Acuerdo C: "Dar por terminada". */
+const FINALIZAR: AccionCamara = { accion: 'finalizar' };
+
+interface PropsDecision {
+  camara: Camara;
+  entregable: Entregable | null;
+  negocio: string | null;
+  tareasAbiertas: number;
+}
+
+function QueHacemos({ camara, entregable, negocio, tareasAbiertas }: PropsDecision) {
   const id = useId();
-  const caja = useRef<HTMLElement>(null);
+  const caja = useRef<HTMLDivElement>(null);
   const [enviando, setEnviando] = useState<string | null>(null);
   const [rehacer, setRehacer] = useState(false);
   const [comentario, setComentario] = useState('');
@@ -316,14 +444,15 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
   const [descarga, setDescarga] = useState<'listo' | 'bajando' | 'hecho' | 'fallo'>('listo');
   // La versión también cuenta: con el servidor real la versión nueva puede llegar de golpe (sin que se vea
   // el "construyendo" de en medio) y aun así hay que cerrar lo que estaba abierto.
-  const fase = camara.estado === 'omitido' ? 'omitido' : `${entregable?.estado ?? camara.estado}:${entregable?.version ?? 0}`;
+  const fase = camara.estado === 'omitido' ? 'omitido' : `${camara.estado}:${entregable?.estado ?? '-'}:${entregable?.version ?? 0}`;
   const anterior = useRef(fase);
+  const nombre = ELENCO[camara.hormiga].nombre;
 
   // Cambió la fase (aprobó, se rehízo, se publicó): se limpian los pasos abiertos y, si el foco se
   // quedó en un botón que ya no existe, pasa al primer botón de las acciones nuevas.
   useEffect(() => {
     if (anterior.current === fase) return;
-    const versionNueva = anterior.current.split(':')[1] !== fase.split(':')[1];
+    const versionNueva = anterior.current.split(':')[2] !== fase.split(':')[2];
     anterior.current = fase;
     setEnviando(null);
     setRehacer(false);
@@ -349,14 +478,15 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
   const retomar = () =>
     hacer('retomar', () => (entregable ? acciones.accionEntregable(entregable.id, { accion: 'retomar' }) : acciones.accionCamara(camara.id, { accion: 'retomar' })));
 
+  const finalizar = () => hacer('finalizar', () => acciones.accionCamara(camara.id, FINALIZAR));
+
   function mandarRehacer(e: FormEvent) {
     e.preventDefault();
     if (!entregable) return;
     const texto = comentario.trim();
     void hacer('rehacer', async () => {
       await acciones.accionEntregable(entregable.id, texto ? { accion: 'hazlo_de_nuevo', comentario: texto } : { accion: 'hazlo_de_nuevo' });
-      // Se cierra el campo: la hormiguita ya está en ello aunque la versión nueva tarde. El comentario se
-      // guarda hasta que llega la versión nueva (si no se pudo pedir, al volver a abrir sigue ahí).
+      // Se cierra el campo: la hormiguita ya está en ello aunque la versión nueva tarde.
       setRehacer(false);
     });
   }
@@ -368,7 +498,11 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
     setDescarga(ok ? 'hecho' : 'fallo');
   }
 
-  let contenido;
+  const aviso = tareasAbiertas > 0 && (
+    <p className="acciones__ayuda">{tareasAbiertas === 1 ? 'Te queda una tarea en el paso 2.' : `Te quedan ${tareasAbiertas} tareas en el paso 2.`} Puedes hacerlas cuando quieras.</p>
+  );
+
+  let contenido: ReactNode;
   if (camara.estado === 'omitido') {
     contenido = (
       <>
@@ -379,16 +513,7 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
         </button>
       </>
     );
-  } else if (!entregable || EN_OBRA.has(entregable.estado)) {
-    // Revisando o construyendo: solo la salida amable.
-    if (camara.estado === 'listo' || (camara.estado === 'semaforo' && camara.semaforo === 'verde')) return null;
-    contenido = (
-      <button type="button" className="boton boton--fantasma acciones__despues" onClick={despues} disabled={enviando === 'despues'}>
-        <IconoPausa tamano={16} />
-        Dejar para después
-      </button>
-    );
-  } else if (entregable.estado === 'listo') {
+  } else if (entregable && entregable.estado === 'listo') {
     const bloqueado = faltaElegir(entregable.vista);
     contenido = (
       <>
@@ -411,17 +536,19 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
         </div>
         {bloqueado && (
           <p className="acciones__ayuda" id={`${id}-ayuda`}>
-            Primero elige una de las opciones de arriba.
+            Primero elige una de las opciones en el paso 2.
           </p>
         )}
         {rehacer && <FormaRehacer id={`${id}-rehacer`} comentario={comentario} alCambiar={setComentario} alMandar={mandarRehacer} alCancelar={() => setRehacer(false)} ocupado={enviando === 'rehacer'} />}
+        <p className="acciones__leyenda acciones__leyenda--estrella">Con "Me gusta" la habitación queda terminada, con su estrella.</p>
+        {aviso}
         <button type="button" className="boton boton--fantasma acciones__despues" onClick={despues} disabled={enviando !== null}>
           <IconoPausa tamano={16} />
-          Dejar para después
+          Después
         </button>
       </>
     );
-  } else {
+  } else if (entregable && (entregable.estado === 'aprobado' || entregable.estado === 'publicado')) {
     // Aprobado o publicado: descargar y, si aplica, publicar con confirmación final.
     const publicado = entregable.estado === 'publicado';
     const conectar = entregable.salidas.conectar;
@@ -477,21 +604,63 @@ function Acciones({ camara, entregable, negocio }: { camara: Camara; entregable:
           </div>
         )}
         {(conectar === 'publicar' || conectar === 'pronto') && !publicado && <p className="acciones__leyenda">Nada se publica sin tu confirmación final.</p>}
+        {aviso}
         <details className="acciones__mas" open={rehacer} onToggle={(e) => setRehacer(e.currentTarget.open)}>
           <summary>¿Quieres cambiarle algo?</summary>
           {rehacer && <FormaRehacer id={`${id}-rehacer`} comentario={comentario} alCambiar={setComentario} alMandar={mandarRehacer} ocupado={enviando === 'rehacer'} />}
         </details>
       </>
     );
+  } else if (camara.estado === 'listo') {
+    contenido = (
+      <>
+        <p className="acciones__hecho" role="status">
+          <IconoEstrella tamano={18} />
+          Esta habitación ya quedó.
+        </p>
+        {aviso}
+        <p className="acciones__nota">Si quieres algo más aquí, pídeselo a {nombre} abajo.</p>
+      </>
+    );
+  } else if (camara.estado === 'semaforo' || camara.estado === 'esperando_visto_bueno') {
+    // Toda habitación se puede dar por terminada, tenga solución o no (acuerdo C). No cambia la calificación.
+    contenido = (
+      <>
+        <p className="acciones__pregunta">{camara.semaforo === 'verde' ? 'Esto ya está bien. ¿La damos por terminada?' : '¿Así está bien para ti?'}</p>
+        <p className="acciones__nota">
+          {camara.semaforo === 'verde'
+            ? 'Le ponemos su estrella y seguimos con lo demás.'
+            : 'Si no quieres cambiar nada aquí, dala por terminada: le ponemos su estrella. Tu calificación se queda igual.'}
+        </p>
+        <button type="button" className="boton boton--principal boton--grande boton--ancho boton--estrella" onClick={finalizar} disabled={enviando !== null}>
+          <IconoEstrella tamano={18} />
+          {enviando === 'finalizar' ? 'Poniéndole su estrella…' : 'Dar por terminada'}
+        </button>
+        {aviso}
+        <button type="button" className="boton boton--fantasma acciones__despues" onClick={despues} disabled={enviando !== null}>
+          <IconoPausa tamano={16} />
+          Después
+        </button>
+      </>
+    );
+  } else {
+    // Revisando o construyendo: solo la salida amable.
+    contenido = (
+      <>
+        <p className="acciones__nota">{nombre} todavía está trabajando en esto. Cuando termine, aquí decides.</p>
+        <button type="button" className="boton boton--fantasma acciones__despues" onClick={despues} disabled={enviando === 'despues'}>
+          <IconoPausa tamano={16} />
+          Dejar para después
+        </button>
+      </>
+    );
   }
 
   return (
-    <section className="bloque-ficha acciones" aria-labelledby={id} ref={caja}>
-      <h3 className="solo-lector" id={id}>
-        Qué quieres hacer
-      </h3>
+    <div className="bloque-ficha acciones" ref={caja}>
+      <h3 className="solo-lector">Qué quieres hacer</h3>
       {contenido}
-    </section>
+    </div>
   );
 }
 
@@ -512,16 +681,19 @@ function FormaRehacer({ id, comentario, alCambiar, alMandar, alCancelar, ocupado
       <label className="rehacer__etiqueta" htmlFor={`${id}-campo`}>
         ¿Qué le cambiamos? <span>(opcional)</span>
       </label>
-      <textarea
-        ref={campo}
-        id={`${id}-campo`}
-        className="campo rehacer__campo"
-        rows={3}
-        maxLength={600}
-        placeholder="Por ejemplo: más elegante, con letras doradas…"
-        value={comentario}
-        onChange={(e) => alCambiar(e.currentTarget.value)}
-      />
+      <div className="campo-voz">
+        <textarea
+          ref={campo}
+          id={`${id}-campo`}
+          className="campo rehacer__campo"
+          rows={3}
+          maxLength={600}
+          placeholder="Por ejemplo: más elegante, con letras doradas…"
+          value={comentario}
+          onChange={(e) => alCambiar(e.currentTarget.value)}
+        />
+        <BotonMicrofono className="campo-voz__microfono" etiqueta="Dictar qué le cambiamos" alDictar={(d) => alCambiar(unirDictado(comentario, d))} />
+      </div>
       <div className="rehacer__botones">
         <button type="submit" className="boton boton--principal" disabled={ocupado}>
           <IconoRehacer tamano={16} />
@@ -553,3 +725,4 @@ function Publicado({ ruta }: { ruta: string }) {
     </div>
   );
 }
+

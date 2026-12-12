@@ -18,8 +18,10 @@ import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, truncar, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar, yaSePidioLaFicha } from '../redes/fichaPropia';
+import { comoTeVeGoogleHoy } from './hoy';
 import { type DatosBase, categoriaGoogleSugerida, datosBase, normalizar, telefonoDelDueno, telefonosLeidos, yaDiceConQuien } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
+import { respuestaTelefonos } from '../../hormigas/respuestas';
 
 const EsquemaFichaGoogle = z.object({
   descripcion: z
@@ -181,8 +183,14 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     });
   }
 
-  // Teléfono
-  const otrosTelefonos = telDueno ? distintosLeidos.filter((t) => t.diez !== telDueno.diez) : [];
+  // Teléfono (punto 11 del dueño): varios números no es un error. Uno que nos dijo que ya no es suyo no se pone.
+  const sobreTelefonos = respuestaTelefonos(ctx.hilo, ctx.negocio.perfil);
+  const numeroViejo = sobreTelefonos?.tipo === 'viejo' ? sobreTelefonos.numero : null;
+  const otrosTelefonos = telDueno ? distintosLeidos.filter((t) => t.diez !== telDueno.diez && t.diez !== numeroViejo) : [];
+  if (numeroViejo && leidos.some((t) => t.diez === numeroViejo)) {
+    const viejo = leidos.find((t) => t.diez === numeroViejo)!;
+    avisos.push({ tipo: 'aviso', tono: 'riesgo', texto: `Nos dijiste que el ${viejo.mostrar} ya no es tuyo: si sale en tu ficha, bórralo para que nadie marque a un número que no contesta.` });
+  }
   if (telDueno) {
     const esWhats = (ctx.negocio.whatsapp ?? '').replace(/\D/g, '').slice(-10) === telDueno.diez;
     campos.push({
@@ -191,28 +199,31 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
       copiable: true,
     });
     if (otrosTelefonos.length > 0) {
-      // No damos por hecho que el otro número está mal: puede ser el del local. Se le pregunta cuál quiere.
+      // No damos por hecho que el otro número está mal: puede ser el de llamadas o el de una sucursal. Va como adicional.
       campos.push({
-        etiqueta: `Teléfono adicional (el que aparece en ${unirListaEs(otrosTelefonos.map((t) => t.fuente))}; solo si ahí también contestas)`,
+        etiqueta: `Teléfono adicional (el que aparece en ${unirListaEs(otrosTelefonos.map((t) => t.fuente))})`,
         valor: otrosTelefonos.map((t) => t.mostrar).join('\n'),
         copiable: true,
       });
-      avisos.push({
-        tipo: 'aviso',
-        tono: 'info',
-        texto: `En ${unirListaEs(otrosTelefonos.map((t) => `${t.fuente} aparece ${t.mostrar}`))} y tú nos diste ${telDueno.mostrar}${esWhats ? ' (tu WhatsApp)' : ''}. ¿Cuál quieres que vean tus clientes? Si contestas en los dos, deja el tuyo como principal y el otro como adicional; si ese ya no lo usas, bórralo para que nadie marque a un número que no contesta.`,
-      });
+      if (sobreTelefonos?.tipo !== 'ambos') {
+        avisos.push({
+          tipo: 'aviso',
+          tono: 'info',
+          texto: `También vi ${unirListaEs(otrosTelefonos.map((t) => `el ${t.mostrar} en ${t.fuente}`))}. Si también es tuyo (por ejemplo, para llamadas), déjalo como adicional; si ya no lo usas, no lo pongas.`,
+        });
+      }
     }
-  } else if (distintosLeidos.length === 1) {
-    const t = distintosLeidos[0];
+  } else if (distintosLeidos.filter((t) => t.diez !== numeroViejo).length === 1) {
+    const t = distintosLeidos.filter((x) => x.diez !== numeroViejo)[0];
     campos.push({ etiqueta: `Teléfono (el que aparece en ${t.fuente})`, valor: t.mostrar, copiable: true });
-  } else if (distintosLeidos.length > 1) {
-    faltantes.push('tu teléfono correcto');
-    campos.push({
-      etiqueta: 'Teléfono',
-      valor: `Pendiente: encontré números distintos (${unirListaEs(leidos.map((t) => `${t.mostrar} en ${t.fuente}`))}). Dime cuál es el bueno y lo dejo listo.`,
-      copiable: false,
-    });
+  } else if (distintosLeidos.filter((t) => t.diez !== numeroViejo).length > 1) {
+    // Varios números en sus lugares confirmados: el primero como principal y los demás como adicionales.
+    const [principal, ...otros] = distintosLeidos.filter((t) => t.diez !== numeroViejo);
+    campos.push({ etiqueta: `Teléfono principal (el que aparece en ${principal.fuente})`, valor: principal.mostrar, copiable: true });
+    campos.push({ etiqueta: `Teléfono adicional (el que aparece en ${unirListaEs(otros.map((t) => t.fuente))})`, valor: otros.map((t) => t.mostrar).join('\n'), copiable: true });
+    if (sobreTelefonos?.tipo !== 'ambos') {
+      avisos.push({ tipo: 'aviso', tono: 'info', texto: `Vi ${otros.length + 1} teléfonos tuyos. Si todos son tuyos (por ejemplo, uno para WhatsApp y otro para llamadas), así está bien; si uno ya no lo usas, no lo pongas.` });
+    }
   } else {
     faltantes.push('tu teléfono');
     campos.push({ etiqueta: 'Teléfono', valor: 'Pendiente: confírmame tu número y lo dejo listo. No pongo uno que no me hayas dado.', copiable: false });
@@ -241,7 +252,7 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     'descripción',
     'servicios',
     direccionConfirmada ? 'dirección' : null,
-    telDueno || distintosLeidos.length === 1 ? (otrosTelefonos.length > 0 ? 'teléfono (el que elijas)' : 'teléfono') : null,
+    telDueno || distintosLeidos.length >= 1 ? (otrosTelefonos.length > 0 || distintosLeidos.length > 1 ? 'teléfonos' : 'teléfono') : null,
     horarioConfirmado ? 'horario' : null,
     destino && destino.origen !== 'whatsapp' ? 'sitio web' : null,
   ].filter((x): x is string => Boolean(x));
@@ -279,6 +290,8 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Punto 22: primero cómo se ve hoy, en bloques (estrellas, reseñas y lugar en las búsquedas, con fecha y fuente).
+  vista.push(...comoTeVeGoogleHoy(ctx, { para: 'ficha' }));
   if (parecida) {
     vista.push({
       tipo: 'aviso',
@@ -336,20 +349,13 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
         pide: { tipo: 'dato', texto: 'Enlace de tu ficha de Google Maps (si ya tienes una)' },
       });
     } else {
-      const dosTelefonos = Boolean(telDueno && otrosTelefonos.length > 0);
+      // Los teléfonos los pregunta la revisión ("¿Los dos son tuyos?", punto 11): aquí no se vuelve a preguntar.
       const partes: string[] = [];
-      if (telDueno && dosTelefonos) {
-        partes.push(`En ${unirListaEs(otrosTelefonos.map((t) => `${t.fuente} aparece ${t.mostrar}`))} y tú nos diste ${telDueno.mostrar}. ¿Cuál quieres que vean tus clientes en Google? Si contestas en los dos, dime «los dos».`);
-      }
       if (faltantes.length > 0) {
-        partes.push(
-          dosTelefonos
-            ? `Y si me pasas ${unirListaEs(faltantes)}, la dejo completa.`
-            : `Para dejar tu ficha de Google completa, ¿me pasas ${unirListaEs(faltantes)}? Si prefieres, lo vemos después.`,
-        );
+        partes.push(`Para dejar tu ficha de Google completa, ¿me pasas ${unirListaEs(faltantes)}? Si prefieres, lo vemos después.`);
       }
       if (partes.length > 0) {
-        const pide = [dosTelefonos ? 'el teléfono que quieres en Google' : null, ...faltantes].filter((x): x is string => Boolean(x));
+        const pide = [...faltantes];
         preguntas.push({
           texto: partes.join(' '),
           botones: [{ valor: 'despues', texto: 'Lo vemos después' }],

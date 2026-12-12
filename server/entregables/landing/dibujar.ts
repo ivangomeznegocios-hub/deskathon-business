@@ -14,6 +14,7 @@
  * direcciones validadas (https:, tel:, mailto:, wa.me y rutas propias), cero recursos de otros sitios.
  */
 import type { FilaNegocio, KitMarca } from '../../tipos';
+import { contenidoAInformes } from './cotizador';
 import type { ContenidoLanding, IconoBloque, VarianteLanding } from './esquema';
 import { estiloDe, icono, iconoDeRed, kitParaPagina, paletaPagina, type FormaEstilo, type NombreIcono } from './estilo';
 import {
@@ -39,6 +40,8 @@ export interface OpcionesDibujoLanding {
   autocontenido?: boolean;
   /** URL pública absoluta de la página (para og:url y schema.org). */
   urlCanonico?: string | null;
+  /** Solo el cotizador, para incrustarlo en la página propia del dueño (`/s/:slug/cotizador`). */
+  soloCotizador?: boolean;
 }
 
 /* ═══════════════════════════ Utilidades de texto ═══════════════════════════ */
@@ -61,6 +64,28 @@ export function etiquetaCortaDe(campo: { etiqueta: string; etiquetaCorta?: strin
   if (corta) return corta;
   const limpia = campo.etiqueta.replace(/[¿?¡!:]/g, '').replace(/\s+/g, ' ').trim();
   return limpia ? limpia.charAt(0).toUpperCase() + limpia.slice(1) : 'Detalle';
+}
+
+/**
+ * Escuelas, academias, cursos y clases: ahí no se "cotiza", se piden informes. Se decide por el giro (no por la frase:
+ * "Pastelería y cursos de repostería" sigue siendo pastelería) o porque el cotizador pregunta qué quiere aprender.
+ */
+export function esDeInformes(giro: string | null | undefined, campos: { etiqueta: string; etiquetaCorta?: string | null }[] = []): boolean {
+  const g = (giro ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const ESCUELA =
+    /^(?:escuela|academia|colegio|instituto|universidad|kinder|guarderia|preescolar|primaria|secundaria|preparatoria|bachillerato|centro de (?:idiomas|estudios|capacitacion)|cursos?|clases|diplomados?|regularizacion|tutorias?)\b/;
+  if (ESCUELA.test(g) || /\b(?:escuela|academia|colegio|universidad|preparatoria|licenciaturas?|maestrias?)\b/.test(g)) return true;
+  return campos.some((c) => /aprender|estudiar|\bcarrera\b|licenciatura|\bnivel escolar\b|inscrib/i.test(`${c.etiqueta} ${c.etiquetaCorta ?? ''}`));
+}
+
+/** Cómo habla la página de su cotizador: de pedidos (comida), de informes (escuelas) o de cotizaciones. */
+export function modoCotizador(
+  contenido: Pick<ContenidoLanding, 'heroe' | 'cotizador'>,
+  giro: string | null | undefined,
+): 'pedido' | 'informes' | 'cotizar' {
+  if (/\bpedido\b/i.test(`${contenido.heroe.ctaPrincipal} ${contenido.cotizador.titulo}`) && !/cotiza/i.test(contenido.heroe.ctaPrincipal)) return 'pedido';
+  if (esDeInformes(giro, contenido.cotizador.campos)) return 'informes';
+  return 'cotizar';
 }
 
 function inicialesDe(nombre: string): string {
@@ -206,11 +231,13 @@ export function dibujarLanding(
   // Una página guardada antes del candado de ubicación (o ya publicada) se corrige sola al dibujarse:
   // sin dirección que contradiga la ciudad del dueño ni textos que afirmen otro estado o una calle sin confirmar.
   // Y si el dueño ya dio su WhatsApp después de armarla, el cotizador y los botones lo usan.
-  const contenido = conWhatsappDelDueno(
+  const contenidoBase = conWhatsappDelDueno(
     sanearUbicacionLanding(contenidoGuardado, negocio),
     negocio,
     nombreParaPagina(contenidoGuardado, kitOriginal, negocio),
   );
+  // Escuelas: la página habla de informes, también en lo que ya estaba guardado o publicado.
+  const contenido = modoCotizador(contenidoBase, negocio.giro) === 'informes' ? contenidoAInformes(contenidoBase) : contenidoBase;
   const borrador = Boolean(opciones.borrador) && !opciones.autocontenido;
   const ocultas = new Set(contenido.seccionesOcultas ?? []);
   const nombreNegocio = nombreParaPagina(contenido, kitOriginal, negocio);
@@ -284,9 +311,11 @@ export function dibujarLanding(
 
   const tituloOferta = tituloSeccionOferta(contenido.variante);
   // Si la página habla de pedidos (tamales, tacos…), los rótulos fijos también: "Pedir", no "Cotizar".
-  const hablaDePedido =
-    /\bpedido\b/i.test(`${contenido.heroe.ctaPrincipal} ${contenido.cotizador.titulo}`) && !/cotiza/i.test(contenido.heroe.ctaPrincipal);
-  const verboCotizar = hablaDePedido ? 'Pedir' : 'Cotizar';
+  // Escuelas, cursos y clases no "cotizan": se piden informes.
+  const modo = modoCotizador(contenido, negocio.giro);
+  const hablaDePedido = modo === 'pedido';
+  const hablaDeInformes = modo === 'informes';
+  const verboCotizar = hablaDePedido ? 'Pedir' : hablaDeInformes ? 'Informes' : 'Cotizar';
   const navItems: { href: string; texto: string }[] = [
     ...(mostrarOferta ? [{ href: '#servicios', texto: tituloOferta }] : [{ href: '#que-hacemos', texto: 'Nosotros' }]),
     ...(mostrarCotizador ? [{ href: '#cotizador', texto: verboCotizar }] : []),
@@ -299,7 +328,10 @@ export function dibujarLanding(
   const ctaHref = mostrarCotizador ? '#cotizador' : urlWaGeneral ?? telefonoHref ?? '#contacto';
   const ctaEsWa = !mostrarCotizador && Boolean(urlWaGeneral);
   const ctaExterno = /^https:/.test(ctaHref);
-  const textoCta = contenido.heroe.ctaPrincipal || (mostrarCotizador ? 'Pide tu cotización' : 'Escríbenos');
+  const textoCta =
+    hablaDeInformes && mostrarCotizador && (!contenido.heroe.ctaPrincipal || /cotiza/i.test(contenido.heroe.ctaPrincipal))
+      ? 'Pide informes'
+      : contenido.heroe.ctaPrincipal || (mostrarCotizador ? 'Pide tu cotización' : 'Escríbenos');
   const ctaSecundario = mostrarCotizador && urlWaGeneral
     ? { href: urlWaGeneral, texto: contenido.heroe.ctaSecundario || 'Escribir por WhatsApp', wa: true }
     : null;
@@ -392,7 +424,7 @@ export function dibujarLanding(
             .map(
               (p, i) => `<div class="vp-tarjeta vp-tarjeta--${i + 1}">
               <span class="vp-inicial" aria-hidden="true">${escaparHtml(inicialesDe(p.nombre).slice(0, 1))}</span>
-              <span class="vp-txt"><strong>${escaparHtml(p.nombre)}</strong><span>${p.precioConfirmado ? escaparHtml(p.precioConfirmado) : 'Cotiza el tuyo'}</span></span>
+              <span class="vp-txt"><strong>${escaparHtml(p.nombre)}</strong><span>${p.precioConfirmado ? escaparHtml(p.precioConfirmado) : hablaDePedido ? 'Pídelo' : hablaDeInformes ? 'Pide informes' : 'Pregunta el precio'}</span></span>
             </div>`,
             )
             .join('')}
@@ -400,11 +432,11 @@ export function dibujarLanding(
   } else {
     const camposVisual = contenido.cotizador.campos.slice(0, 4);
     visualHtml = `<div class="visual-lista">
-          <p class="vl-titulo">${icono('chispa', 18)}${hablaDePedido ? 'Para tu pedido solo necesitamos' : 'Para cotizarte solo necesitamos'}</p>
+          <p class="vl-titulo">${icono('chispa', 18)}${hablaDePedido ? 'Para tu pedido solo necesitamos' : hablaDeInformes ? 'Para darte informes solo necesitamos' : 'Para cotizarte solo necesitamos'}</p>
           <ol class="vl-pasos">
             ${camposVisual.map((campo, i) => `<li><span class="vl-num">${i + 1}</span><span>${escaparHtml(etiquetaCortaDe(campo))}</span></li>`).join('')}
           </ol>
-          <a class="vl-enlace" href="#cotizador">${hablaDePedido ? 'Empezar mi pedido' : 'Empezar mi cotización'} ${icono('flecha', 18)}</a>
+          <a class="vl-enlace" href="#cotizador">${hablaDePedido ? 'Empezar mi pedido' : hablaDeInformes ? 'Pedir informes' : 'Empezar mi cotización'} ${icono('flecha', 18)}</a>
         </div>`;
   }
 
@@ -455,6 +487,7 @@ export function dibujarLanding(
     </section>`;
 
   /* ── Productos o servicios ── */
+  const botonItem = hablaDePedido ? 'Lo quiero' : hablaDeInformes ? 'Pedir informes' : 'Cotizar esto';
   const ofertaHtml = mostrarOferta
     ? `<section id="servicios" class="seccion seccion--tinte">
       <div class="contenedor">
@@ -479,7 +512,7 @@ export function dibujarLanding(
                   ${item.precioConfirmado ? `<span class="item-precio">${escaparHtml(item.precioConfirmado)}</span>` : ''}
                   ${
                     mostrarCotizador
-                      ? `<button type="button" class="item-cotizar" data-cotizar-item="${escaparAtributo(item.nombre)}" aria-label="${escaparAtributo(`${hablaDePedido ? 'Lo quiero' : 'Cotizar esto'}: ${item.nombre}`)}">${hablaDePedido ? 'Lo quiero' : 'Cotizar esto'} ${icono('flecha', 16)}</button>`
+                      ? `<button type="button" class="item-cotizar" data-cotizar-item="${escaparAtributo(item.nombre)}" aria-label="${escaparAtributo(`${botonItem}: ${item.nombre}`)}">${botonItem} ${icono('flecha', 16)}</button>`
                       : ''
                   }
                 </div>
@@ -535,12 +568,17 @@ export function dibujarLanding(
     })
     .join('\n');
 
-  const saludo = contenido.cotizador.prefijoMensaje.trim() || `Hola, ${nombreNegocio}. Me gustaría cotizar:`;
+  const prefijo = contenido.cotizador.prefijoMensaje.trim();
+  const saludo =
+    hablaDeInformes && (!prefijo || /cotiza/i.test(prefijo))
+      ? `Hola, ${nombreNegocio}. Me gustaría pedir informes:`
+      : prefijo || `Hola, ${nombreNegocio}. Me gustaría cotizar:`;
+  const tituloCotizador = hablaDeInformes && /cotiza/i.test(contenido.cotizador.titulo) ? 'Pide informes en un minuto' : contenido.cotizador.titulo;
   const datosCotizador = {
     canal,
     /** Dirección base ya validada a la que se agrega el mensaje (solo WhatsApp o correo confirmados). */
     destino: canal === 'whatsapp' && whatsappNumero ? validarUrl(urlWhatsapp(whatsappNumero)) : canal === 'correo' ? correoHref : null,
-    asunto: `Cotización desde la página de ${nombreNegocio}`,
+    asunto: `${hablaDePedido ? 'Pedido' : hablaDeInformes ? 'Informes' : 'Cotización'} desde la página de ${nombreNegocio}`,
     saludo,
     mostrarEstimado: Boolean(contenido.cotizador.mostrarEstimado),
     campos: contenido.cotizador.campos.map((campo) => ({
@@ -572,7 +610,9 @@ export function dibujarLanding(
                   ? `Cópiala y pégala en un mensaje a nuestro <a href="${escaparAtributo(redPrincipal.href)}" target="_blank" rel="noopener noreferrer">${escaparHtml(redPrincipal.nombre)}</a>.`
                   : contenido.contacto.direccion
                     ? 'Guárdala en tu celular y muéstrala cuando nos visites.'
-                    : 'Se copia completa, lista para pegar.'
+                    : borrador
+                      ? 'Se copia completa, lista para pegar.'
+                      : 'Guárdala: muy pronto podrás mandárnosla desde aquí mismo.'
             }</p>`;
 
   const notaDuenoCotizador = borrador && canal !== 'whatsapp'
@@ -585,20 +625,27 @@ export function dibujarLanding(
       t: 'Envía',
       d: canal === 'whatsapp' ? 'Sale por WhatsApp, ya escrito.' : canal === 'correo' ? 'Sale por correo, ya escrito.' : 'Copia tu mensaje listo.',
     },
-    { t: 'Recibe', d: hablaDePedido ? 'Te confirmamos tu pedido.' : 'Te contestamos con tu cotización.' },
+    { t: 'Recibe', d: hablaDePedido ? 'Te confirmamos tu pedido.' : hablaDeInformes ? 'Te mandamos la información.' : 'Te contestamos con tu cotización.' },
   ];
 
   const cotizadorHtml = mostrarCotizador
     ? `<section id="cotizador" class="seccion seccion--cotizador">
       <div class="contenedor">
         <div class="encabezado-sec encabezado-sec--centro">
-          <p class="ceja">${hablaDePedido ? 'Tu pedido' : 'Cotizador'}</p>
-          <h2>${escaparHtml(contenido.cotizador.titulo)}</h2>
+          <p class="ceja">${hablaDePedido ? 'Tu pedido' : hablaDeInformes ? 'Informes' : 'Cotizador'}</p>
+          <h2>${escaparHtml(tituloCotizador)}</h2>
           <p class="intro">${escaparHtml(contenido.cotizador.subtitulo)}</p>
         </div>
         <ol class="pasos">
           ${pasos.map((p, i) => `<li><span class="paso-num">${i + 1}</span><span><strong>${p.t}</strong> ${escaparHtml(p.d)}</span></li>`).join('')}
         </ol>
+        ${
+          borrador
+            ? `<p class="nota-dueno nota-prueba"><strong>Pruébalo como si fueras tu cliente:</strong> elige opciones y mira el mensaje que te llegaría.${
+                contenido.cotizador.mostrarEstimado ? ' La referencia sale solo de los precios que tú nos diste.' : ' Sin tu lista de precios no mostramos montos: llega una solicitud y tú contestas con tu precio.'
+              } Aquí nada se manda solo.</p>`
+            : ''
+        }
         <div class="cotizador">
           <form class="cotizador-campos" action="#" onsubmit="return false" aria-label="Opciones para tu cotización">
             ${camposHtml}
@@ -861,6 +908,7 @@ section{scroll-margin-top:72px}
 /* Cinta de borrador */
 .cinta{background:#1F2937;color:#FFFBEB;font-size:13px;font-weight:600;text-align:center;padding:9px 14px;border-bottom:2px solid #F59E0B;line-height:1.4}
 .cinta::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#F59E0B;margin-right:8px;vertical-align:middle}
+.nota-prueba{max-width:980px;margin:0 auto 16px}
 .nota-dueno{margin-top:14px;padding:12px 14px;border:1.5px dashed #D97706;border-radius:12px;background:#FFFBEB;color:#78350F;font-size:13.5px;line-height:1.5}
 
 /* Encabezado */
@@ -1283,6 +1331,34 @@ ${
   actualizar();
 })();
 `.trim();
+
+  // Solo el cotizador, para incrustarlo en la página propia del dueño: mismo dibujo y mismo código, sin lo demás.
+  if (opciones.soloCotizador) {
+    const cuerpoSolo = mostrarCotizador
+      ? cotizadorHtml
+      : `<section class="seccion"><div class="contenedor"><p class="intro">Este negocio todavía no tiene cotizador.</p></div></section>`;
+    return `<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escaparHtml(`${hablaDePedido ? 'Haz tu pedido' : hablaDeInformes ? 'Pide informes' : 'Cotiza'} · ${nombreNegocio}`)}</title>
+  <meta name="robots" content="noindex">
+  <style>${css}
+body.solo-cotizador{background:transparent}
+.solo-cotizador .seccion--cotizador{padding:20px 0 12px}
+.solo-firma{text-align:center;font-size:12.5px;color:var(--texto-suave,#6b7280);padding:0 16px 14px}
+.solo-firma a{color:inherit}</style>
+</head>
+<body class="estilo-${forma.estilo} solo-cotizador">
+  ${borrador ? '<div class="cinta" role="status">Vista previa de tu cotizador · Funciona en tu página en cuanto publiques</div>' : ''}
+  <main id="contenido-principal">${cuerpoSolo}</main>
+  ${urlCanonicoSeguro ? `<p class="solo-firma">Cotizador de <a href="${escaparAtributo(urlCanonicoSeguro.replace(/\/cotizador$/, ''))}" target="_blank" rel="noopener">${escaparHtml(nombreNegocio)}</a></p>` : ''}
+  ${mostrarCotizador ? `<script id="datos-cotizador" type="application/json">${escaparJsonLd(datosCotizador)}</script>` : ''}
+  <script>${script}</script>
+</body>
+</html>`;
+  }
 
   return `<!doctype html>
 <html lang="es-MX">

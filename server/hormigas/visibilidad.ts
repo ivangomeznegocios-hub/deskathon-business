@@ -11,6 +11,7 @@ import { diasDesde, fechaLarga, formatoTelefono, nombreContenido, palabras, pare
 import { estadoDeTexto, lugarDeFicha, normalizarLugar, type LugarFicha } from '../herramientas/lugares';
 import { capturasParaModelo, fichaDeCaptura, leerCapturas, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, nombreReal, seguro, type AlertaNueva, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
+import { botonesTelefonos, type BusquedaGuardada, citaBusqueda, citaPruebaAsistente, FUENTE_BUSQUEDA, FUENTE_PRUEBA_ASISTENTE, respuestaTelefonos, type RespuestaTelefonos } from './respuestas';
 import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, DIJO_QUE_ES_SUYA, fichaParaModelo, lecturaRedVigente, perfilParaModelo, PREGUNTA_FICHA, sitioParaModelo, type FichaLeida } from './lecturas';
 
 /* ═══════════════════════════ Datos de la corrida ═══════════════════════════ */
@@ -117,6 +118,14 @@ async function leer(r: Revision): Promise<void> {
   }
   // Solo una ficha confirmada como suya llena su perfil (completarPerfil también lo revisa).
   await completarPerfil(r, { sitio: d.sitio, ficha: d.ficha?.ficha && d.ficha.ficha.comoSeLeyo !== 'captura' && d.ficha.ficha.confirmadaPor?.length ? d.ficha.ficha : null, redes: [d.instagram, d.facebook] });
+  // Punto 22: el lugar en que sale hoy en cada búsqueda queda guardado para "Cómo te ve Google hoy".
+  if (busquedas?.length) {
+    const guardadas: BusquedaGuardada[] = busquedas.map((b) => {
+      const pos = b.resultados.find((x) => esSuyo(r, d, x.url));
+      return { consulta: b.consulta, porNombre: b.consulta === d.consultaNombre, lugar: pos?.posicion ?? null, vistos: b.resultados.length, url: b.url ?? null, buscadoEn: b.buscadoEn };
+    });
+    await r.guardarLectura('busquedas', guardadas);
+  }
 }
 
 /* ═══════════════════════════ Prueba con un asistente de IA ═══════════════════════════ */
@@ -531,6 +540,59 @@ function datosDelDueno(r: Revision, fuentes: FuenteDatos[]): { telefonos: string
   };
 }
 
+/** "Tu página" a media frase: "tu página". */
+function dondeEnFrase(donde: string): string {
+  return donde === 'Tu página' ? 'tu página' : donde;
+}
+
+export interface AnalisisTelefonos {
+  /** Cada número que se vio y dónde ("tu WhatsApp", "Tu página", "Google Maps", "Facebook"…). */
+  todos: { numero: string; donde: string[] }[];
+  /** Números que salen en algún lado y no son de los que ya sabemos suyos (los que dio y los de su propia página). */
+  dudosos: string[];
+  respuesta: RespuestaTelefonos | null;
+  /** El que dijo que ya no es suyo, si todavía sale en algún lugar público. */
+  viejo: { numero: string; donde: string[] } | null;
+  /** Hay que preguntarle (todavía no contesta ni lo dejó para después). */
+  pregunta: boolean;
+}
+
+/**
+ * Teléfonos (punto 11 del dueño): dos números NO es un error (uno para WhatsApp y otro para llamadas, o de sucursales).
+ * Los suyos son los que dio y los de su propia página (sin esos, los de su ficha); un número que sale en otro lado se le
+ * pregunta. Solo si dice que uno ya no es suyo, ese se corrige. Nunca "unifícalos".
+ */
+export function analizarTelefonos(r: Revision, fuentes: FuenteDatos[], delDueno: string[]): AnalisisTelefonos {
+  const mapa = new Map<string, string[]>();
+  const anotar = (t: string, donde: string) => {
+    const l = mapa.get(t) ?? [];
+    if (!l.includes(donde)) l.push(donde);
+    mapa.set(t, l);
+  };
+  const wa = telefonoMx(r.ctx.negocio.whatsapp);
+  for (const t of delDueno) anotar(t, t === wa ? 'tu WhatsApp' : 'lo que nos diste');
+  for (const x of fuentes) for (const t of x.telefonos) anotar(t, x.donde);
+  const conocidos = new Set([...delDueno, ...(fuentes.find((x) => x.donde === 'Tu página')?.telefonos ?? [])]);
+  if (!conocidos.size) for (const t of fuentes.find((x) => x.donde === 'Google Maps')?.telefonos ?? []) conocidos.add(t);
+  if (!conocidos.size && mapa.size) conocidos.add([...mapa.keys()][0]);
+  const dudosos = [...mapa.keys()].filter((t) => !conocidos.has(t));
+  const respuesta = respuestaTelefonos(r.ctx.hilo, r.ctx.negocio.perfil);
+  const numViejo = respuesta?.tipo === 'viejo' ? respuesta.numero : null;
+  const dondeViejo = numViejo ? (mapa.get(numViejo) ?? []).filter((x) => x !== 'tu WhatsApp' && x !== 'lo que nos diste') : [];
+  return {
+    todos: [...mapa.entries()].map(([numero, donde]) => ({ numero, donde })),
+    dudosos,
+    respuesta,
+    viejo: numViejo && dondeViejo.length ? { numero: numViejo, donde: dondeViejo } : null,
+    pregunta: dudosos.length > 0 && !respuesta,
+  };
+}
+
+/** "222 123 4567 (tu WhatsApp y tu página) y 222 765 4321 (Facebook)". */
+function telefonosConDonde(tel: AnalisisTelefonos): string {
+  return lista(tel.todos.slice(0, 3).map((t) => `${formatoTelefono(t.numero)} (${lista(t.donde.map(dondeEnFrase))})`));
+}
+
 export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null {
   const fuentes = fuentesDeDatos(r, d);
   const dueno = datosDelDueno(r, fuentes);
@@ -542,15 +604,20 @@ export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null
   }
   // `firme`: choca con lo que dio el dueño. Si solo difieren lugares públicos entre sí, pueden ser sucursales.
   const diferencias: { que: string; texto: string; fuentes: FuenteDatos[]; firme?: boolean }[] = [];
-  // Teléfonos: cada lugar que muestra teléfono debería tener al menos uno de los del negocio.
-  const referencia = new Set([...delDueno, ...(fuentes.find((x) => x.donde === 'Google Maps')?.telefonos ?? [])]);
-  if (referencia.size) {
-    for (const x of fuentes) {
-      if (x.telefonos.length && !x.telefonos.some((t) => referencia.has(t))) {
-        diferencias.push({ que: 'teléfono', texto: `en ${x.donde} aparece ${x.telefonos.map(formatoTelefono).join(' / ')}, distinto al de ${delDueno.length ? 'tu WhatsApp o el que nos diste' : 'tu ficha de Google'}`, fuentes: [x], firme: delDueno.length > 0 });
-      }
-    }
+  const tel = analizarTelefonos(r, fuentes, delDueno);
+  // Solo cuenta como algo que corregir el número que el dueño dijo que ya no es suyo.
+  if (tel.viejo) {
+    const donde = tel.viejo.donde;
+    diferencias.push({ que: 'teléfono', texto: `el ${formatoTelefono(tel.viejo.numero)} ya no es tuyo y sigue en ${lista(donde.map(dondeEnFrase))}`, fuentes: fuentes.filter((x) => donde.includes(x.donde)), firme: true });
   }
+  const cuantos = tel.todos.length === 2 ? 'dos' : String(tel.todos.length);
+  const preguntaTelefonos: Pick<Dictamen, 'necesita' | 'mensaje' | 'pregunta'> | null = tel.pregunta
+    ? {
+        necesita: { tipo: 'dato', texto: `¿Son tuyos los ${cuantos} teléfonos que vi: ${lista(tel.todos.slice(0, 3).map((t) => formatoTelefono(t.numero)))}?` },
+        mensaje: `Vi ${cuantos} teléfonos: ${telefonosConDonde(tel)}. ¿${tel.todos.length === 2 ? 'Los dos' : 'Todos'} son tuyos? Puede ser uno para WhatsApp y otro para llamadas, o de sucursales: si es así, está muy bien.`,
+        pregunta: { botones: botonesTelefonos(tel.dudosos, tel.todos.length) },
+      }
+    : null;
   // Dirección: contra la de la ficha o la que dio el dueño.
   const dirRef = dueno.direccion ?? fuentes.find((x) => x.donde === 'Google Maps')?.direccion ?? null;
   if (dirRef) {
@@ -570,6 +637,12 @@ export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null
     [x.nombre ? `Nombre: "${recorte(x.nombre, 60)}"` : null, x.telefonos.length ? `teléfono: ${x.telefonos.map(formatoTelefono).join(' / ')}` : 'sin teléfono', x.direccion ? `dirección: "${recorte(x.direccion, 90)}"` : null].filter(Boolean).join('; ') + '.';
   const evidencias: EvidenciaNueva[] = (diferencias.length ? [...new Set(diferencias.flatMap((x) => x.fuentes))] : conDatos).slice(0, 3).map((x) => x.evidencia(cita(x)));
   if (delDueno.length || dueno.direccion) evidencias.push(ev.dueno(`Tus datos: ${[delDueno.length ? `teléfono ${delDueno.map(formatoTelefono).join(' / ')}` : null, dueno.direccion ? `dirección "${dueno.direccion}"` : null].filter(Boolean).join('; ')}.`));
+  // Lo que contestó de sus teléfonos también es evidencia.
+  const losNumeros = lista(tel.todos.slice(0, 3).map((t) => formatoTelefono(t.numero)));
+  if (tel.respuesta?.tipo === 'ambos' && tel.todos.length > 1) evidencias.push(ev.dueno(`Nos confirmaste que ${tel.todos.length === 2 ? 'los dos teléfonos son tuyos' : 'todos tus teléfonos son tuyos'}: ${losNumeros}.`));
+  if (tel.viejo) evidencias.push(ev.dueno(`Nos dijiste que el ${formatoTelefono(tel.viejo.numero)} ya no es tuyo.`));
+  // Si hay que preguntar por un teléfono, que se vea dónde salió cada uno.
+  if (tel.dudosos.length) for (const x of fuentes.filter((f) => f.telefonos.some((t) => tel.dudosos.includes(t)))) if (!evidencias.some((e) => e.url && e.url === x.url)) evidencias.push(x.evidencia(cita(x)));
   // Sin referencia del dueño, la dirección de la ficha se cita para que la comparación se pueda ver.
   const ficha = fuentes.find((x) => x.donde === 'Google Maps');
   if (diferencias.some((x) => x.que === 'dirección' && !x.firme) && ficha && !evidencias.some((e) => e.url === ficha.url)) evidencias.push(ficha.evidencia(cita(ficha)));
@@ -581,12 +654,36 @@ export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null
       fuentes.filter((x) => x.direccion).length + (dueno.direccion ? 1 : 0) >= 2 ? 'dirección' : null,
     ].filter((x): x is string => !!x);
     const lugares = lista(conDatos.map((x) => x.donde));
+    if (preguntaTelefonos) {
+      // Dos teléfonos: se pregunta, no se corrige. Amarillo mientras no lo confirma; nunca rojo ni alerta.
+      return {
+        camara: 'visibilidad.datos',
+        semaforo: 'amarillo',
+        resumen: `Vi ${cuantos} teléfonos: ${telefonosConDonde(tel)}. ¿${tel.todos.length === 2 ? 'Los dos' : 'Todos'} son tuyos?`,
+        detalle: ['Puede estar muy bien: uno para WhatsApp y otro para llamadas, o uno por sucursal. Solo lo confirmo contigo.', ...huecos.map((h) => `· ${h}`)].join('\n'),
+        porque: `Vi ${cuantos} teléfonos y quiero confirmar contigo que ${tel.todos.length === 2 ? 'los dos' : 'todos'} son tuyos.`,
+        evidencias,
+        firmeza: 'firme',
+        ...preguntaTelefonos,
+      };
+    }
+    if (tel.dudosos.length && tel.respuesta?.tipo === 'despues') {
+      return {
+        camara: 'visibilidad.datos',
+        semaforo: 'amarillo',
+        resumen: `Vi ${cuantos} teléfonos: ${telefonosConDonde(tel)}. Cuando quieras, me dices si ${tel.todos.length === 2 ? 'los dos' : 'todos'} son tuyos.`,
+        detalle: huecos.length ? huecos.map((h) => `· ${h}`).join('\n') : undefined,
+        evidencias,
+        firmeza: 'firme',
+      };
+    }
+    const confirmoAmbos = tel.respuesta?.tipo === 'ambos' && tel.todos.length > 1 ? ` Usas ${cuantos} teléfonos y nos confirmaste que ${tel.todos.length === 2 ? 'los dos' : 'todos'} son tuyos.` : '';
     if (huecos.length) {
       for (const x of fuentes.filter((f) => f.sinTelefono || f.sinDireccion)) if (!evidencias.some((e) => e.url === x.url)) evidencias.push(x.evidencia(cita(x)));
       return {
         camara: 'visibilidad.datos',
         semaforo: 'amarillo',
-        resumen: `Lo que tienes publicado coincide, pero ${huecos[0]}${huecos.length > 1 ? ` (y ${huecos.length - 1} hueco${huecos.length > 2 ? 's' : ''} más)` : ''}.`,
+        resumen: `Lo que tienes publicado coincide, pero ${huecos[0]}${huecos.length > 1 ? ` (y ${huecos.length - 1} hueco${huecos.length > 2 ? 's' : ''} más)` : ''}.${confirmoAmbos}`,
         detalle: huecos.length > 1 ? huecos.map((h) => `· ${h}`).join('\n') : undefined,
         evidencias,
         firmeza: 'sugerido',
@@ -595,29 +692,35 @@ export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null
     return {
       camara: 'visibilidad.datos',
       semaforo: 'verde',
-      resumen: `Tu ${lista(comparado)} coinciden en ${lugares}.`,
+      resumen: `Tu ${lista(comparado)} coinciden en ${lugares}.${confirmoAmbos}`,
       evidencias,
-      firmeza: 'sugerido',
+      firmeza: confirmoAmbos ? 'firme' : 'sugerido',
     };
   }
   // Rojo y alerta solo cuando choca con lo que dio el dueño; entre lugares públicos puede ser otra sucursal.
-  const graves = diferencias.filter((x) => x.firme && (x.que === 'teléfono' || x.que === 'dirección'));
-  const alertas: AlertaNueva[] | undefined = graves.length
-    ? [{ tipo: 'datos_distintos', titulo: `Tus datos no coinciden en ${lista([...new Set(graves.map((x) => x.fuentes[0].donde))])}`, texto: `${graves.map((x) => x.texto).slice(0, 2).join('; ')}. Un cliente que ve datos distintos no sabe a cuál llamar.` }]
-    : undefined;
-  const sucursales = diferencias.some((x) => !x.firme && (x.que === 'teléfono' || x.que === 'dirección'));
+  // Un teléfono solo es grave si el dueño dijo que ya no es suyo; una dirección, si choca con la que él dio.
+  const graves = diferencias.filter((x) => x.firme && x.que === 'dirección');
+  const alertas: AlertaNueva[] = [];
+  if (tel.viejo) {
+    const donde = lista(tel.viejo.donde.map(dondeEnFrase));
+    alertas.push({ tipo: 'datos_distintos', titulo: `Un teléfono que ya no usas sigue en ${donde}`, texto: `El ${formatoTelefono(tel.viejo.numero)} ya no es tuyo, pero sigue en ${donde}: alguien puede marcarle y no encontrarte. Quítalo de ahí.` });
+  }
+  if (graves.length) alertas.push({ tipo: 'datos_distintos', titulo: `Tu dirección no coincide en ${lista([...new Set(graves.map((x) => dondeEnFrase(x.fuentes[0].donde)))])}`, texto: `${graves.map((x) => x.texto).slice(0, 2).join('; ')}. Un cliente que ve dos direcciones no sabe a cuál ir.` });
+  const sucursales = diferencias.some((x) => !x.firme && x.que === 'dirección');
   const lineas = [
     ...(diferencias.length > 1 ? diferencias.map((x) => `· ${x.texto}`) : []),
-    ...(sucursales ? ['Si tienes más de una sucursal, puede estar bien; si no, corrige la que esté mal para que nadie llegue o llame al lugar equivocado.'] : []),
+    ...(sucursales ? ['Si tienes más de una sucursal, puede estar bien; si no, corrige la que esté mal para que nadie llegue al lugar equivocado.'] : []),
+    ...(preguntaTelefonos ? [`También vi ${cuantos} teléfonos: ${telefonosConDonde(tel)}. Si ${tel.todos.length === 2 ? 'los dos' : 'todos'} son tuyos, está muy bien.`] : []),
   ];
   return {
     camara: 'visibilidad.datos',
-    semaforo: graves.length ? 'rojo' : 'amarillo',
+    semaforo: tel.viejo || graves.length ? 'rojo' : 'amarillo',
     resumen: `Tus datos no coinciden en todos lados: ${diferencias[0].texto}.`,
     detalle: lineas.length ? lineas.join('\n') : undefined,
     evidencias,
-    firmeza: 'sugerido',
-    alertas,
+    firmeza: preguntaTelefonos || tel.viejo ? 'firme' : 'sugerido',
+    alertas: alertas.length ? alertas : undefined,
+    ...(preguntaTelefonos ?? {}),
   };
 }
 
@@ -678,11 +781,7 @@ export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | nul
   const porGiro = resultados.find((x) => x !== porNombre) ?? null;
   const fecha = r.fecha;
   const evidencias: EvidenciaNueva[] = resultados.map(({ b, pos }) =>
-    ev.medicion(
-      'Búsqueda en Google',
-      `Buscamos "${b.consulta}" en Google (México) el ${fecha}: ${pos ? `apareces en el lugar ${pos.posicion} (${pos.url})` : `no apareces en los primeros ${b.resultados.length} resultados`}.`,
-      b.url,
-    ),
+    ev.medicion(FUENTE_BUSQUEDA, citaBusqueda({ consulta: b.consulta, fecha, lugar: pos ? pos.posicion : null, url: pos?.url ?? null, vistos: b.resultados.length }), b.url),
   );
   if (!porNombre) {
     // Sin nombre todavía: solo cuenta cómo lo encuentra un cliente nuevo.
@@ -728,7 +827,7 @@ export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | nul
 export function dictamenAsistentes(r: Revision, d: DatosVisibilidad): Dictamen | null {
   const a = d.asistente;
   if (!a) return null;
-  const evidencia = ev.medicion('Prueba con un asistente de IA', `Le preguntamos a un asistente de IA (Claude, con búsqueda en internet) el ${fechaLarga(a.hechaEn)}: "${a.pregunta}". ${a.menciona ? 'Te mencionó' : 'No te mencionó'}. Respondió: "${recorte(a.respuesta, 220)}"`);
+  const evidencia = ev.medicion(FUENTE_PRUEBA_ASISTENTE, citaPruebaAsistente({ fecha: fechaLarga(a.hechaEn), pregunta: a.pregunta, menciona: a.menciona, respuesta: recorte(a.respuesta, 220) }));
   if (a.menciona) return { camara: 'visibilidad.asistentes', semaforo: 'verde', resumen: 'Cuando alguien le pregunta a un asistente de IA por lo que vendes, te menciona. ¡Muy bien!', evidencias: [evidencia], firmeza: 'firme' };
   return {
     camara: 'visibilidad.asistentes',
@@ -766,7 +865,7 @@ function criterios(r: Revision, d: DatosVisibilidad): string {
 - visibilidad.ficha: completa = categoría, teléfono, dirección, horario, enlace, descripción y al menos 10 fotos, y reclamada por el dueño. Acepta la sugerencia salvo que los datos digan otra cosa.
 - visibilidad.resenas: ya está medida (calificación, cuántas y cuáles siguen sin respuesta).
 - visibilidad.pedir_resenas: ¿hay un enlace o QR directo para dejar reseña? Acepta la sugerencia.
-- visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. Si un teléfono o una dirección chocan con lo que dio el dueño (su WhatsApp, o lo que él dijo), rojo y crea la alerta datos_distintos. Si solo difieren lugares públicos entre sí (Google contra Facebook, por ejemplo), puede ser otra sucursal: amarillo, sin alerta, y dilo así. Lo que se completó desde Google, su página o sus redes no es dato del dueño. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
+- visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. TELÉFONOS: dos números distintos NO son un error (uno para WhatsApp y otro para llamadas, o de sucursales): nunca le pidas unificarlos ni dejar uno solo, nunca rojo ni alerta por eso; ya va una pregunta con botones medida con código, acéptala. Solo si el dueño dijo que un número ya no es suyo y sigue publicado, eso sí se corrige. Si una dirección choca con la que dio el dueño, rojo y crea la alerta datos_distintos. Si solo difieren lugares públicos entre sí (Google contra Facebook, por ejemplo), puede ser otra sucursal: amarillo, sin alerta, y dilo así. Lo que se completó desde Google, su página o sus redes no es dato del dueño. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
 ${busco}
 - visibilidad.asistentes: ya está medida con una pregunta real a un asistente; no la cambies.`;
 }

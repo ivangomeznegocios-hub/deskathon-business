@@ -10,16 +10,32 @@ import {
   type ClaveRama,
   type DesgloseRama,
   type Entregable,
+  type EstadoCamara,
   type EstadoHormiga,
   type EstadoNegocio,
   type Guia,
   type Puntaje,
+  type Tarea,
 } from './contrato';
 
 const VALOR: Record<string, number> = { verde: 1, amarillo: 0.5, rojo: 0 };
 
-/** ¿La cámara ya no tiene nada pendiente por parte de las hormiguitas ni del dueño? */
-export function camaraTerminada(c: Camara): boolean {
+/**
+ * ¿Tiene tareas del dueño sin decidir que la detienen? Una habitación omitida o que el dueño dio por terminada
+ * no se detiene por sus tareas; mientras su solución espera el visto bueno, tampoco (primero se ve la solución).
+ */
+export function tareasPendientes(c: Camara, tareas: readonly Tarea[] = []): Tarea[] {
+  if (c.estado === 'omitido' || c.finalizada) return [];
+  return tareas.filter((t) => t.camaraId === c.id && t.estado === 'pendiente');
+}
+
+/**
+ * ¿La cámara ya no tiene nada pendiente por parte de las hormiguitas ni del dueño?
+ * Con `tareas`: una habitación con tareas `pendiente` no se da por terminada sola (acuerdo D); las que el dueño
+ * dejó para `despues` no la detienen (quedan en espera, sin insistir).
+ */
+export function camaraTerminada(c: Camara, tareas: readonly Tarea[] = []): boolean {
+  if (tareasPendientes(c, tareas).length > 0) return false;
   if (c.estado === 'listo' || c.estado === 'omitido') return true;
   if (c.estado !== 'semaforo') return false;
   if (c.necesita) return false;
@@ -47,7 +63,8 @@ function calificar(camaras: Camara[], ahora: boolean): number | null {
   for (const c of camaras) {
     if (!c.semaforo) continue;
     // "Ahora": una cámara resuelta (aprobada, descargada o publicada) vale completa, aunque no se haya podido leer.
-    const resuelta = ahora && c.estado === 'listo';
+    // La que el dueño solo dio por terminada (`finalizada`) se queda con el valor de su color: no infla la calificación.
+    const resuelta = ahora && c.estado === 'listo' && !c.finalizada;
     // Lo que quedó en gris y sigue sin resolverse no cuenta: no sabemos cómo está.
     if (c.semaforo === 'gris' && !resuelta) continue;
     const peso = elementoDe(c.clave)?.peso ?? 1;
@@ -98,15 +115,70 @@ export function calcularOrdenAtaque(camaras: Camara[], camarasConAlerta: Set<str
   return new Map(orden.map((c, i) => [c.id, i + 1]));
 }
 
-/** Estado del dock para una rama. `preguntaPendiente`: su último mensaje espera respuesta del dueño. */
-export function calcularEstadoHormiga(suyas: Camara[], preguntaPendiente = false): { estado: EstadoHormiga; progreso: number } {
+/**
+ * Estado del dock para una rama. `preguntaPendiente`: su último mensaje espera respuesta del dueño.
+ * `tareas`: las tareas del dueño (de todo el negocio o solo de esta rama). Una tarea `pendiente` de una habitación
+ * cuya solución ya se aprobó (o que no tiene solución por ver) hace que la hormiguita "te necesite".
+ */
+export function calcularEstadoHormiga(suyas: Camara[], preguntaPendiente = false, tareas: readonly Tarea[] = []): { estado: EstadoHormiga; progreso: number } {
   const total = suyas.length || 1;
-  const hechas = suyas.filter((c) => camaraTerminada(c) || c.estado === 'esperando_visto_bueno').length;
+  const hechas = suyas.filter((c) => camaraTerminada(c, tareas) || c.estado === 'esperando_visto_bueno' || c.estado === 'listo').length;
   const progreso = Math.round((hechas / total) * 100) / 100;
-  if (suyas.some((c) => c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') || preguntaPendiente) return { estado: 'te_necesita', progreso };
+  const conTarea = suyas.some((c) => c.estado !== 'esperando_visto_bueno' && c.estado !== 'construyendo' && tareasPendientes(c, tareas).length > 0);
+  if (suyas.some((c) => c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') || preguntaPendiente || conTarea) return { estado: 'te_necesita', progreso };
   if (suyas.some((c) => c.estado === 'esperando_visto_bueno')) return { estado: 'listo_para_ver', progreso };
-  if (suyas.some((c) => !camaraTerminada(c))) return { estado: 'trabajando', progreso };
+  if (suyas.some((c) => !camaraTerminada(c, tareas))) return { estado: 'trabajando', progreso };
   return { estado: 'termino', progreso: 1 };
+}
+
+/* ───────────── Avance del equipo (acuerdo E) ───────────── */
+
+/** Lo que vale cada estado de una habitación en el avance del equipo, de 0 a 100. */
+export const AVANCE_POR_ESTADO: Record<EstadoCamara, number> = {
+  por_revisar: 0,
+  revisando: 15,
+  semaforo: 40,
+  construyendo: 60,
+  esperando_visto_bueno: 80,
+  listo: 100,
+  omitido: 100,
+};
+
+export interface AvanceEquipo {
+  /** 0–100: promedio de las hormiguitas llamadas (0 si todavía no hay ninguna). */
+  total: number;
+  /** 0–100 por hormiguita. Solo las llamadas (`activada === true`). */
+  porHormiga: Partial<Record<ClaveRama, number>>;
+}
+
+/**
+ * Avance de una habitación (0–100). "Terminada" es la misma regla de la estrella del dock (`camaraTerminada`):
+ * una habitación en verde que no necesita nada ya cuenta completa, así el porcentaje y la estrella no se
+ * contradicen. Si ya se aprobó pero le quedan tareas por decidir, vale como "esperando tu visto bueno" (80).
+ */
+export function avanceDeCamara(c: Camara, tareas: readonly Tarea[] = []): number {
+  if (camaraTerminada(c, tareas)) return 100;
+  if (c.estado === 'listo') return AVANCE_POR_ESTADO.esperando_visto_bueno;
+  return AVANCE_POR_ESTADO[c.estado] ?? 0;
+}
+
+/**
+ * Avance del equipo (acuerdo E): cada hormiguita llamada pesa lo mismo; su parte es el promedio de sus
+ * habitaciones: por revisar 0 · revisando 15 · con semáforo 40 · construyendo 60 · esperando visto bueno 80 ·
+ * terminada u omitida 100.
+ */
+export function avanceEquipo(estado: Pick<EstadoNegocio, 'hormigas' | 'camaras'> & { tareas?: readonly Tarea[] }): AvanceEquipo {
+  const tareas = estado.tareas ?? [];
+  const porHormiga: Partial<Record<ClaveRama, number>> = {};
+  for (const h of estado.hormigas) {
+    if (h.clave === 'gerenta' || h.activada !== true) continue;
+    const clave = h.clave as ClaveRama;
+    const suyas = estado.camaras.filter((c) => c.hormiga === clave);
+    porHormiga[clave] = suyas.length ? Math.round(suyas.reduce((s, c) => s + avanceDeCamara(c, tareas), 0) / suyas.length) : 0;
+  }
+  const partes = Object.values(porHormiga) as number[];
+  const total = partes.length ? Math.round(partes.reduce((s, n) => s + n, 0) / partes.length) : 0;
+  return { total, porHormiga };
 }
 
 function entregableDeCamara(c: Camara, entregables: Entregable[]): Entregable | undefined {
@@ -124,13 +196,24 @@ export function calcularGuia(estado: EstadoNegocio): Guia | null {
 
   const nombre = (clave: string) => ELENCO[clave as ClaveRama].nombre;
 
+  const tareas = estado.tareas ?? [];
   const necesita = activas.find((h) => h.estado === 'te_necesita');
   if (necesita) {
     const camara = camaras.find((c) => c.hormiga === necesita.clave && c.necesita && c.estado !== 'omitido' && c.estado !== 'listo');
+    // Sin petición de una habitación, ¿es una tarea suya por decidir? (de una habitación ya aprobada o sin solución por ver)
+    const tarea = camara
+      ? undefined
+      : camaras
+          .filter((c) => c.hormiga === necesita.clave && c.estado !== 'esperando_visto_bueno' && c.estado !== 'construyendo')
+          .flatMap((c) => tareasPendientes(c, tareas))[0];
     return {
-      texto: camara ? `${nombre(necesita.clave)} necesita algo tuyo para "${camara.titulo}".` : `${nombre(necesita.clave)} te hizo una pregunta.`,
+      texto: camara
+        ? `${nombre(necesita.clave)} necesita algo tuyo para "${camara.titulo}".`
+        : tarea
+          ? `${nombre(necesita.clave)} te dejó una tarea: "${tarea.titulo}".`
+          : `${nombre(necesita.clave)} te hizo una pregunta.`,
       boton: `Ir con ${nombre(necesita.clave)}`,
-      destino: { tipo: 'hormiga', hormiga: necesita.clave, camaraId: camara?.id ?? null },
+      destino: { tipo: 'hormiga', hormiga: necesita.clave, camaraId: camara?.id ?? tarea?.camaraId ?? null },
     };
   }
 
@@ -150,5 +233,8 @@ export function calcularGuia(estado: EstadoNegocio): Guia | null {
     return { texto: 'Tus hormiguitas están trabajando. Yo te aviso en cuanto haya algo que ver.', boton: null, destino: null };
   }
 
-  return { texto: '¡Ya quedó lo principal! Vamos a ver cómo va tu negocio.', boton: 'Ver mi resumen', destino: { tipo: 'resumen' } };
+  // Lo que dejó para después se recuerda aquí, una sola vez y sin insistir (no detiene nada).
+  const paraDespues = tareas.filter((t) => t.estado === 'despues').length;
+  const recordatorio = paraDespues === 1 ? ' Te quedó 1 tarea para después.' : paraDespues > 1 ? ` Te quedaron ${paraDespues} tareas para después.` : '';
+  return { texto: `¡Ya quedó lo principal! Vamos a ver cómo va tu negocio.${recordatorio}`, boton: 'Ver mi resumen', destino: { tipo: 'resumen' } };
 }

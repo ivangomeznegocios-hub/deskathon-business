@@ -40,8 +40,11 @@ export function useMedida(ref: RefObject<HTMLElement | null>): Medida {
   return medida;
 }
 
-/** ¿El sistema pide menos movimiento? */
+/**
+ * ¿Hay que quitar el movimiento? Ya no: el dueño quiere las animaciones SIEMPRE (vuelta del dueño). Ni el
+ * "Modo tranquilo" (ya no existe) ni la preferencia del sistema las apagan. Se queda la función para que
+ * nadie que la use se rompa.
+ */
 export function prefiereQuieto(): boolean {
-  if (typeof window === 'undefined') return false;
-  return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('modo-tranquilo');
+  return false;
 }

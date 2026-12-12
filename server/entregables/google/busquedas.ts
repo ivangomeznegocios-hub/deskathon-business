@@ -10,6 +10,8 @@ import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, nombreNeg
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { categoriaGoogleSugerida, datosBase, normalizar, ofertaBreve } from '../redes/negocio';
 import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto } from '../redes/seguro';
+import { busquedasGuardadas } from '../../hormigas/respuestas';
+import { comoTeVeGoogleHoy, lugarTexto } from './hoy';
 
 const EsquemaBusquedas = z.object({
   explicacion: z.string().describe('2 frases sencillas: por qué importan estas búsquedas.'),
@@ -154,6 +156,8 @@ Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : '
   // Limpieza: sin repetidas, sin tecnicismos, entre 5 y 8 (se completa con las armadas por código).
   const vistas = new Set<string>();
   const busquedas: DatoBusquedas['busquedas'] = [];
+  // Punto 22: si hoy se hizo esa misma búsqueda, "Cómo estás hoy" dice el lugar real (no una suposición).
+  const deHoy = new Map(busquedasGuardadas(ctx.lecturas as Record<string, unknown>).map((b) => [normalizar(b.consulta), b]));
   for (const b of [...(Array.isArray(ia.dato.busquedas) ? ia.dato.busquedas : []), ...respaldo.busquedas]) {
     const busqueda = limpiarTexto(b.busqueda).replace(/^["“]|["”]$/g, '');
     const clave = normalizar(busqueda);
@@ -162,7 +166,8 @@ Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : '
     if (busquedas.length >= 5 && !ia.dato.busquedas?.includes(b)) break;
     vistas.add(clave);
     // Lo que el dueño copia va en frases completas, nunca cortado con "…".
-    busquedas.push({ busqueda, comoEstasHoy: ajustarSinCorte(limpiarTexto(b.comoEstasHoy) || 'Por comprobar.', 140), queTextoUsar: ajustarSinCorte(limpiarTexto(b.queTextoUsar), 220) });
+    const real = deHoy.get(clave);
+    busquedas.push({ busqueda, comoEstasHoy: real ? lugarTexto(real) : ajustarSinCorte(limpiarTexto(b.comoEstasHoy) || 'Por comprobar.', 140), queTextoUsar: ajustarSinCorte(limpiarTexto(b.queTextoUsar), 220) });
     if (busquedas.length >= 8) break;
   }
   const frases = (Array.isArray(ia.dato.frasesParaCopiar) ? ia.dato.frasesParaCopiar : [])
@@ -200,6 +205,8 @@ Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : '
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Punto 22: primero dónde sale hoy en cada búsqueda de prueba, con fecha y fuente.
+  vista.push(...comoTeVeGoogleHoy(ctx, { para: 'busquedas', sinResponder: false }));
   if (!base.tieneNombre) {
     vista.push({
       tipo: 'aviso',

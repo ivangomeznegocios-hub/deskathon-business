@@ -81,9 +81,9 @@
 }
 .burbuja__autor {
   margin-bottom: -4px;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--peso-titulo);
   color: color-mix(in srgb, var(--color-hormiga) 62%, black);
 }
 .burbuja--tu .burbuja__autor {
@@ -254,9 +254,9 @@
   object-fit: cover;
 }
 .verificacion__inicial {
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 26px;
-  font-weight: 700;
+  font-weight: var(--peso-titulo);
   color: var(--texto-2);
 }
 .verificacion__datos {

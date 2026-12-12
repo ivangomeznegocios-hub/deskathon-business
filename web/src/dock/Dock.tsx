@@ -1,18 +1,23 @@
 /**
- * Dock · "Tus agentes en vivo" (documento visual §2.3).
- * Retrato pixel de cada hormiguita activada + la Gerenta, con su estado en tiempo real:
- *   Trabajando (engrane + mini progreso) · Te necesita (globito ámbar que pulsa)
- *   Listo para ver (✓ verde) · Terminó todo (★ dorada).
- * Un toque → vista.abrirHormiga(clave). Nunca cambia la selección por su cuenta.
+ * Dock · "Tus agentes en vivo" (documento visual §2.3, con la vuelta del dueño).
+ * Retrato pixel de cada hormiguita activada + la Gerenta, con su luz y su porcentaje en tiempo real:
+ *   Te necesita → luz ámbar que parpadea y "?" · Lista para ver → luz verde que brilla y ✓
+ *   Trabajando → engrane que gira y su retrato se mueve · Terminó → estrella dorada.
+ * Un toque → baja al hormiguero, va a su túnel y abre lo siguiente que tiene pendiente para ti.
+ * Las animaciones van siempre (nada las apaga).
  */
 import type { CSSProperties } from 'react';
-import { ELENCO, TEXTO_ESTADO_HORMIGA, type ClaveHormiga, type EstadoHormiga, type EstadoNegocio, type Hormiga } from '../../../shared/contrato';
-import { useEstado, useVista, vista } from '../estado';
+import { ELENCO, TEXTO_ESTADO_HORMIGA, type Camara, type ClaveHormiga, type EstadoHormiga, type EstadoNegocio, type Hormiga } from '../../../shared/contrato';
+import { avanceEquipo } from '../barra/avance';
+import { leerVista, useEstado, useVista, vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
-import { IconoEstrella, IconoPalomita } from '../ui/iconos';
 import { useLlegadas } from '../ui/llegadas';
+import '../estilos/fijos.css';
 
 /** Estado del dock de la Gerenta: el servidor casi no lo mueve, así que se deduce de su plática. */
+/** Nombres cortos para el dock del celular (el completo va en la etiqueta para lectores). */
+const NOMBRE_CORTO: Partial<Record<ClaveHormiga, string>> = { infraestructura: 'Infra' };
+
 export function estadoDeGerenta(estado: EstadoNegocio): EstadoHormiga | null {
   const propia = estado.hormigas.find((h) => h.clave === 'gerenta');
   const suyos = estado.mensajes.filter((m) => m.hilo === 'gerenta');
@@ -40,6 +45,31 @@ export function hormigasDelDock(estado: EstadoNegocio): Hormiga[] {
   return [...gerenta, ...ramas];
 }
 
+/**
+ * Lo siguiente que una hormiguita tiene pendiente para el dueño: primero lo que le pide, luego lo que tiene
+ * listo para ver. Si no hay nada (o su última pregunta está en la plática), se abre ella sin habitación.
+ */
+export function siguientePendiente(estado: EstadoNegocio, clave: ClaveHormiga): string | null {
+  if (clave === 'gerenta') return null;
+  const suyas = estado.camaras.filter((c) => c.hormiga === clave).sort((a, b) => a.orden - b.orden);
+  const reglas: ((c: Camara) => boolean)[] = [
+    (c) => !!c.necesita && c.estado !== 'omitido' && c.estado !== 'listo',
+    (c) => c.estado === 'esperando_visto_bueno',
+  ];
+  for (const regla of reglas) {
+    const c = suyas.find(regla);
+    if (c) return c.id;
+  }
+  return null;
+}
+
+/** El toque del dock (y de la bandera de la Gerenta): baja, va a su túnel y abre lo pendiente. */
+export function irConHormiga(estado: EstadoNegocio, clave: ClaveHormiga): void {
+  const v = leerVista();
+  if (!v.bajo && estado.negocio.etapa !== 'platica') vista.bajar();
+  vista.abrirHormiga(clave, siguientePendiente(estado, clave));
+}
+
 export function Dock({ amplio }: { amplio: boolean }) {
   const estado = useEstado();
   const v = useVista();
@@ -52,6 +82,7 @@ export function Dock({ amplio }: { amplio: boolean }) {
   if (!estado) return null;
 
   const seleccion: ClaveHormiga | null = v.resumenAbierto ? null : (v.hormiga ?? (amplio ? 'gerenta' : null));
+  const { porHormiga } = avanceEquipo(estado);
 
   return (
     <nav className="dock" aria-label="Tus agentes en vivo">
@@ -61,8 +92,10 @@ export function Dock({ amplio }: { amplio: boolean }) {
           const nueva = recien(h.clave);
           const elegida = seleccion === h.clave;
           const nombre = ELENCO[h.clave].nombre;
+          // En el celular, el nombre corto para que todos quepan con letra que se lea (13 px).
+          const nombreVisible = amplio ? nombre : (NOMBRE_CORTO[h.clave] ?? nombre);
           const textoEstado = est ? TEXTO_ESTADO_HORMIGA[est] : 'Lista para platicar';
-          const progreso = est === 'trabajando' && h.clave !== 'gerenta' ? Math.max(0.06, Math.min(1, h.progreso ?? 0)) : null;
+          const porcentaje = h.clave === 'gerenta' ? null : (porHormiga[h.clave] ?? 0);
           return (
             <li key={h.clave} className={`dock__item ${nueva ? 'dock__item--nueva' : ''}`}>
               <button
@@ -70,20 +103,29 @@ export function Dock({ amplio }: { amplio: boolean }) {
                 className={`dock__boton dock__boton--${est ?? 'quieta'} ${elegida ? 'dock__boton--elegida' : ''}`}
                 style={{ '--color-hormiga': ELENCO[h.clave].color } as CSSProperties}
                 aria-current={elegida ? 'true' : undefined}
-                aria-label={`${nombre}: ${textoEstado}${progreso != null ? `, ${Math.round(progreso * 100)} %` : ''}`}
-                title={`${nombre} · ${textoEstado}`}
-                onClick={() => vista.abrirHormiga(h.clave)}
+                aria-label={`${nombre}: ${textoEstado}${porcentaje != null ? `, lleva ${porcentaje} %` : ''}`}
+                title={`${nombre} · ${textoEstado}${porcentaje != null ? ` · ${porcentaje} %` : ''}`}
+                onClick={() => irConHormiga(estado, h.clave)}
               >
                 <span className="dock__retrato">
+                  <span className="dock__luz" aria-hidden="true" />
                   <RetratoHormiga clave={h.clave} tamano={amplio ? 34 : 36} estado={est} />
                   {est && <IndicadorEstado estado={est} />}
+                  {!amplio && porcentaje != null && (
+                    <span className="dock__pastilla" aria-hidden="true">
+                      {porcentaje}%
+                    </span>
+                  )}
                 </span>
                 <span className="dock__textos">
-                  <span className="dock__nombre">{nombre}</span>
+                  <span className="dock__nombre">
+                    {nombreVisible}
+                    {amplio && porcentaje != null && <span className="dock__porcentaje">{porcentaje} %</span>}
+                  </span>
                   {amplio && <span className="dock__estado">{textoEstado}</span>}
-                  {progreso != null && (
+                  {amplio && porcentaje != null && (
                     <span className="dock__progreso" aria-hidden="true">
-                      <span style={{ width: `${progreso * 100}%` }} />
+                      <span style={{ width: `${Math.max(4, porcentaje)}%` }} />
                     </span>
                   )}
                 </span>
@@ -106,19 +148,23 @@ function IndicadorEstado({ estado }: { estado: EstadoHormiga }) {
   if (estado === 'listo_para_ver')
     return (
       <span className="dock__listo" aria-hidden="true">
-        <IconoPalomita tamano={12} strokeWidth={3.4} />
+        <svg width="12" height="12" viewBox="0 0 24 24" focusable="false">
+          <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </span>
     );
   if (estado === 'termino')
     return (
       <span className="dock__estrella" aria-hidden="true">
-        <IconoEstrella tamano={13} />
+        <svg width="14" height="14" viewBox="0 0 24 24" focusable="false">
+          <path d="M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.6L12 17.2l-5.9 3.2 1.3-6.6-4.9-4.5 6.6-.8z" fill="currentColor" />
+        </svg>
       </span>
     );
   return (
     <span className="dock__engrane" aria-hidden="true">
       <svg width="13" height="13" viewBox="0 0 20 20" focusable="false">
-        <g className="engrane-gira">
+        <g className="dock__engrane-gira">
           <circle cx="10" cy="10" r="4" fill="none" stroke="currentColor" strokeWidth="2.6" />
           <path
             d="M10 1.8v2.6M10 15.6v2.6M18.2 10h-2.6M4.4 10H1.8M15.8 4.2l-1.8 1.8M6 14l-1.8 1.8M15.8 15.8L14 14M6 6L4.2 4.2"

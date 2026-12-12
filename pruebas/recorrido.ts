@@ -10,9 +10,14 @@
  *                    bandera: "sí" con la IA simulada y "no, es otro" con la IA de verdad, porque ahí lo que
  *                    encuentra son cuentas reales de otros negocios que se llaman igual que el de ejemplo.
  *
+ * Protocolo de la vuelta del dueño (acuerdo A): la Gerenta enseña UNA lista; este dueño contesta cada renglón
+ * sin despertarla (`turno: false`) —lo que viene `marcada` (leído en SU página) es "sí"; lo encontrado buscando,
+ * según --confirmar— y luego toca "Continuar" (`boton: identidad_continuar`). Las tareas que le dejan las deja
+ * "para después" (no hizo nada de verdad) y las presentaciones se contestan como cualquier pregunta.
+ *
  * Sale con código 0 si llegó al resumen; 1 si se quedó en el camino.
  */
-import type { EstadoNegocio, Evento, MensajeVisible } from '../shared/contrato';
+import { BOTON_CONTINUAR, type EstadoNegocio, type Evento, type MensajeVisible } from '../shared/contrato';
 
 const arg = (nombre: string, porDefecto = ''): string => {
   const hallado = process.argv.find((a) => a.startsWith(`--${nombre}=`));
@@ -56,9 +61,21 @@ function contar(e: Evento): string | null {
   switch (e.tipo) {
     case 'mensaje.guardado': {
       const m = d as MensajeVisible;
-      const extras = [m.botones.length ? `[${m.botones.map((b) => b.texto).join(' | ')}]` : '', m.tarjetas.length ? `(${m.tarjetas.length} tarjeta/s)` : '', m.pide ? '(pide algo)' : '', m.adjuntos.length ? `(${m.adjuntos.length} adjunto/s)` : ''].filter(Boolean).join(' ');
+      const marcadas = m.tarjetas.filter((t) => t.marcada).length;
+      const extras = [
+        m.presentacion ? '(PRESENTACIÓN)' : '',
+        m.botones.length ? `[${m.botones.map((b) => b.texto).join(' | ')}]` : '',
+        m.tarjetas.length ? `(lista de ${m.tarjetas.length}${marcadas ? `, ${marcadas} ya marcada/s` : ''}: ${m.tarjetas.map((t) => `${t.dato ?? t.tipo}=${t.estado}`).join(' ')})` : '',
+        m.pide ? '(pide algo)' : '',
+        m.adjuntos.length ? `(${m.adjuntos.length} adjunto/s)` : '',
+        m.boton ? `{${m.boton}}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       return `${m.autor === 'dueno' ? 'DUEÑO' : m.hilo.toUpperCase()} → ${m.texto.replace(/\s+/g, ' ').slice(0, 220)} ${extras}`;
     }
+    case 'tarea.guardada':
+      return `TAREA ${d.hormiga}: ${d.titulo} → ${d.estado}${d.respuesta ? ` (${d.respuesta})` : ''}`;
     case 'hilo.actividad':
       return d.texto ? `  · ${d.hilo}: ${d.texto}` : null;
     case 'activo.guardado':
@@ -119,6 +136,7 @@ async function principal(): Promise<number> {
   const aprobados = new Set<string>();
   const saltadas = new Set<string>();
   const elegidos = new Set<string>();
+  const tareasVistas = new Set<string>();
   let pidioResumen = false;
 
   for (;;) {
@@ -131,10 +149,28 @@ async function principal(): Promise<number> {
     }
     const estado = await pedir<EstadoNegocio>(`/api/negocios/${id}`);
 
-    // 1) Tarjetas "¿es tu negocio?" (lo que la Gerenta encontró; lo que dio el dueño ya entra confirmado).
-    for (const a of estado.activos.filter((x) => x.confirmado === 'pendiente')) {
-      await pedir(`/api/negocios/${id}/activos/${a.id}`, { confirmado: confirma ? 'si' : 'no' });
-      decir(`DUEÑO → ${confirma ? 'sí, es mío' : 'no, es otro'}: ${a.url}`);
+    // 1) La lista "¿es tuyo?" de la Gerenta (acuerdo A): cada renglón sin despertarla y luego un solo "Continuar".
+    //    Lo que viene marcado salió de SU página (ya confirmada): "sí". Lo encontrado buscando: según --confirmar.
+    const lista = estado.mensajes.filter((m) => m.hilo === 'gerenta' && m.tarjetas.length > 0).slice(-1)[0];
+    const ultimoGerenta = estado.mensajes.filter((m) => m.hilo === 'gerenta').slice(-1)[0];
+    if (lista && ultimoGerenta?.id === lista.id && !contestados.has(lista.id) && !estado.actividad.gerenta) {
+      contestados.add(lista.id);
+      for (const t of lista.tarjetas.filter((x) => x.estado === 'pendiente')) {
+        const si = t.marcada === true || confirma;
+        await pedir(`/api/negocios/${id}/activos/${encodeURIComponent(t.activoId)}`, { confirmado: si ? 'si' : 'no', turno: false });
+        decir(`DUEÑO → ${si ? 'sí, es mío' : 'no, es otro'}: ${t.dato ? `${t.dato} ${t.titulo}` : t.url}${t.origen ? ` (${t.origen})` : ''}`);
+      }
+      await pedir(`/api/negocios/${id}/mensajes`, { hilo: 'gerenta', texto: 'Continuar', boton: BOTON_CONTINUAR });
+      decir('DUEÑO → Continuar');
+      await esperar(400);
+      continue;
+    }
+
+    // 1a) Tareas que le dejan (acuerdo D): este dueño de prueba no hizo nada de verdad, así que las deja para después.
+    for (const t of (estado.tareas ?? []).filter((x) => x.estado === 'pendiente' && !tareasVistas.has(x.id))) {
+      tareasVistas.add(t.id);
+      await pedir(`/api/negocios/${id}/tareas/${encodeURIComponent(t.id)}`, { estado: 'despues' });
+      decir(`DUEÑO → después (tarea "${t.titulo}")`);
     }
 
     // 1b) Lo que una hormiguita pidió para una cámara (captura, foto…): este dueño de prueba toca "Después".
@@ -155,15 +191,16 @@ async function principal(): Promise<number> {
     for (const hilo of new Set(estado.mensajes.map((m) => m.hilo))) {
       const delHilo = estado.mensajes.filter((m) => m.hilo === hilo);
       const ultimo = delHilo[delHilo.length - 1];
-      if (!ultimo || ultimo.autor === 'dueno' || contestados.has(ultimo.id) || estado.actividad[hilo]) continue;
+      if (!ultimo || ultimo.autor === 'dueno' || contestados.has(ultimo.id) || estado.actividad[hilo] || ultimo.tarjetas.length > 0) continue;
       // Si pide una captura, foto o archivo, lo dejamos para después (este dueño de prueba no tiene fotos).
       const pideArchivo = !!ultimo.pide && ultimo.pide.tipo !== 'dato';
       const pregunta = ultimo.botones.length > 0 || ((!!ultimo.pide || /\?\s*$/.test(ultimo.texto.trim())) && quieto);
       if (!pregunta) continue;
       contestados.add(ultimo.id);
       const dejar = ultimo.botones.find((b) => /despu[eé]s|omitir|no tengo/i.test(b.texto));
+      const boton = pideArchivo ? dejar : ultimo.pide ? undefined : ultimo.botones[0];
       const texto = pideArchivo ? (dejar?.texto ?? 'Después') : ultimo.pide ? respuestaLibre(ultimo.texto) : (ultimo.botones[0]?.texto ?? respuestaLibre(ultimo.texto));
-      await pedir(`/api/negocios/${id}/mensajes`, { hilo, texto, camaraId: ultimo.camaraId });
+      await pedir(`/api/negocios/${id}/mensajes`, { hilo, texto, camaraId: ultimo.camaraId, ...(boton ? { boton: boton.valor } : {}) });
     }
 
     // 3) Soluciones listas: aprobar (y publicar la landing) si se pidió.
@@ -206,6 +243,11 @@ async function principal(): Promise<number> {
       console.log(`Soluciones: ${estado.entregables.map((e) => `${e.tipo}:${e.estado}`).join(' ') || 'ninguna'}`);
       console.log(`Calificación: antes ${estado.puntaje.antes ?? '—'} → ahora ${estado.puntaje.ahora ?? '—'}`);
       console.log(`Alertas ${estado.alertas.length} · competidores ${estado.competidores.length} · para el asesor ${estado.asesor.length}`);
+      const llamadas = estado.hormigas.filter((h) => h.activada && h.clave !== 'gerenta');
+      const presentadas = llamadas.filter((h) => estado.mensajes.some((m) => m.hilo === h.clave && m.presentacion));
+      console.log(`Presentaciones: ${presentadas.length} de ${llamadas.length} · preguntas de la Gerenta con botones: ${estado.mensajes.filter((m) => m.hilo === 'gerenta' && m.autor === 'hormiga' && m.botones.length > 0).length}`);
+      const tareas = estado.tareas ?? [];
+      console.log(`Tareas: ${tareas.length}${tareas.length ? ` (${tareas.map((t) => `${t.titulo}: ${t.estado}`).join(' · ')})` : ''}`);
       const publicada = estado.entregables.find((e) => e.publicadoUrl);
       if (publicada) console.log(`Publicado: ${BASE}${publicada.publicadoUrl}`);
       if (!fin) console.log('NO llegó al resumen dentro del tope.');

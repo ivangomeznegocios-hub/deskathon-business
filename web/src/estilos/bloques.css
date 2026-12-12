@@ -354,8 +354,8 @@
   background: var(--fondo-suave);
 }
 .fuente__rol {
-  font-family: var(--fuente-pixel);
   font-size: 14px;
+  font-weight: 700;
   color: var(--texto-2);
 }
 .fuente__muestra {
@@ -490,7 +490,9 @@
 .carrusel__cuenta {
   min-width: 5.5em;
   text-align: center;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-numero);
+  font-weight: var(--peso-numero);
+  font-variant-numeric: tabular-nums;
   font-size: 15px;
 }
 
@@ -522,8 +524,10 @@
   border-radius: 10px;
   border: 1px solid var(--borde);
   background: #fff;
-  font-family: var(--fuente-pixel);
-  font-size: 15px;
+  font-family: var(--fuente-titulo);
+  font-weight: var(--peso-titulo);
+  font-size: 14px;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 .dia__fecha {
@@ -578,7 +582,9 @@
   padding: 4px 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--color-hormiga, var(--redes)) 16%, white);
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-numero);
+  font-weight: var(--peso-numero);
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
   text-align: center;
 }
@@ -751,7 +757,8 @@
   border-radius: 50%;
   background: var(--texto);
   color: #fff;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-numero);
+  font-weight: var(--peso-numero);
   font-size: 16px;
 }
 .paso__cuerpo {
@@ -1199,7 +1206,8 @@
 }
 .galeria-bloques__cabeza h1 {
   margin: 0 0 6px;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
+  font-weight: var(--peso-titulo);
   font-size: 26px;
 }
 .galeria-bloques__cabeza p {
@@ -1225,7 +1233,7 @@
   font-size: 14px;
 }
 .galeria-bloques__nota code {
-  font-family: var(--fuente-pixel);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
   color: var(--texto);
 }
 
@@ -1241,4 +1249,127 @@
   width: 100%;
   height: max(100%, var(--toque));
   transform: translateY(-50%);
+}
+
+/* ───────────── Publicaciones en tira: la semana 1, compacta (vuelta del dueño, A5) ───────────── */
+
+.tira__cabeza {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.tira__cabeza .bloque__titulo {
+  margin: 0;
+}
+.tira__flechas {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+}
+.tira {
+  display: flex;
+  gap: 10px;
+  margin: 0 -14px;
+  padding: 2px 14px 8px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 14px;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.tira:focus-visible {
+  outline-offset: -3px;
+}
+.tira__item {
+  flex: 0 0 172px;
+  display: flex;
+  scroll-snap-align: start;
+}
+.mini-pub {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  overflow: hidden;
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  background: #fff;
+}
+.mini-pub__imagen {
+  aspect-ratio: 1 / 1;
+  background: var(--fondo-suave);
+}
+.mini-pub__imagen img,
+.mini-pub__imagen .imagen-respaldo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mini-pub__imagen--vacia {
+  display: grid;
+  place-items: center;
+}
+.mini-pub__cuando {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.mini-pub__cuando span {
+  color: var(--texto-2);
+  font-weight: 600;
+}
+.mini-pub__texto {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.mini-pub__texto--todo {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  white-space: pre-wrap;
+}
+.mini-pub__hashtags {
+  margin: 0;
+  padding: 0 10px;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mini-pub__ver {
+  align-self: flex-start;
+  margin: 0 10px;
+  font-size: 14px;
+}
+.mini-pub__acciones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding: 4px 10px 0;
+}
+.mini-pub__acciones .boton {
+  width: 100%;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.dia__detalle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }

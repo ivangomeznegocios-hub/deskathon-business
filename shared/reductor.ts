@@ -45,12 +45,22 @@ export function estadoVacio(negocio: Negocio): EstadoNegocio {
     competidores: [],
     asesor: [],
     cierre: null,
+    tareas: [],
     ultimoEvento: 0,
   };
 }
 
+/**
+ * Una foto guardada antes de la vuelta del dueño no trae `tareas` (ni otros campos nuevos): se completa aquí.
+ * La usan el núcleo al leer de la base y el reductor en cada evento, así que nadie tiene que preguntar.
+ */
+export function normalizarEstado(estado: EstadoNegocio): EstadoNegocio {
+  if (Array.isArray(estado.tareas)) return estado;
+  return { ...estado, tareas: [] };
+}
+
 export function aplicarEvento(estado: EstadoNegocio, ev: Evento): EstadoNegocio {
-  const base: EstadoNegocio = { ...estado, ultimoEvento: Math.max(estado.ultimoEvento, ev.id) };
+  const base: EstadoNegocio = { ...estado, tareas: estado.tareas ?? [], ultimoEvento: Math.max(estado.ultimoEvento, ev.id) };
   switch (ev.tipo) {
     case 'negocio.actualizado':
       return { ...base, negocio: ev.datos };
@@ -102,6 +112,8 @@ export function aplicarEvento(estado: EstadoNegocio, ev: Evento): EstadoNegocio 
       return { ...base, asesor: guardar(base.asesor, ev.datos) };
     case 'resumen.listo':
       return { ...base, cierre: ev.datos };
+    case 'tarea.guardada':
+      return { ...base, tareas: guardar(base.tareas ?? [], ev.datos) };
     case 'aviso':
       return base;
     default: {
@@ -131,6 +143,20 @@ export function hallazgosDe(estado: EstadoNegocio, camaraId: string) {
 
 export function mensajesDe(estado: EstadoNegocio, hilo: string) {
   return estado.mensajes.filter((m) => m.hilo === hilo);
+}
+
+/** Tareas del dueño de una habitación (en el orden en que llegaron). */
+export function tareasDe(estado: EstadoNegocio, camaraId: string) {
+  return (estado.tareas ?? []).filter((t) => t.camaraId === camaraId);
+}
+
+/**
+ * La presentación de una hormiguita (acuerdo B): su mensaje marcado con `presentacion: true`, o null si todavía no
+ * se presenta (p. ej. llamada temprano: se presenta al cerrar la apertura). Negocios de antes de la vuelta del dueño
+ * no tienen ninguna.
+ */
+export function presentacionDe(estado: EstadoNegocio, hilo: string) {
+  return estado.mensajes.find((m) => m.hilo === hilo && m.autor === 'hormiga' && m.presentacion) ?? null;
 }
 
 /** Orden de ataque: 1, 2, 3… con lo que conviene resolver primero. */

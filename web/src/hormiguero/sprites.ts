@@ -403,6 +403,12 @@ export function disfrazDe(clave: ClaveHormiga): Disfraz {
   return DISFRACES[clave];
 }
 
+/** A4 · Banderita roja que ondea la Gerenta cuando alguien te necesita o tiene algo listo (dos cuadros). */
+const BANDERA: Herramienta[] = [
+  { filas: ['RRRRRN', 'RRRWRN', 'RRRRRN', '.RRRRN', '.....N', '.....N', '.....N', '.....N'], agarre: [5, 6] },
+  { filas: ['.RRRRN', 'RRWRRN', 'RRRRRN', 'RRRRRN', '.....N', '.....N', '.....N', '.....N'], agarre: [5, 6] },
+];
+
 const TAZA: Herramienta = { filas: ['PPPP.', 'PccPP', 'PPPP.', '.PP..'], agarre: [0, 2] };
 
 /* ═══════════════════════════ Poses ═══════════════════════════ */
@@ -421,7 +427,8 @@ export type NombrePose =
   | 'lupa'
   | 'silbato'
   | 'senalar'
-  | 'cargar';
+  | 'cargar'
+  | 'bandera';
 
 interface PoseResuelta {
   cara: Cara;
@@ -454,6 +461,7 @@ export const CUADROS: Record<NombrePose, number> = {
   silbato: 2,
   senalar: 2,
   cargar: 4,
+  bandera: 2,
 };
 
 function resolver(clave: ClaveHormiga, pose: NombrePose, cuadro: number): PoseResuelta {
@@ -504,6 +512,11 @@ function resolver(clave: ClaveHormiga, pose: NombrePose, cuadro: number): PoseRe
     }
     case 'silbato':
       return { ...base, cara: cuadro % 2 ? 'feliz' : 'lado', antenas: 'arriba', patas: conMano(PATAS_PARADO, [19, 12], [16, 13]), mano: [19, 12], herramienta: null };
+    case 'bandera': {
+      // Brazo arriba con la banderita por detrás de la cabeza (la tela ondea hacia atrás); sonríe a ratos.
+      const mano: P2 = [9, 10];
+      return { ...base, cara: cuadro % 2 ? 'feliz' : 'atenta', antenas: 'arriba', patas: conMano(PATAS_PARADO, mano, [11, 13]), mano, herramienta: BANDERA[cuadro % 2] ?? null };
+    }
     case 'senalar':
       return { ...base, cara: 'lado', antenas: cuadro % 2 ? 'arriba' : 'normal', patas: conMano(PATAS_PARADO, [20, 18 + (cuadro % 2)], [17, 16]), mano: null, herramienta: null };
     case 'asentir':

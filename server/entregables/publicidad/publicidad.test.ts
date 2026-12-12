@@ -29,7 +29,7 @@ describe('Carril F · Publicidad (P1 reducido)', () => {
     expect(avisoNoPaga).toBeTruthy();
 
     expect(res.archivos.filter((a) => a.mime.startsWith('image/')).length).toBeGreaterThanOrEqual(1);
-    expect(res.archivos.some((a) => a.nombre.endsWith('.txt'))).toBe(true);
+    expect(res.archivos.some((a) => a.nombre.endsWith('.txt'))).toBe(false);
     expect(res.miniatura).toBeTruthy();
     expect(JERGAS_PROHIBIDAS.test(JSON.stringify(res.vista))).toBe(false);
   }, 45_000);

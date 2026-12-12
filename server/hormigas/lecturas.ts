@@ -206,6 +206,8 @@ function registrarSitio(r: Revision, l: LecturaPaginaAmplia): void {
   if (!l.abre) return;
   r.leida(l.url, l.titulo);
   if (l.urlFinal) r.leida(l.urlFinal, l.titulo);
+  // Su página de contacto también se leyó (de ahí pueden salir teléfonos, correos o redes que se citan).
+  for (const p of l.contacto?.paginas ?? []) r.leida(p, l.titulo);
 }
 
 /* ═══════════════════════════ Redes ═══════════════════════════ */

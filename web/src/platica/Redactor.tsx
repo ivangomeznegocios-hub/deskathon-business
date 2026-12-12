@@ -1,13 +1,14 @@
 /**
- * Redactor de la plática: texto libre + fotos/capturas. El borrador vive en vista.borradores
- * (no se pierde al cambiar de hormiguita) y las fotos se reducen antes de subir.
+ * Redactor de la plática: texto libre (o dictado con el micrófono) + fotos/capturas. El borrador vive en
+ * vista.borradores (no se pierde al cambiar de hormiguita) y las fotos se reducen antes de subir.
  */
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { ELENCO, type ClaveHormiga } from '../../../shared/contrato';
-import { useVista, vista } from '../estado';
+import { leerVista, useVista, vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 import { IconoCerrar, IconoClip, IconoEnviar } from '../ui/iconos';
 import { Imagen } from '../ui/Imagen';
+import { BotonMicrofono, unirDictado } from '../ui/Microfono';
 import { anotarEscritura, mandarBorrador, quitarAdjunto, quitarProblema, subirArchivos, usePendientes } from './pendientes';
 
 interface Props {
@@ -55,6 +56,13 @@ export function Redactor({ hilo, camaraId = null, invitacion }: Props) {
       e.preventDefault();
       void enviar();
     }
+  }
+
+  /** Lo dictado cae en la caja (no se manda solo): el dueño lo revisa y toca "Mandar". */
+  function alDictar(dictado: string) {
+    const nuevo = unirDictado(leerVista().borradores[hilo] ?? '', dictado);
+    vista.escribirBorrador(hilo, nuevo);
+    anotarEscritura(hilo, nuevo);
   }
 
   return (
@@ -129,6 +137,7 @@ export function Redactor({ hilo, camaraId = null, invitacion }: Props) {
           onKeyDown={alTeclear}
           enterKeyHint="send"
         />
+        <BotonMicrofono alDictar={alDictar} etiqueta={`Dictarle a ${nombre}`} className="redactor__microfono" />
         <button type="submit" className="redactor__mandar" disabled={!puedeMandar} aria-label="Mandar" title="Mandar">
           <IconoEnviar tamano={20} />
         </button>

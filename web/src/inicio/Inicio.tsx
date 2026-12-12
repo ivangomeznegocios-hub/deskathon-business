@@ -8,6 +8,7 @@ import { acciones, useSesion } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 import { urlCorta } from '../ui/formato';
 import { IconoEnlace } from '../ui/iconos';
+import { BotonMicrofono, HAY_MICROFONO, unirDictado } from '../ui/Microfono';
 import { detectarEnlaces } from './enlaces';
 
 export const EJEMPLOS = ['Vendo pasteles para bodas', 'Vendo guitarras en línea', 'Hago consultoría', 'Impresión 3D'];
@@ -24,8 +25,7 @@ function mostrarSiNoSeVe(el: HTMLElement | null): void {
   if (!caja) return;
   const falta = el.getBoundingClientRect().bottom - caja.getBoundingClientRect().bottom + 16;
   if (falta <= 0) return;
-  const quieto = document.documentElement.classList.contains('modo-tranquilo') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  caja.scrollBy({ top: falta, behavior: quieto ? 'auto' : 'smooth' });
+  caja.scrollBy({ top: falta, behavior: 'smooth' });
 }
 
 export function Inicio() {
@@ -75,25 +75,36 @@ export function Inicio() {
             <label className="inicio__etiqueta" htmlFor={`${id}-frase`}>
               ¿A qué se dedica tu negocio?
             </label>
-            <textarea
-              id={`${id}-frase`}
-              className="campo inicio__campo"
-              rows={4}
-              value={texto}
-              disabled={llamando}
-              aria-describedby={`${id}-ayuda`}
-              aria-invalid={falta && !texto.trim() ? true : undefined}
-              placeholder="Ej.: Vendo pasteles para bodas en Puebla, se llama Dulce Lupita. Mi Instagram es instagram.com/dulcelupita"
-              onChange={(e) => {
-                setTexto(e.target.value);
-                if (falta) setFalta(false);
-              }}
-              onKeyDown={alTeclear}
-            />
+            <div className="campo-voz">
+              <textarea
+                id={`${id}-frase`}
+                className="campo inicio__campo"
+                rows={4}
+                value={texto}
+                disabled={llamando}
+                aria-describedby={`${id}-ayuda`}
+                aria-invalid={falta && !texto.trim() ? true : undefined}
+                placeholder="Ej.: Vendo pasteles para bodas en Puebla, se llama Dulce Lupita. Mi Instagram es instagram.com/dulcelupita"
+                onChange={(e) => {
+                  setTexto(e.target.value);
+                  if (falta) setFalta(false);
+                }}
+                onKeyDown={alTeclear}
+              />
+              <BotonMicrofono
+                className="campo-voz__microfono"
+                etiqueta="Dictar a qué se dedica tu negocio"
+                disabled={llamando}
+                alDictar={(dictado) => {
+                  setTexto((t) => unirDictado(t, dictado));
+                  setFalta(false);
+                }}
+              />
+            </div>
             <p className="inicio__ayuda" id={`${id}-ayuda`}>
               {falta && !texto.trim()
                 ? 'Escríbeme aunque sea una frase de lo que vendes, o toca un ejemplo.'
-                : 'Escríbelo como se lo contarías a un amigo. Si tienes redes, página o Google Maps, pega los enlaces aquí mismo.'}
+                : `${HAY_MICROFONO ? 'Escríbelo o díctalo con el micrófono' : 'Escríbelo'} como se lo contarías a un amigo. Si tienes redes, página o Google Maps, pega los enlaces aquí mismo.`}
             </p>
 
             {enlaces.length > 0 && (

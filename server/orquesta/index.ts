@@ -11,17 +11,24 @@
  * Dueño: coordinador.
  */
 import { CATALOGO, ENTREGABLES_PUBLICABLES, TITULO_ENTREGABLE, elementoDe, elementosPara, type ElementoCatalogo, type PerfilParaCatalogo } from '../../shared/catalogo';
+import { createHash } from 'node:crypto';
 import {
   ELENCO,
   esRama,
   type AccionCamara,
   type AccionEntregable,
+  type Activo,
   type ArchivoRef,
+  type BotonRapido,
+  type PeticionDueno,
   type Camara,
   type ClaveRama,
   type Entregable,
   type Evidencia,
   type Hallazgo,
+  type MensajeVisible,
+  type Tarea,
+  type TipoActivo,
   type TipoEntregable,
 } from '../../shared/contrato';
 import { camaraEsperaConstruccion } from '../../shared/reglas';
@@ -38,18 +45,22 @@ import {
   kitDe,
   leerFila,
   leerVersion,
+  limpiarEnlace,
   mutar,
   noExiste,
   nucleo,
   nuevoId,
+  ponerTareas,
   publicarVersion,
   refDeArchivo,
   registrarAprobacion,
+  tipoDeEnlace,
   type FilaCompleta,
+  type Mutacion,
 } from '../nucleo';
 import { validarHallazgo } from '../nucleo/evidencia';
 import { mezclarKit } from '../nucleo/kit';
-import { MAX_INTENTOS, despachar, encolar, origenPropio } from '../trabajos';
+import { MAX_INTENTOS, despachar, encolar, origenPropio, revisionesEnEspera } from '../trabajos';
 import {
   ErrorSinEvidencia,
   type Constructora,
@@ -58,8 +69,10 @@ import {
   type ContextoRevision,
   type DecisionHormiga,
   type EntornoTrabajo,
+  type FilaNegocio,
   type KitMarca,
   type ManejadorTrabajo,
+  type OpcionesLlamado,
   type Orquesta,
   type ResultadoConstruccion,
   type Revisora,
@@ -72,13 +85,28 @@ interface Conexiones {
   revisoraDe(hormiga: ClaveRama): Revisora | null;
   constructoraDe(tipo: TipoEntregable): Constructora | null;
   inspeccionar(e: { ctx: ContextoConstruccion; resultado: ResultadoConstruccion }): Promise<Veredicto | null>;
+  /** Presentación de cada hormiguita al llamarla (carril B: server/platica/presentacion.ts). null = la de respaldo. */
+  presentacionDe(hormiga: ClaveRama, negocio: FilaNegocio, activos: Activo[]): { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null } | null;
 }
 
 let conexiones: Conexiones = {
   revisoraDe: () => null,
   constructoraDe: () => null,
   inspeccionar: async () => null,
+  presentacionDe: () => null,
 };
+
+/** La presentación que manda la Gerenta, o la de la plática, o (si nada) la de respaldo. Nunca lanza. */
+function presentacionPara(hormiga: ClaveRama, fila: FilaCompleta, dada?: DecisionHormiga['presentacion']): DecisionHormiga['presentacion'] {
+  if (dada?.texto?.trim()) return dada;
+  try {
+    const p = conexiones.presentacionDe(hormiga, filaNegocio(fila.estado, fila.perfil), fila.estado.activos);
+    if (p?.texto?.trim()) return { texto: p.texto, botones: p.botones ?? [], pide: p.pide ?? null };
+  } catch (e) {
+    console.error('[orquesta] no salió la presentación de la plática; va la de respaldo', e);
+  }
+  return undefined;
+}
 
 export function conectar(c: Partial<Conexiones>): void {
   conexiones = { ...conexiones, ...c };
@@ -133,6 +161,44 @@ const entre0y1 = (n: number) => Math.min(0.98, Math.max(0.02, n));
 function perfilParaCatalogo(fila: FilaCompleta): PerfilParaCatalogo {
   const n = fila.estado.negocio;
   return { tipo: n.tipo, cliente: n.cliente, atiendeEnZona: !!fila.perfil.atiendeEnZona || fila.estado.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si') };
+}
+
+/* ───────────── Datos con los que revisó cada hormiguita ───────────── */
+
+const REDES_SOCIALES: TipoActivo[] = ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'x', 'pinterest'];
+
+/** Qué activos le importan a cada rama para su revisión (si cambian, su revisión quedó vieja). */
+const ACTIVOS_QUE_LEE: Record<ClaveRama, TipoActivo[]> = {
+  marca: ['sitio', ...REDES_SOCIALES],
+  redes: ['sitio', 'whatsapp', ...REDES_SOCIALES],
+  visibilidad: ['sitio', 'google_maps', 'whatsapp', ...REDES_SOCIALES],
+  infraestructura: ['sitio', 'whatsapp', 'marketplace', ...REDES_SOCIALES],
+  publicidad: ['sitio', 'instagram', 'facebook', 'tiktok', 'youtube'],
+};
+
+const limpio = (t: string | null | undefined) => (t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Huella de lo que sabía una rama al revisar: sus activos confirmados y los datos básicos que usa. Si al cerrar
+ * la apertura la huella cambió (llegó un dato tarde), esa rama vuelve a revisar lo que todavía no se construye.
+ */
+export function huellaDeRevision(hormiga: ClaveRama, fila: FilaCompleta): string {
+  const n = fila.estado.negocio;
+  const p = fila.perfil;
+  const tipos = ACTIVOS_QUE_LEE[hormiga];
+  const activos = fila.estado.activos
+    .filter((a) => a.confirmado === 'si' && tipos.includes(a.tipo))
+    .map((a) => a.url.toLowerCase().replace(/^https?:\/\/(www\.|m\.)?/, '').replace(/\/+$/, ''))
+    .sort();
+  const whatsapp = (n.whatsapp ?? '').replace(/\D/g, '').slice(-10);
+  const datos: Record<ClaveRama, string[]> = {
+    marca: [limpio(n.nombre), limpio(n.giro)],
+    redes: [limpio(n.nombre), limpio(n.giro), limpio(n.ciudad)],
+    visibilidad: [limpio(n.nombre), limpio(n.giro), limpio(n.ciudad), n.tipo ?? '', whatsapp, limpio(p.telefono), limpio(p.direccion)],
+    infraestructura: [limpio(n.nombre), limpio(n.giro), limpio(n.ciudad), whatsapp, limpio(p.telefono)],
+    publicidad: [limpio(n.nombre), limpio(n.giro), limpio(n.ciudad), n.tipo ?? '', n.cliente ?? ''],
+  };
+  return createHash('sha256').update(JSON.stringify([activos, datos[hormiga]])).digest('hex').slice(0, 16);
 }
 
 /** La cámara principal y las que comparten su solución. */
@@ -252,6 +318,14 @@ export const manejarRevisar: ManejadorTrabajo = async (trabajo, entorno) => {
   if (objetivo.length === 0) {
     await orquesta.recalcular(id);
     return;
+  }
+
+  // Con qué datos revisa: si al cerrar la apertura cambiaron, se vuelve a revisar (ver `refrescarRevisiones`).
+  if (!pedidas || trabajo.datos.refresco) {
+    const huella = huellaDeRevision(hormiga, fila);
+    await mutar(id, (m) => {
+      m.interno.huellas = { ...((m.interno.huellas ?? {}) as Record<string, string>), [hormiga]: huella };
+    });
   }
 
   const previas = new Map(objetivo.map((c) => [c.clave, c]));
@@ -406,11 +480,23 @@ function dependenciasListas(elemento: ElementoCatalogo, camaras: Camara[]): bool
   return true;
 }
 
-/** Encola lo que ya se puede construir, en orden de ataque. Se llama después de cada revisión, construcción o decisión del dueño. */
+/**
+ * Encola lo que ya se puede construir, en orden de ataque. Se llama después de cada revisión, construcción o
+ * decisión del dueño. Mientras la Gerenta sigue en la apertura (etapa `platica`, llamado temprano) no se
+ * construye nada: las soluciones esperan a que el dueño termine de confirmar lo suyo. Tampoco se construye lo
+ * que tiene una revisión nueva esperando turno (saldría con datos viejos).
+ */
 export async function planificarConstrucciones(negocioId: string): Promise<void> {
   const fila = await leerFila(negocioId);
   if (!fila) return;
+  if (fila.estado.negocio.etapa === 'platica') return;
   const { camaras, entregables } = fila.estado;
+  const enEspera = await revisionesEnEspera(negocioId);
+  const porRevisar = (c: Camara) => {
+    if (!enEspera.has(c.hormiga)) return false;
+    const lista = enEspera.get(c.hormiga);
+    return lista === null || lista === undefined || lista.has(c.id) || lista.has(c.clave);
+  };
   const listas: Camara[] = [];
   const vistos = new Set<string>();
   for (const c of camaras) {
@@ -420,6 +506,7 @@ export async function planificarConstrucciones(negocioId: string): Promise<void>
     const principal = camaras.find((x) => x.clave === clave);
     const elemento = elementoDe(clave);
     if (!principal || !elemento?.solucion) continue;
+    if (grupoDe(clave, camaras).some(porRevisar)) continue;
     // Si ya existe una versión hecha, esta cámara espera al dueño (no se rehace sola).
     if (c.entregableId && entregables.some((e) => e.id === c.entregableId && e.version > 0)) continue;
     if (!dependenciasListas(elemento, camaras)) continue;
@@ -560,6 +647,7 @@ export const manejarConstruir: ManejadorTrabajo = async (trabajo, entorno) => {
     opcionElegida: opcion,
     hilo: fila.estado.mensajes.filter((x) => x.hilo === hormiga),
     otros,
+    tareas: (fila.estado.tareas ?? []).filter((t) => idsGrupo.has(t.camaraId)),
   };
 
   let resultado: ResultadoConstruccion;
@@ -638,6 +726,9 @@ export const manejarConstruir: ManejadorTrabajo = async (trabajo, entorno) => {
         if (m.camara(cid)?.estado === 'omitido') m.ponerCamara(cid, { etiqueta: null, progreso: null, entregableId });
         else m.ponerCamara(cid, { estado: 'esperando_visto_bueno', etiqueta: null, progreso: null, entregableId });
       }
+      // Sus recomendaciones como tareas dentro de la habitación (acuerdo D), en la cámara principal.
+      const principalAhora = m.camara(principal0.id);
+      if (principalAhora && Array.isArray(resultado.tareas) && resultado.tareas.length > 0) ponerTareas(m, principalAhora, resultado.tareas);
       m.ponerHormiga(hormiga, { etiqueta: null });
       m.recalcular();
     },
@@ -721,8 +812,37 @@ export async function accionEntregable(negocioId: string, entregableId: string, 
   await planificarConstrucciones(negocioId);
 }
 
+/**
+ * "Dar por terminada" (acuerdo C). Con una solución lista para ver equivale a "Me gusta"; sin ella, la habitación
+ * pasa a `listo` con `finalizada: true` (conserva su color: no infla la calificación).
+ */
+async function finalizarCamara(negocioId: string, camaraId: string): Promise<void> {
+  const fila = await leerFila(negocioId);
+  if (!fila) throw noExiste();
+  const c = fila.estado.camaras.find((x) => x.id === camaraId) ?? fila.estado.camaras.find((x) => x.clave === camaraId);
+  if (!c) throw new ErrorNucleo('no_existe', 'No encontramos esa parte del hormiguero.', 404);
+  if (c.estado === 'listo') return;
+  if (c.estado === 'construyendo') throw new ErrorNucleo('aun_no', 'Todavía la estoy armando. En cuanto esté lista, la puedes dar por terminada.', 409);
+  const e = c.entregableId ? fila.estado.entregables.find((x) => x.id === c.entregableId) : undefined;
+  if (e && e.version > 0 && e.estado !== 'construyendo' && e.estado !== 'en_revision' && (c.estado === 'esperando_visto_bueno' || c.estado === 'omitido')) {
+    await accionEntregable(negocioId, e.id, { accion: 'me_gusta' });
+    return;
+  }
+  await mutar(negocioId, (m) => {
+    const actual = m.camara(c.id);
+    if (!actual || actual.estado === 'listo' || actual.estado === 'construyendo') return;
+    // Lo que la hormiguita le pedía para esta habitación ya no hace falta.
+    m.ponerCamara(actual.id, { estado: 'listo', finalizada: true, etiqueta: null, progreso: null, necesita: null });
+    m.recalcular();
+  });
+  await registrarAprobacion(negocioId, { accion: 'finalizar_camara', comentario: c.id });
+  await planificarConstrucciones(negocioId);
+}
+
 export async function accionCamara(negocioId: string, camaraId: string, a: AccionCamara): Promise<void> {
-  if (a.accion !== 'omitir' && a.accion !== 'retomar') throw new ErrorNucleo('accion_desconocida', 'No entendí qué querías hacer con esto.', 400);
+  const accion = (a as { accion?: unknown } | null)?.accion;
+  if (accion !== 'omitir' && accion !== 'retomar' && accion !== 'finalizar') throw new ErrorNucleo('accion_desconocida', 'No entendí qué querías hacer con esto.', 400);
+  if (a.accion === 'finalizar') return finalizarCamara(negocioId, camaraId);
   let revisar: Camara | null = null;
   let saltoPeticion: { hilo: ClaveRama; camaraId: string } | null = null;
   await mutar(negocioId, (m) => {
@@ -739,12 +859,13 @@ export async function accionCamara(negocioId: string, camaraId: string, a: Accio
         for (const x of m.estado.camaras) if (x.hormiga === c.hormiga && x.necesita) m.ponerCamara(x.id, { necesita: null });
         if (ultimo && ultimo.autor === 'hormiga' && (ultimo.pide != null || ultimo.botones.length > 0)) saltoPeticion = { hilo: c.hormiga, camaraId: c.id };
       } else m.ponerCamara(c.id, { estado: 'omitido', etiqueta: null, progreso: null });
-    } else if (c.estado === 'omitido') {
+    } else if (c.estado === 'omitido' || (c.estado === 'listo' && c.finalizada)) {
+      // Retomar también deshace un "Dar por terminada".
       const entregable = c.entregableId ? m.estado.entregables.find((e) => e.id === c.entregableId) : undefined;
-      if (entregable && entregable.version > 0) m.ponerCamara(c.id, { estado: entregable.estado === 'aprobado' || entregable.estado === 'publicado' ? 'listo' : 'esperando_visto_bueno' });
-      else if (c.semaforo) m.ponerCamara(c.id, { estado: 'semaforo', entregableId: null });
+      if (entregable && entregable.version > 0) m.ponerCamara(c.id, { estado: entregable.estado === 'aprobado' || entregable.estado === 'publicado' ? 'listo' : 'esperando_visto_bueno', finalizada: false });
+      else if (c.semaforo) m.ponerCamara(c.id, { estado: 'semaforo', entregableId: null, finalizada: false });
       else {
-        m.ponerCamara(c.id, { estado: 'por_revisar' });
+        m.ponerCamara(c.id, { estado: 'por_revisar', finalizada: false });
         revisar = c;
       }
     }
@@ -759,10 +880,113 @@ export async function accionCamara(negocioId: string, camaraId: string, a: Accio
   await planificarConstrucciones(negocioId);
 }
 
+/** Dirección de su cuenta a partir de lo que escribió al marcar la tarea ("@dulcelupita" o un enlace). */
+export function enlaceDeRespuesta(respuesta: string, red: TipoActivo | null): string | null {
+  const t = respuesta.trim();
+  const usuario = /^@?([\w.]{2,40})$/.exec(t)?.[1];
+  if (usuario && red) {
+    const base: Partial<Record<TipoActivo, string>> = {
+      instagram: `https://www.instagram.com/${usuario}/`,
+      tiktok: `https://www.tiktok.com/@${usuario}`,
+      facebook: `https://www.facebook.com/${usuario}`,
+      youtube: `https://www.youtube.com/@${usuario}`,
+      x: `https://x.com/${usuario}`,
+      pinterest: `https://www.pinterest.com/${usuario}/`,
+    };
+    return base[red] ?? null;
+  }
+  if (/\s/.test(t) || !t.includes('.')) return null;
+  return limpiarEnlace(t);
+}
+
+/**
+ * Después de que el dueño decide una tarea. Si dijo "Ya lo hice" y dejó su usuario o enlace (p. ej. abrió su
+ * TikTok), esa cuenta queda como suya (activo confirmado) para todo lo que sigue.
+ */
+export async function alCambiarTarea(negocioId: string, tarea: Tarea): Promise<void> {
+  if (tarea.estado === 'hecha' && tarea.respuesta && tarea.pide === 'enlace') {
+    const url = enlaceDeRespuesta(tarea.respuesta, tarea.red);
+    if (url) {
+      const tipo = tipoDeEnlace(url);
+      await nucleo.proponerActivo(negocioId, { tipo: tipo === 'sitio' && tarea.red ? tarea.red : tipo, url, origen: 'dueno' }).catch(() => undefined);
+    }
+  }
+}
+
+/* ═══════════════════════════ Llamado temprano y presentaciones ═══════════════════════════ */
+
+/**
+ * Presentación de respaldo (acuerdo B) para cuando la Gerenta no manda una (o el dueño la activa a mano):
+ * dos frases, qué hace y qué pedirle, sin pregunta.
+ */
+export const PRESENTACION_DE_RESPALDO: Record<ClaveRama, string> = {
+  marca: '¡Hola! Soy Marca: reviso tu logo, tus colores y cómo te presentas, y te los dejo listos para usar. Si quieres cambiar algo de tu imagen, pídemelo a mí.',
+  redes: '¡Hola! Soy Redes: reviso tus redes sociales y te dejo listas las publicaciones de tu semana. Si quieres algo para tus redes, pídemelo a mí.',
+  visibilidad: '¡Hola! Soy Visibilidad: reviso cómo te encuentran en Google y en los mapas, y te dejo lista tu ficha. Si quieres que te encuentren más, pídemelo a mí.',
+  publicidad: '¡Hola! Soy Publicidad: reviso si tienes anuncios y te dejo listos los que te convienen. Si quieres anunciarte, pídemelo a mí.',
+  infraestructura: '¡Hola! Soy Infraestructura: reviso tu página, tu WhatsApp y tus enlaces, y te dejo lista tu página. Si quieres cambiar algo de tu página, pídemelo a mí.',
+};
+
+/**
+ * Guarda la presentación en su hilo (marcada con `presentacion: true`), si todavía no tiene una. Dentro de una
+ * mutación. Lo normal es que sea su primer mensaje; si se llamó temprano y su revisión ya escribió algo, la
+ * presentación llega después y la interfaz la reconoce por su marca.
+ */
+function presentar(m: Mutacion, hormiga: ClaveRama, p: DecisionHormiga['presentacion']): void {
+  if (m.estado.mensajes.some((x) => x.hilo === hormiga && x.presentacion)) return;
+  const texto = p?.texto?.trim() || PRESENTACION_DE_RESPALDO[hormiga];
+  const botones = (p?.botones ?? []).filter((b) => b && b.texto?.trim() && b.valor?.trim()).slice(0, 4);
+  const mensaje: MensajeVisible = {
+    id: nuevoId(10, 'men-'),
+    hilo: hormiga,
+    autor: 'hormiga',
+    texto: texto.slice(0, 600),
+    botones,
+    tarjetas: [],
+    adjuntos: [],
+    pide: p?.texto?.trim() ? (p.pide ?? null) : null,
+    camaraId: null,
+    creadoEn: ahora(),
+    presentacion: true,
+  };
+  m.emitir('mensaje.guardado', mensaje);
+}
+
+/**
+ * Vuelve a revisar lo que se revisó con datos viejos (llegó un dato tarde: el dueño confirmó su página, sus redes,
+ * su ciudad…). Solo las ramas cuya huella cambió, y solo sus cámaras que todavía no tienen solución en obra ni
+ * lista (lo ya construido espera al dueño; con "Hazlo de nuevo" sale con lo nuevo). Devuelve las ramas que
+ * vuelven a revisar.
+ */
+export async function refrescarRevisiones(negocioId: string): Promise<ClaveRama[]> {
+  const fila = await leerFila(negocioId);
+  if (!fila) return [];
+  const huellas = (fila.interno.huellas ?? {}) as Record<string, string>;
+  const enEspera = await revisionesEnEspera(negocioId);
+  const pedidos: { hormiga: ClaveRama; camaras: Camara[] }[] = [];
+  for (const h of fila.estado.hormigas) {
+    if (!h.activada || !esRama(h.clave)) continue;
+    const vieja = huellas[h.clave];
+    if (!vieja || vieja === huellaDeRevision(h.clave, fila)) continue;
+    if (enEspera.get(h.clave) === null) continue; // ya va a revisar todo con lo nuevo
+    const camaras = fila.estado.camaras.filter((c) => c.hormiga === h.clave && c.estado === 'semaforo' && !c.entregableId);
+    if (camaras.length > 0) pedidos.push({ hormiga: h.clave, camaras });
+  }
+  if (pedidos.length === 0) return [];
+  await mutar(negocioId, (m) => {
+    for (const p of pedidos) for (const c of p.camaras) if (m.camara(c.id)?.estado === 'semaforo') m.ponerCamara(c.id, { estado: 'revisando', etiqueta: 'Revisando con lo nuevo…', progreso: 0.2 });
+    m.recalcular();
+  });
+  for (const p of pedidos) await encolar({ negocioId, tipo: 'revisar', hormiga: p.hormiga, datos: { camaras: p.camaras.map((c) => c.clave), refresco: true } }, { despachar: false });
+  await despachar(negocioId);
+  return pedidos.map((p) => p.hormiga);
+}
+
 /* ═══════════════════════════ La orquesta pública (firma `Orquesta`) ═══════════════════════════ */
 
 export const orquesta: Orquesta = {
-  async activarHormigas(negocioId, decisiones) {
+  async activarHormigas(negocioId, decisiones, o?: OpcionesLlamado) {
+    const temprano = !!o?.temprano || o?.cerrarApertura === false;
     const fila = await leerFila(negocioId);
     if (!fila) throw noExiste();
     const perfil = perfilParaCatalogo(fila);
@@ -770,30 +994,51 @@ export const orquesta: Orquesta = {
     const lista: DecisionHormiga[] = [];
     for (const d of decisiones ?? []) {
       if (!d || !esRama(d.hormiga) || vistas.has(d.hormiga)) continue;
+      // Un "no" temprano todavía no descarta a nadie: eso lo decide el cierre de la apertura.
+      if (temprano && !d.activar) continue;
       vistas.add(d.hormiga);
       lista.push(d);
     }
-    if (lista.length === 0) return;
+    if (lista.length === 0 && temprano) return;
+    // Cierra la apertura solo si la etapa sigue en la plática (llamar después, p. ej. desde el resumen, no la regresa).
+    const cierra = !temprano;
 
-    await mutar(negocioId, (m) => {
-      if (m.estado.negocio.etapa === 'platica') m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'llamado' });
-      actividadFijada(negocioId, 'gerenta');
-      if ((m.estado.actividad.gerenta ?? null) !== null) m.emitir('hilo.actividad', { hilo: 'gerenta', texto: null });
-      m.recalcular();
-    });
+    if (cierra) {
+      await mutar(negocioId, (m) => {
+        if (m.estado.negocio.etapa === 'platica') m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'llamado' });
+        actividadFijada(negocioId, 'gerenta');
+        if ((m.estado.actividad.gerenta ?? null) !== null) m.emitir('hilo.actividad', { hilo: 'gerenta', texto: null });
+        m.recalcular();
+      });
+    }
 
-    const pausa = PAUSA_LLAMADO();
+    const pausa = temprano ? 0 : PAUSA_LLAMADO();
     const llamadas: { hormiga: ClaveRama; elementos: ElementoCatalogo[] }[] = [];
     for (const d of lista) {
       const elementos = d.activar ? elementosDelTunel(d.hormiga, perfil, d.elementos) : [];
       const entra = d.activar && elementos.length > 0;
+      // Su presentación se arma antes (fuera del candado del negocio) con lo que ya se sabe. En un llamado
+      // temprano solo entra si la Gerenta la manda: si no, se guarda al cerrar la apertura, cuando ya se sabe más
+      // (así no pregunta lo que el dueño confirma después, p. ej. lo que está en su página).
+      const presentacion = d.activar ? (temprano ? (d.presentacion?.texto?.trim() ? d.presentacion : undefined) : presentacionPara(d.hormiga, fila, d.presentacion)) : undefined;
+      const presentarAhora = d.activar && (!temprano || !!presentacion);
       const cambio = await mutar(negocioId, (m) => {
         const h = m.hormiga(d.hormiga);
-        if (h.activada) return false; // ya estaba trabajando
+        if (h.activada) {
+          // Ya estaba trabajando (llamada temprano): si aún no se presentó, se presenta ahora.
+          if (presentarAhora) {
+            presentar(m, d.hormiga, presentacion);
+            m.recalcular();
+          }
+          return false;
+        }
         const motivo = d.motivo?.trim() || (entra ? `Para ayudarte con ${ELENCO[d.hormiga].area.toLowerCase()}.` : `Hoy no llamamos a ${ELENCO[d.hormiga].nombre}.`);
         if (entra) {
           const orden = m.estado.hormigas.filter((x) => x.activada && x.clave !== 'gerenta').length;
           m.ponerHormiga(d.hormiga, { activada: true, motivo, estado: 'trabajando', progreso: 0, etiqueta: null, orden }, 'hormiga.llamada');
+          // Su presentación va primero en su hilo, antes de que empiece a revisar (acuerdo B).
+          if (presentarAhora) presentar(m, d.hormiga, presentacion);
+          m.recalcular();
           return true;
         }
         m.ponerHormiga(d.hormiga, { activada: false, motivo, estado: null, progreso: null, etiqueta: null, orden: null }, 'hormiga.descartada');
@@ -810,13 +1055,30 @@ export const orquesta: Orquesta = {
 
     await mutar(negocioId, (m) => {
       const etapa = m.estado.negocio.etapa;
-      if ((etapa === 'platica' || etapa === 'llamado') && m.estado.camaras.length > 0) m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
+      if (cierra && (etapa === 'platica' || etapa === 'llamado') && m.estado.camaras.length > 0) m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
       m.recalcular();
     });
     // Primero revisan las ramas que leen redes y Google; las demás reutilizan esas lecturas ya guardadas.
     const turno = (h: ClaveRama) => ORDEN_REVISION.indexOf(h);
     for (const l of llamadas.slice().sort((a, b) => turno(a.hormiga) - turno(b.hormiga))) await encolar({ negocioId, tipo: 'revisar', hormiga: l.hormiga }, { despachar: false });
     await despachar(negocioId);
+    if (cierra) {
+      // Las que se llamaron temprano y todavía no se presentan, se presentan ahora (con lo que ya se sabe).
+      const ahoraFila = await leerFila(negocioId);
+      if (ahoraFila) {
+        const faltan = ahoraFila.estado.hormigas.filter((h) => h.activada && esRama(h.clave) && !ahoraFila.estado.mensajes.some((x) => x.hilo === h.clave && x.presentacion));
+        const lista = faltan.map((h) => ({ hormiga: h.clave as ClaveRama, p: presentacionPara(h.clave as ClaveRama, ahoraFila, undefined) }));
+        if (lista.length > 0) {
+          await mutar(negocioId, (m) => {
+            for (const x of lista) presentar(m, x.hormiga, x.p);
+            m.recalcular();
+          });
+        }
+      }
+      // Lo que se revisó temprano con datos que ya cambiaron se revisa otra vez; luego arranca lo que se puede construir.
+      await refrescarRevisiones(negocioId);
+      await planificarConstrucciones(negocioId);
+    }
   },
 
   async activarAMano(negocioId, hormiga) {
@@ -826,11 +1088,13 @@ export const orquesta: Orquesta = {
     if (fila.estado.hormigas.find((h) => h.clave === hormiga)?.activada) return;
     const elementos = elementosDelTunel(hormiga, perfilParaCatalogo(fila));
     if (elementos.length === 0) throw new ErrorNucleo('sin_trabajo', `Por ahora ${ELENCO[hormiga].nombre} no tiene nada que revisar en tu negocio.`, 409);
+    const presentacion = presentacionPara(hormiga, fila, undefined);
     const entro = await mutar(negocioId, (m) => {
       const h = m.hormiga(hormiga);
       if (h.activada) return false;
       const orden = m.estado.hormigas.filter((x) => x.activada && x.clave !== 'gerenta').length;
       m.ponerHormiga(hormiga, { activada: true, motivo: 'La activaste tú.', estado: 'trabajando', progreso: 0, etiqueta: null, orden }, 'hormiga.llamada');
+      presentar(m, hormiga, presentacion);
       return true;
     });
     if (!entro) return;
@@ -895,6 +1159,12 @@ export const orquesta: Orquesta = {
 
   async recalcular(negocioId) {
     await mutar(negocioId, (m) => m.recalcular());
+  },
+
+  refrescarRevisiones,
+
+  async cerrarApertura(negocioId) {
+    await orquesta.activarHormigas(negocioId, []);
   },
 };
 

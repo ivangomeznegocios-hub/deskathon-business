@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { crearArnes } from '../../arnes';
+import { LECTURAS_DEMO, crearArnes } from '../../arnes';
+import type { LecturaPerfil } from '../../tipos';
 import { diasSemanaSiguiente } from './comun';
+import { presenciaDe } from './recomendacion';
 import { CONSTRUCTORAS_REDES } from './index';
 
 const JERGAS_PROHIBIDAS = /\b(scraping|prompt|pipeline|api|deploy|token|backend|render|bug|error 500|seo|kpi|cta|engagement|funnel|roas)\b/i;
@@ -42,10 +44,26 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
 
     const tabla = res.vista.find((b) => b.tipo === 'tabla');
     expect(tabla && tabla.tipo === 'tabla' ? tabla.filas.length : 0).toBeGreaterThanOrEqual(1);
-    expect(tabla && tabla.tipo === 'tabla' ? tabla.filas.length : 0).toBeLessThanOrEqual(4);
-    expect(res.vista.some((b) => b.tipo === 'texto')).toBe(true);
-    expect(res.archivos.length).toBeGreaterThanOrEqual(1);
+    expect(tabla && tabla.tipo === 'tabla' ? tabla.filas.length : 0).toBeLessThanOrEqual(5);
+    // Punto 14: tarjetas cortas con cómo va hoy en cada red (solo con lo leído), sin nota para descargar.
+    if (tabla && tabla.tipo === 'tabla') {
+      expect(tabla.columnas).toEqual(['Red', 'Cómo vas hoy', 'Para qué te sirve', 'Qué hacer hoy']);
+      const ig = tabla.filas.find((f) => f[0] === 'Instagram');
+      expect(ig?.[1]).toMatch(/^\d+ de 100 · 1,240 seguidores/);
+      const tiktok = tabla.filas.find((f) => f[0] === 'TikTok');
+      expect(tiktok?.[1]).toBe('Aún no la tienes');
+      for (const f of tabla.filas) for (const celda of f.slice(2)) expect(celda.length).toBeLessThanOrEqual(160);
+    }
+    expect(res.vista.some((b) => b.tipo === 'texto' && /no pude ver no suma/i.test(b.texto))).toBe(true);
+    expect(res.archivos).toHaveLength(0);
+    expect(res.salidas?.descargar).toBe(false);
     expect(res.miniatura).toBeTruthy();
+    // Acuerdo D: lo que hay que hacer va como tareas, con su red para el ícono.
+    const tareas = res.tareas ?? [];
+    expect(tareas.length).toBeGreaterThanOrEqual(1);
+    expect(tareas.length).toBeLessThanOrEqual(6);
+    expect(tareas).toContainEqual(expect.objectContaining({ clave: 'abrir_tiktok', titulo: 'Abre tu cuenta de TikTok', red: 'tiktok', pide: 'enlace' }));
+    expect(tareas.some((t) => t.clave === 'publicar_instagram' && /días sin publicar/.test(t.detalle ?? ''))).toBe(true);
     expect(JERGAS_PROHIBIDAS.test(textoDeVista(res.vista))).toBe(false);
 
     // Perfil B2B debe incluir LinkedIn
@@ -68,14 +86,28 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
     expect(nombresB2B).toContain('LinkedIn');
   });
 
+  it('la presencia de cada red se califica solo con lo leído; sin lectura, sin datos', () => {
+    const hoy = new Date(2026, 11, 11);
+    expect(presenciaDe(undefined, hoy).puntos).toBeNull();
+    const ig = presenciaDe(LECTURAS_DEMO.instagram as LecturaPerfil, hoy);
+    // 47 días sin publicar (10) + 1,240 seguidores (16) + descripción (15) + sin enlace (0) + 3 publicaciones (10)
+    expect(ig).toMatchObject({ puntos: 51, vi: ['1,240 seguidores', 'llevas 47 días sin publicar'], falta: ['publicar', 'enlace'], diasSinPublicar: 47 });
+    // Con una captura, lo que no se ve no se reclama: no suma, pero tampoco se pide.
+    const captura = presenciaDe({ ...(LECTURAS_DEMO.instagram as LecturaPerfil), comoSeLeyo: 'captura', descripcion: null, enlace: null, publicaciones: [], ultimaPublicacion: null }, hoy);
+    expect(captura).toMatchObject({ puntos: 16, falta: [] });
+    // Un perfil del que no se vio nada es "sin datos", no un cero.
+    const vacio = presenciaDe({ ...(LECTURAS_DEMO.instagram as LecturaPerfil), seguidores: null, descripcion: null, enlace: null, publicaciones: [], ultimaPublicacion: null }, hoy);
+    expect(vacio.puntos).toBeNull();
+  });
+
   it('semana1 entrega calendario + 7 publicaciones con imagen PNG, texto y 3–6 hashtags, y salidas.conectar="pronto"', async () => {
     const arnes = crearArnes({ carpeta: 'F-test-redes' });
     const res = await CONSTRUCTORAS_REDES.semana1!(arnes.contextoConstruccion('semana1'));
 
     expect(res.salidas?.conectar).toBe('pronto');
-    // 7 imágenes de publicación (01-lunes… 07-domingo) + textos .txt + "Así se verá tu perfil"
+    // 7 imágenes de publicación (01-lunes… 07-domingo) + "Así se verá tu perfil"; nada como nota de texto
     expect(res.archivos.filter((a) => /^\d{2}-/.test(a.nombre) && a.mime.startsWith('image/'))).toHaveLength(7);
-    expect(res.archivos.some((a) => a.nombre.endsWith('.txt'))).toBe(true);
+    expect(res.archivos.some((a) => a.nombre.endsWith('.txt'))).toBe(false);
     expect(res.archivos.some((a) => a.nombre === 'asi-se-vera-tu-perfil.png')).toBe(true);
     expect(res.miniatura).toBeTruthy();
 
@@ -176,9 +208,38 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
     expect(JERGAS_PROHIBIDAS.test(textoDeVista(res.vista))).toBe(false);
   }, 30_000);
 
+  it('usuario_sugerido (punto 16): con usuarios distintos primero pregunta; "Así las dejo" se respeta; solo al unificar propone', async () => {
+    const lecturas = structuredClone(LECTURAS_DEMO);
+    (lecturas.facebook as LecturaPerfil).usuario = 'DulceLupitaPasteles';
+    (lecturas.facebook as LecturaPerfil).url = 'https://www.facebook.com/DulceLupitaPasteles';
+    const arnes = crearArnes({ carpeta: 'F-test-redes', lecturas });
+    const pregunta = await CONSTRUCTORAS_REDES.usuario_sugerido!(arnes.contextoConstruccion('usuario_sugerido'));
+    const opciones = pregunta.vista.find((b) => b.tipo === 'opciones');
+    expect(opciones && opciones.tipo === 'opciones' ? opciones.opciones.map((o) => o.titulo) : []).toEqual(['Así las dejo', 'Quiero unificarlas']);
+    expect(opciones && opciones.tipo === 'opciones' ? opciones.elegida : 'x').toBeNull();
+    const actuales = pregunta.vista.find((b) => b.tipo === 'campos');
+    expect(actuales && actuales.tipo === 'campos' ? actuales.campos.map((c) => `${c.etiqueta} ${c.valor}`) : []).toEqual(['Instagram @dulcelupita.demo', 'Facebook @DulceLupitaPasteles']);
+    // Antes de que decida no se propone nada ni se revisa disponibilidad.
+    expect(pregunta.vista.some((b) => b.tipo === 'tabla')).toBe(false);
+    expect(textoDeVista(pregunta.vista)).not.toMatch(/El que te propongo/);
+    expect(pregunta.tareas ?? []).toHaveLength(0);
+    expect(pregunta.salidas?.descargar).toBe(false);
+
+    const dejar = await CONSTRUCTORAS_REDES.usuario_sugerido!(arnes.contextoConstruccion('usuario_sugerido', { opcionElegida: 'dejar' }));
+    expect(textoDeVista(dejar.vista)).toMatch(/se quedan como están/);
+    expect(textoDeVista(dejar.vista)).not.toMatch(/Parece libre/);
+
+    const unificar = await CONSTRUCTORAS_REDES.usuario_sugerido!(arnes.contextoConstruccion('usuario_sugerido', { opcionElegida: 'unificar' }));
+    const propuesta = unificar.vista.find((b) => b.tipo === 'campos');
+    expect(propuesta && propuesta.tipo === 'campos' ? propuesta.campos[0].valor : '').toBe('@dulcelupita.demo');
+    expect(unificar.tareas).toContainEqual(expect.objectContaining({ titulo: 'Cambia tu usuario de Facebook a @dulcelupita.demo', red: 'facebook' }));
+    expect(unificar.vista.some((b) => b.tipo === 'aviso' && /100% seguro/.test(b.texto))).toBe(true);
+  });
+
   it('usuario_sugerido nunca afirma con certeza que un usuario está libre', async () => {
-    const arnes = crearArnes({ carpeta: 'F-test-redes' });
-    const res = await CONSTRUCTORAS_REDES.usuario_sugerido!(arnes.contextoConstruccion('usuario_sugerido'));
+    // Sin cuentas todavía: propone directo el usuario que le conviene usar al abrirlas.
+    const arnes = crearArnes({ carpeta: 'F-test-redes', lecturas: {} });
+    const res = await CONSTRUCTORAS_REDES.usuario_sugerido!(arnes.contextoConstruccion('usuario_sugerido', { activos: [] }));
 
     const tabla = res.vista.find((b) => b.tipo === 'tabla');
     expect(tabla && tabla.tipo === 'tabla' ? tabla.filas.length : 0).toBeGreaterThanOrEqual(1);
@@ -206,7 +267,20 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
     }
     const guiones = res.vista.filter((b) => b.tipo === 'guion');
     expect(guiones).toHaveLength(2);
-    expect(res.archivos.length).toBe(4); // 3 imágenes + 1 txt
+    expect(res.archivos.length).toBe(3); // 3 imágenes; los guiones se leen en la ficha, no como nota
     expect(JERGAS_PROHIBIDAS.test(textoDeVista(res.vista))).toBe(false);
-  }, 45_000);
+
+    // Punto 17: formato recomendado, la pregunta de salir a cuadro y el aviso de grabarse aquí mismo.
+    const pregunta = res.vista.find((b) => b.tipo === 'opciones');
+    expect(pregunta && pregunta.tipo === 'opciones' ? pregunta.pregunta : '').toBe('¿Quieres salir a cuadro?');
+    expect(res.vista.some((b) => b.tipo === 'campos' && b.campos.some((c) => c.etiqueta === 'Formato'))).toBe(true);
+    expect(res.vista.some((b) => b.tipo === 'aviso' && /Muy pronto vas a poder grabarte aquí mismo/.test(b.texto))).toBe(true);
+    // Si prefiere no salir, ninguna escena lo pone a cuadro.
+    const sinCara = await CONSTRUCTORAS_REDES.historias_guiones!(arnes.contextoConstruccion('historias_guiones', { opcionElegida: 'sin_cara' }));
+    const escenas = sinCara.vista.flatMap((b) => (b.tipo === 'guion' ? b.escenas : []));
+    expect(escenas.length).toBeGreaterThanOrEqual(3);
+    for (const e of escenas) expect(e.seVe).not.toMatch(/(^|\s)tú(\s|,)|a cuadro|sonrisa|saludando/i);
+    const elegida = sinCara.vista.find((b) => b.tipo === 'opciones');
+    expect(elegida && elegida.tipo === 'opciones' ? elegida.elegida : null).toBe('sin_cara');
+  }, 60_000);
 });

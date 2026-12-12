@@ -361,3 +361,254 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ═══════════════ Vuelta del dueño (A5): la ficha en tres pasos ═══════════════ */
+
+.ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pasos-ficha {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pasos-ficha__paso {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  min-height: 62px;
+  padding: 7px 4px 8px;
+  border: 1.5px solid var(--borde);
+  border-radius: 14px;
+  background: var(--tarjeta);
+  color: var(--texto-2);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.15;
+  text-align: center;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion);
+}
+.pasos-ficha__paso:hover {
+  border-color: #cfb89f;
+}
+.pasos-ficha__paso--actual,
+.pasos-ficha__paso--actual:hover {
+  border-color: var(--color-hormiga, var(--gerenta));
+  background: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 12%, white);
+  color: var(--texto);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 22%, transparent);
+}
+.pasos-ficha__paso--visto {
+  color: var(--texto);
+}
+.pasos-ficha__numero {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #ede3d6;
+  color: var(--texto);
+  font-family: var(--fuente-numero);
+  font-weight: var(--peso-numero);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.pasos-ficha__paso--actual .pasos-ficha__numero {
+  background: var(--texto);
+  color: #fffdf9;
+}
+.pasos-ficha__paso--visto .pasos-ficha__numero {
+  background: #16a34a;
+  color: #fff;
+}
+.pasos-ficha__texto {
+  overflow-wrap: anywhere;
+}
+.app--amplio .pasos-ficha__paso {
+  font-size: 14px;
+}
+.paso-ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: aparecer-suave 240ms ease-out;
+}
+.pasos-ficha__nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pasos-ficha__siguiente {
+  margin-left: auto;
+}
+.ficha__platica {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borde);
+}
+.ficha__platica-titulo {
+  margin: 0;
+  font-weight: 800;
+  font-size: 15px;
+}
+.ficha__platica .redactor {
+  padding: 0;
+}
+.ficha__propuesta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-weight: var(--peso-titulo);
+  font-size: 17px;
+  line-height: 1.25;
+}
+.ficha__gusta {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #78350f;
+  font-family: var(--fuente);
+  font-size: 14px;
+  font-weight: 800;
+}
+.ficha__detalle {
+  padding-top: 2px;
+  border-top: 1px dashed var(--borde);
+}
+.ficha__texto .plegado__texto {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* La estrella grande: habitación terminada */
+.terminada {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fffbea 0%, #fef3c7 100%);
+  border: 2px solid #f5d77a;
+  animation: brinco 520ms ease-out;
+}
+.terminada__estrella {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: #fde68a;
+  color: #ca8a04;
+  animation: brillo 2.4s ease-in-out infinite;
+}
+.terminada__titulo {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-weight: var(--peso-titulo);
+  font-size: 21px;
+  line-height: 1.15;
+  color: #713f12;
+}
+.terminada__texto {
+  margin: 3px 0 0;
+  font-size: 15px;
+  color: #78350f;
+}
+@keyframes brillo {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 4px #fffbea,
+      0 0 8px rgba(234, 179, 8, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px #fffbea,
+      0 0 24px rgba(234, 179, 8, 0.75);
+  }
+}
+.boton--estrella svg {
+  color: #fde68a;
+}
+.acciones__leyenda--estrella::before {
+  width: 14px;
+  height: 14px;
+  color: #ca8a04;
+  clip-path: polygon(50% 0, 62% 35%, 100% 38%, 70% 60%, 80% 100%, 50% 77%, 20% 100%, 30% 60%, 0 38%, 38% 35%);
+  opacity: 1;
+}
+
+/* Lo que encontré: frase grande, evidencia a la vista con su miniatura */
+.hallazgo__resumen {
+  flex: 1;
+  min-width: 0;
+}
+.hallazgo__resumen .plegado__texto {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.hallazgo__mas .desplegable__boton {
+  font-size: 14px;
+}
+.evidencia {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+.evidencia__textos {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.evidencia__miniatura {
+  flex: none;
+  width: 92px;
+  height: 92px;
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+.evidencia__miniatura img,
+.evidencia__miniatura .imagen-respaldo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.evidencia__tuyo {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fde9c6;
+  border: 2px solid #f4d39a;
+}
+.evidencia__cita .plegado__texto {
+  padding-left: 10px;
+  border-left: 3px solid var(--borde);
+  font-size: 15px;
+}

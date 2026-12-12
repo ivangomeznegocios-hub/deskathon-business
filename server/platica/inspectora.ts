@@ -8,18 +8,22 @@ import type { BloqueVista, TipoEntregable } from '../../shared/contrato';
 import type { ParteIA, Veredicto } from '../ia/tipos';
 import type { ContextoConstruccion, Lecturas, ResultadoConstruccion } from '../tipos';
 
-/** Qué revisar en cada tipo de entregable, además de las reglas de siempre. */
-export const RUBRICAS: Record<TipoEntregable, string> = {
+/**
+ * Qué revisar en cada tipo de entregable, además de las reglas de siempre. Parcial a propósito: cuando el
+ * contrato sume un tipo nuevo, aquí no se rompe nada (sin rúbrica propia se revisa con las reglas de siempre
+ * y con la que mande la constructora).
+ */
+export const RUBRICAS: Partial<Record<TipoEntregable, string>> = {
   logo: 'Logo: el nombre se lee bien (también en chico), sin faltas; formas limpias, sin deformar; usa los colores de la marca; las versiones (color, blanco, ícono) son coherentes; nada que se parezca a una marca famosa.',
   paleta: 'Paleta: colores que combinan y van con el giro; el texto sobre el fondo se lee bien (buen contraste); nombres y usos claros.',
   manual_marca: 'Manual de marca: coincide con el logo, colores y letras vigentes; se entiende sin saber de diseño; sin texto cortado ni encimado.',
   textos_marca: 'Textos de marca: eslogan corto y memorable; descripciones con lo que de verdad vende; sin promesas ni datos inventados (años, premios, cifras); voz cálida, de tú.',
   pasos_registro: 'Pasos para registrar la marca: claros y en orden; enlace oficial del IMPI; sin prometer que el registro sale; se puede dejar para después.',
   plantillas: 'Plantillas: texto legible, colores y letras de la marca, espacio para foto; nada cortado.',
-  recomendacion_redes: 'Recomendación de redes: de 1 a 4 redes con su porqué para ESTE negocio; nunca "todas"; razones concretas.',
+  recomendacion_redes: 'Las redes que le convienen: una tabla de 1 a 5 redes (nunca "todas") con cómo va hoy, para qué le sirve a ESTE negocio y qué hacer hoy, más sus tareas; la calificación de "Cómo vas hoy" sale solo de lo que se leyó (si no se leyó nada, lo dice); razones concretas, sin párrafos largos.',
   semana1: 'Semana 1 de redes: 7 publicaciones variadas (no repetidas), útiles para su cliente; textos cortos con llamado claro; hashtags relevantes; nada de precios, promociones, descuentos o fechas que el dueño no dio; imágenes legibles y con su marca.',
   perfiles_redes: 'Perfiles de redes: biografía dentro del límite de cada red (Instagram 150 caracteres), enlace correcto, datos de contacto solo si están confirmados.',
-  usuario_sugerido: 'Usuario sugerido: corto, fácil de escribir, el mismo en todas; la disponibilidad dicha con honestidad ("parece libre", no "está libre").',
+  usuario_sugerido: 'Usuario en sus redes: si el dueño todavía no elige, solo muestra los usuarios que ya usa y le pregunta si los deja así o los unifica, SIN proponer uno (eso está bien, no es una falta); si eligió unificar, propone uno corto, fácil de escribir y el mismo en todas, con la disponibilidad dicha con honestidad ("parece libre", no "está libre").',
   historias_guiones: 'Historias y guiones: se pueden grabar con un celular, duración realista, escenas claras.',
   ficha_google: 'Ficha de Google: categoría correcta; descripción de hasta 750 caracteres, sin promociones; horario, teléfono y dirección SOLO si están confirmados.',
   tabla_correcciones: 'Tabla de correcciones: cada dato distinto sale de una fuente real y la corrección propuesta es la confirmada por el dueño.',

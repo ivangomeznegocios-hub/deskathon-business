@@ -4,11 +4,24 @@
  * de Deska), así que aquí se leen con `cuerpo()`. Dueño: coordinador.
  */
 import { Hono, type Context } from 'hono';
-import { ELENCO, esHormiga, esRama, type AccionCamara, type AccionEntregable, type EnvioMensaje, type Paquete, type Salud } from '../../shared/contrato';
+import { ELENCO, esHormiga, esRama, type AccionCamara, type AccionEntregable, type CambioTarea, type EnvioMensaje, type Paquete, type Salud } from '../../shared/contrato';
 import { db } from '../db';
 import { iaEsSimulada } from '../ia';
-import { ErrorNucleo, confirmarActivo, contarNegociosDesde, crearNegocio, guardarMensajeDueno, leerEventos, noExiste, nucleo } from '../nucleo';
-import { accionCamara, accionEntregable, orquesta } from '../orquesta';
+import {
+  ErrorNucleo,
+  cambiarTarea,
+  confirmarActivo,
+  contarNegociosDesde,
+  crearNegocio,
+  fechaDeRevision,
+  guardarMensajeDueno,
+  leerEventos,
+  noExiste,
+  nucleo,
+  programarRevision,
+  quedanRenglonesSinContestar,
+} from '../nucleo';
+import { accionCamara, accionEntregable, alCambiarTarea, orquesta, refrescarRevisiones } from '../orquesta';
 import { estadoDelRegistro } from '../registro';
 import { correrUno, resumenDeTrabajos, secretoInterno, vigilar } from '../trabajos';
 
@@ -79,20 +92,25 @@ rutasApi.post('/negocios/:id/mensajes', async (c) => {
   const texto = String(m.texto ?? '').trim().slice(0, 4000);
   const adjuntos = Array.isArray(m.adjuntos) ? m.adjuntos.map((a) => String(a)).slice(0, 8) : [];
   if (!texto && adjuntos.length === 0) throw new ErrorNucleo('mensaje_vacio', 'Escribe algo o adjunta una foto.', 400);
-  const mensaje = await guardarMensajeDueno(id, { hilo: m.hilo, texto, adjuntos, camaraId: typeof m.camaraId === 'string' ? m.camaraId : null });
+  const boton = typeof m.boton === 'string' ? m.boton : null;
+  const mensaje = await guardarMensajeDueno(id, { hilo: m.hilo, texto, adjuntos, camaraId: typeof m.camaraId === 'string' ? m.camaraId : null, boton });
   await orquesta.turno(id, m.hilo);
   return c.json({ mensaje });
 });
 
 rutasApi.post('/negocios/:id/activos/:activoId', async (c) => {
   const id = c.req.param('id');
-  const { confirmado } = await cuerpo<{ confirmado?: unknown }>(c);
+  const { confirmado, turno } = await cuerpo<{ confirmado?: unknown; turno?: unknown }>(c);
   if (confirmado !== 'si' && confirmado !== 'no') throw new ErrorNucleo('respuesta_invalida', 'Dinos si es tuyo o no.', 400);
   const activo = await confirmarActivo(id, c.req.param('activoId'), confirmado);
   if (!activo) throw new ErrorNucleo('no_existe', 'No encontramos eso que querías confirmar.', 404);
-  // La Gerenta sigue cuando ya contestaste todas las tarjetas, no en cada toque.
   const estado = await nucleo.leerEstado(id);
-  if (!estado.activos.some((a) => a.confirmado === 'pendiente')) await orquesta.turno(id, 'gerenta');
+  // Algo suyo confirmado después de cerrar la apertura: lo que se revisó sin eso se revisa otra vez.
+  if (confirmado === 'si' && estado.negocio.etapa !== 'platica') await refrescarRevisiones(id);
+  // Con la lista y su "Continuar" (`turno: false`), a la Gerenta la despierta el "Continuar", no cada renglón.
+  // Tarjeta por tarjeta (como antes), la Gerenta sigue cuando ya contestaste todas, no en cada toque.
+  if (turno === false) return c.json(ok);
+  if (!quedanRenglonesSinContestar(estado)) await orquesta.turno(id, 'gerenta');
   return c.json(ok);
 });
 
@@ -134,6 +152,25 @@ rutasApi.post('/negocios/:id/entregables/:eid/accion', async (c) => {
 rutasApi.post('/negocios/:id/camaras/:cid/accion', async (c) => {
   const a = await cuerpo<AccionCamara>(c);
   await accionCamara(c.req.param('id'), c.req.param('cid'), a);
+  return c.json(ok);
+});
+
+/* ───────────── Tareas del dueño y seguimiento ───────────── */
+
+rutasApi.post('/negocios/:id/tareas/:tid', async (c) => {
+  const id = c.req.param('id');
+  const cambio = await cuerpo<CambioTarea>(c);
+  const tarea = await cambiarTarea(id, c.req.param('tid'), cambio);
+  await alCambiarTarea(id, tarea);
+  return c.json(ok);
+});
+
+rutasApi.post('/negocios/:id/seguimiento', async (c) => {
+  const id = c.req.param('id');
+  const { proximaRevision } = await cuerpo<{ proximaRevision?: unknown }>(c);
+  const fecha = fechaDeRevision(proximaRevision);
+  if (fecha === undefined) throw new ErrorNucleo('fecha_invalida', 'No entendimos esa fecha. Elige un día en el calendario.', 400);
+  await programarRevision(id, fecha);
   return c.json(ok);
 });
 

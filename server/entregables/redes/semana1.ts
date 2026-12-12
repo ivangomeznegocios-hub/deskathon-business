@@ -13,20 +13,21 @@
  */
 import { z } from 'zod';
 import type { ArchivoRef, BloqueVista, PublicacionVista } from '../../../shared/contrato';
-import type { Constructora, ContextoConstruccion } from '../../tipos';
+import type { Constructora, ContextoConstruccion, TareaNueva } from '../../tipos';
 import {
   REGLAS_COMUNES_F,
   cargarFotosReales,
   construirResumenDatos,
   diasSemanaSiguiente,
   formatearTelefonoMx,
-  guardarArchivoTexto,
   nombreRed,
+  perfilesLeidos,
   redesElegidasDelNegocio,
   slugLimpio,
 } from './comun';
 import { componerImagenMarca, crearMiniaturaPublicaciones, crearVistaPerfil, generarFotoSegura } from './imagenes';
 import { type DatosBase, cortarNatural, datosBase, hashtagDe, hashtagNatural, invitacionCorta, normalizar, ofertaBreve, tituloLimpio } from './negocio';
+import { claveDeRed, presenciaDe, textoDias } from './recomendacion';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarHashtags, limpiarTexto, recortarConPuntos, recortarFrase } from './seguro';
 
 type ClaveRanura = 'presentacion' | 'estrella' | 'proceso' | 'consejo' | 'invitacion' | 'resena' | 'horario' | 'como_pedir' | 'conversacion';
@@ -74,7 +75,7 @@ const EsquemaSemana1 = z.object({
         tituloImagen: z.string().describe('Frase grande de la imagen: 3 a 7 palabras, máximo 42 caracteres, sin punto final.'),
         textoImagen: z.string().describe('Texto de apoyo de la imagen, máximo 90 caracteres (en "proceso", "consejo" y "como_pedir" sigue el formato que se indica).'),
         llamadaImagen: z.string().describe('Botón de la imagen: 2 a 4 palabras, máximo 24 caracteres.'),
-        texto: z.string().describe('Texto completo para publicar: 2 a 5 frases cortas, máximo 600 caracteres, con saltos de línea.'),
+        texto: z.string().describe('Texto completo para publicar: 2 a 4 frases cortas, máximo 350 caracteres, con saltos de línea.'),
         hashtags: z.array(z.string()).describe('3 a 5 hashtags en CamelCase sin acentos.'),
       }),
     )
@@ -400,7 +401,7 @@ function normalizarPublicaciones(dato: DatoSemana1, respaldo: DatoSemana1, plan:
       tituloImagen: entero(ia.tituloImagen, 48, r.tituloImagen).replace(/\.$/, ''),
       textoImagen,
       llamadaImagen: entero(ia.llamadaImagen, 26, r.llamadaImagen),
-      texto: textoIA.length < 40 ? r.texto : textoIA.length <= 900 ? textoIA : recortarFrase(textoIA, 900),
+      texto: textoIA.length < 40 ? r.texto : textoIA.length <= 450 ? textoIA : recortarFrase(textoIA, 450),
       hashtags: limpiarHashtags(Array.isArray(ia.hashtags) ? ia.hashtags : [], r.hashtags, 3, 5),
     };
     // La reseña se cita tal cual de Google: nunca con palabras de la IA.
@@ -411,6 +412,32 @@ function normalizarPublicaciones(dato: DatoSemana1, respaldo: DatoSemana1, plan:
     }
     return pub;
   });
+}
+
+/* ───────────── Sus números reales (punto 15) ───────────── */
+
+/**
+ * "Llevas 47 días sin publicar en Instagram. Aprovecha tus 1,240 seguidores: empieza el lunes 14 dic…".
+ * Solo con lo leído de sus perfiles; sin lectura, solo cuándo empezar.
+ */
+export function lineaConNumeros(ctx: ContextoConstruccion, lunes: string): string {
+  const leidos = perfilesLeidos(ctx)
+    .map((p) => ({ p, c: presenciaDe(p) }))
+    .filter((x) => x.c.puntos != null)
+    .sort((a, b) => (b.c.seguidores ?? -1) - (a.c.seguidores ?? -1));
+  const cierre = `empieza el lunes ${lunes} y contesta los mensajes el mismo día.`;
+  const principal = leidos[0];
+  if (!principal) return `Para que te vean: ${cierre}`;
+  const red = nombreRed(principal.p.red);
+  const partes: string[] = [];
+  const d = principal.c.diasSinPublicar;
+  if (d != null) {
+    const t = textoDias(d);
+    partes.push(`${t.charAt(0).toUpperCase()}${t.slice(1)} en ${red}${d <= 7 ? ': vas bien' : ''}.`);
+  }
+  const seguidores = principal.c.seguidores;
+  partes.push(seguidores && seguidores > 0 ? `Aprovecha tus ${seguidores.toLocaleString('es-MX')} seguidores: ${cierre}` : `${cierre.charAt(0).toUpperCase()}${cierre.slice(1)}`);
+  return partes.join(' ');
 }
 
 /* ───────────── Constructora ───────────── */
@@ -434,7 +461,7 @@ Cómo escribir:
 - Español de México, de tú, cálido y natural, como escribiría el dueño de un buen negocio de su colonia. Nada de frases de folleto ("calidad y excelencia", "soluciones integrales", "experiencia única", "en el corazón de") ni de traducción.
 - Habla de lo que este negocio hace de verdad, con las palabras de su giro. Si hay productos o servicios confirmados, nómbralos.
 - Cada publicación cierra con UN llamado claro. Usa este contacto tal cual: "${contacto}".
-- Texto: 2 a 5 frases cortas, máximo 600 caracteres, con saltos de línea para que respire. Máximo 2 emojis y solo si vienen al caso.
+- Texto: 2 a 4 frases cortas, máximo 350 caracteres, con saltos de línea para que respire. Máximo 2 emojis y solo si vienen al caso.
 - Hashtags: 3 a 5 por publicación, mezcla de marca, giro y ciudad, en CamelCase sin acentos (#TallerDeBicis, #PastelDeBoda, #Puebla). Solo los que la gente sí busca: cortos y naturales, nunca tres palabras pegadas que nadie usa (#PastelesBodaEventos). Que no sean los mismos 7 días.
 - Imagen: tituloImagen de 3 a 7 palabras (máx 42 caracteres, sin punto final); textoImagen máx 90 caracteres salvo cuando se indique; etiquetaImagen de 1 a 3 palabras; llamadaImagen de 2 a 4 palabras (máx 24 caracteres).
 - Al cliente háblale sin marcar género ("te va a encantar", no "quedarás encantado").
@@ -543,28 +570,8 @@ ${listaRanuras}${notaResena}`,
 
   const calendarioDias = plan.map((r, i) => ({ dia: dias[i].dia, fecha: dias[i].fecha, red, titulo: r.calendario, hora: horas[i] }));
 
-  const lineasTxt: string[] = [
-    `SEMANA 1 DE REDES SOCIALES — ${base.nombre.toUpperCase()}`,
-    `Del lunes ${dias[0].fecha} al domingo ${dias[6].fecha} · ${red}`,
-    '='.repeat(58),
-    '',
-    intro,
-    '',
-    'CALENDARIO:',
-    ...calendarioDias.map((d, i) => `  ${d.dia} ${d.fecha}, ${d.hora} — ${d.titulo} (imagen ${imagenes[i].archivo.nombre})`),
-    '',
-    'TEXTOS LISTOS PARA COPIAR Y PEGAR:',
-    '',
-  ];
-  publicaciones.forEach((pub, i) => {
-    lineasTxt.push(`--- ${dias[i].dia.toUpperCase()} ${dias[i].fecha} · ${horas[i]} · ${red} ---`);
-    lineasTxt.push(`Imagen: ${imagenes[i].archivo.nombre}`, '', pub.texto, '', pub.hashtags.join(' '), '');
-  });
-  lineasTxt.push('CONSEJOS PARA ESTA SEMANA:', '- Publica a la hora sugerida o lo más cerca que puedas.', '- Contesta comentarios y mensajes el mismo día: es lo que más ayuda a que te vean.', '- Si algo de un texto no te suena a ti, cámbialo con confianza: tú conoces a tus clientes.', '');
-
   const fotosPerfil = imagenes.map((x) => ({ bytes: x.bytes, mime: x.mime }));
-  const [archivoTextos, miniatura, perfil] = await Promise.all([
-    guardarArchivoTexto(ctx, 'semana-1-textos.txt', lineasTxt.join('\n')),
+  const [miniatura, perfil] = await Promise.all([
     crearMiniaturaPublicaciones(ctx, 'miniatura-semana1.png', fotosPerfil),
     crearVistaPerfil(ctx, 'asi-se-vera-tu-perfil.png', fotosPerfil, {
       red: red.split(' y ')[0],
@@ -578,7 +585,7 @@ ${listaRanuras}${notaResena}`,
     }),
   ]);
 
-  const archivos: ArchivoRef[] = [...imagenes.map((x) => x.archivo), archivoTextos, ...(perfil ? [perfil] : [])];
+  const archivos: ArchivoRef[] = [...imagenes.map((x) => x.archivo), ...(perfil ? [perfil] : [])];
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
@@ -587,8 +594,8 @@ ${listaRanuras}${notaResena}`,
       tipo: 'aviso',
       tono: 'info',
       texto: usoFotoIA
-        ? 'La foto del lunes es de ambientación. Diseñé las demás con tus colores y tu nombre. Si me mandas 3 o 4 fotos de tu trabajo aquí en el chat, las vuelvo a hacer con tus fotos.'
-        : 'Diseñé las 7 imágenes con tus colores y tu nombre porque todavía no tengo fotos tuyas. Si me mandas 3 o 4 fotos de tu trabajo aquí en el chat, las vuelvo a hacer con tus fotos.',
+        ? 'La foto del lunes es de ambientación; las demás van con tus colores. Mándame 3 o 4 fotos de tu trabajo y las rehago con ellas.'
+        : 'Van con tus colores porque aún no tengo fotos tuyas. Mándame 3 o 4 fotos de tu trabajo y las rehago con ellas.',
     });
   }
   vista.push(
@@ -598,7 +605,20 @@ ${listaRanuras}${notaResena}`,
   if (perfil) {
     vista.push({ tipo: 'imagen', titulo: 'Así se verá tu perfil al terminar la semana', url: perfil.url, alt: `Vista de cómo se verá el perfil de ${base.nombre} con las 7 publicaciones`, fondo: 'claro' });
   }
-  vista.push({ tipo: 'texto', titulo: 'Cómo sacarle provecho', texto: `${intro}\n\nPublica a la hora sugerida o lo más cerca que puedas, y contesta comentarios y mensajes el mismo día: es lo que más ayuda a que te vean.` });
+  // Una sola línea con sus números reales (punto 15), en lugar del texto largo de antes.
+  vista.push({ tipo: 'aviso', tono: 'info', texto: lineaConNumeros(ctx, dias[0].fecha) });
+
+  // Acuerdo D: publicar la semana es una tarea del dueño (Ya lo hice · No lo quiero · Después).
+  const redTarea = claveDeRed(red);
+  const tareas: TareaNueva[] = [
+    {
+      clave: 'publicar_semana1',
+      titulo: 'Publica tu semana 1',
+      detalle: `Una al día, del lunes ${dias[0].fecha} al domingo ${dias[6].fecha}, a la hora sugerida. Copia el texto y guarda la imagen de cada día.`,
+      red: redTarea,
+      pide: null,
+    },
+  ];
 
   const preguntas =
     fotosReales.length === 0
@@ -629,6 +649,7 @@ ${listaRanuras}${notaResena}`,
     vista,
     archivos,
     miniatura,
+    tareas,
     salidas: { descargar: true, conectar: 'pronto' },
     preguntas,
     inspeccion: {

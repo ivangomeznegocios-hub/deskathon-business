@@ -11,6 +11,8 @@ import { avisoTrato, revisarTexto, tratoConNombreDelNegocio } from './reglas';
 export interface Deps {
   nucleo: Nucleo;
   orquesta: Orquesta;
+  /** Cómo se lee su página completa (por omisión, `leerContacto` de CF; en las pruebas, sin red). */
+  leerContacto?: import('./supagina').LeerContacto;
 }
 
 /* ───────────── Qué es nuevo en el hilo ───────────── */

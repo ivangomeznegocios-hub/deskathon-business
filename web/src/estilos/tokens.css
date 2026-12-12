@@ -1,6 +1,17 @@
 /*
- * TOKENS VISUALES · tal cual el documento visual §6. No cambies valores: úsalos.
+ * TOKENS VISUALES · documento visual §6, con los cambios de la vuelta del dueño (carril A5):
+ *  - Una sola letra en toda la plataforma: Plus Jakarta Sans, legible, con negritas para títulos y números.
+ *    La letra de pixeles ya no se usa en textos ni en números (el pixel art se queda en el hormiguero).
+ *  - Las animaciones van SIEMPRE: nada las apaga (ni "Modo tranquilo" ni la preferencia del sistema).
  * Las fuentes van dentro del proyecto (el panel de Deska no puede pedirlas a Google).
+ *
+ * Letra (para todos los carriles):
+ *   var(--fuente)          cuerpo, botones, campos
+ *   var(--fuente-titulo)   títulos y nombres  → con font-weight: var(--peso-titulo)  (800)
+ *   var(--fuente-numero)   números grandes    → con font-weight: var(--peso-numero)  (800)
+ *                                                y font-variant-numeric: tabular-nums
+ *   var(--fuente-pixel)    ya NO es de pixeles: se quedó como sinónimo de --fuente-titulo para que ninguna
+ *                          hoja vieja vuelva a la letra de pixeles. No la uses en código nuevo.
  */
 @font-face {
   font-family: 'Plus Jakarta Sans';
@@ -8,14 +19,6 @@
   font-display: swap;
   font-weight: 200 800;
   src: url('./fuentes/plus-jakarta-sans.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Pixelify Sans';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400 700;
-  src: url('./fuentes/pixelify-sans.woff2') format('woff2');
 }
 
 :root {
@@ -56,9 +59,14 @@
   --infraestructura: #10b981;
   --asesor: #3b6ea8;
 
-  /* Tipografía */
-  --fuente-pixel: 'Pixelify Sans', 'Silkscreen', ui-monospace, monospace;
+  /* Tipografía: una sola letra, legible, con negritas */
   --fuente: 'Plus Jakarta Sans', 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fuente-titulo: var(--fuente);
+  --fuente-numero: var(--fuente);
+  --peso-titulo: 800;
+  --peso-numero: 800;
+  /* Sinónimo de --fuente-titulo (antes era la de pixeles). */
+  --fuente-pixel: var(--fuente-titulo);
   --texto-base: 16px;
   --texto-chico: 15px;
 
@@ -101,22 +109,10 @@ select {
   color: inherit;
 }
 
-/* Sin movimiento continuo cuando el sistema lo pide o con "Modo tranquilo" (clase en <html>). */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
-}
-
-/* Modo tranquilo: todo llega de una vez a su estado final (pausar dejaba cosas invisibles a media entrada). */
-html.modo-tranquilo *,
-html.modo-tranquilo *::before,
-html.modo-tranquilo *::after {
-  animation-duration: 0.001ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.001ms !important;
+/* Títulos con su negrita y números que se leen de un vistazo (también en las hojas de otros carriles). */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--fuente-titulo);
 }

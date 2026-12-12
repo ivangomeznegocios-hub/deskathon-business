@@ -1,15 +1,84 @@
-/** Bloques de redes y publicidad: carrusel de publicaciones, calendario, guion y anuncio. */
+/** Bloques de redes y publicidad: publicaciones en tira, calendario, guion y anuncio. */
 import { useCallback, useRef, useState } from 'react';
 import { BotonCopiar } from '../../ui/Copiar';
 import { IconoAtras, IconoSiguiente } from '../../ui/iconos';
 import { Imagen } from '../../ui/Imagen';
 import { prefiereQuieto } from '../../ui/medida';
+import { IconoRed, redDeNombre } from '../../ui/Redes';
 import { BotonGuardar, TituloBloque, type B } from './basicos';
 import { textoDeGuion } from './texto';
 
-/* ───────────── Publicaciones en carrusel ───────────── */
+/* ───────────── Publicaciones en tira (la semana 1, compacta) ───────────── */
 
+/**
+ * Vuelta del dueño: "hazlo un poquito más compacto". Las publicaciones van en una tira que se desliza, cada una
+ * chiquita (imagen, día, red) con "Copiar texto" y "Guardar imagen" a la mano; el texto completo, al tocar
+ * "Ver texto".
+ */
 export function BloquePublicaciones({ b }: { b: B<'publicaciones'> }) {
+  const pista = useRef<HTMLUListElement>(null);
+  const total = b.publicaciones.length;
+  const mover = (dir: 1 | -1) => {
+    const caja = pista.current;
+    if (!caja) return;
+    const paso = (caja.firstElementChild as HTMLElement | null)?.offsetWidth ?? 180;
+    caja.scrollBy({ left: dir * (paso + 10), behavior: prefiereQuieto() ? 'auto' : 'smooth' });
+  };
+  return (
+    <section className="bloque bloque-publicaciones">
+      <div className="tira__cabeza">
+        <TituloBloque texto={b.titulo ?? (total === 7 ? 'Tus 7 publicaciones de la semana' : 'Tus publicaciones')} />
+        {total > 2 && (
+          <span className="tira__flechas">
+            <button type="button" className="carrusel__flecha" onClick={() => mover(-1)} aria-label="Ver las anteriores">
+              <IconoAtras tamano={18} />
+            </button>
+            <button type="button" className="carrusel__flecha" onClick={() => mover(1)} aria-label="Ver las siguientes">
+              <IconoSiguiente tamano={18} />
+            </button>
+          </span>
+        )}
+      </div>
+      <ul className="tira" ref={pista} tabIndex={0} aria-label={`${total} publicaciones: desliza para verlas todas`}>
+        {b.publicaciones.map((p, i) => (
+          <MiniPublicacion key={i} p={p} i={i} total={total} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function MiniPublicacion({ p, i, total }: { p: B<'publicaciones'>['publicaciones'][number]; i: number; total: number }) {
+  const [verTexto, setVerTexto] = useState(false);
+  const red = redDeNombre(p.red);
+  return (
+    <li className="tira__item" aria-label={`${i + 1} de ${total}: ${p.dia}`}>
+      <article className="mini-pub">
+        <div className={`mini-pub__imagen ${p.imagenUrl ? '' : 'mini-pub__imagen--vacia'}`}>
+          {p.imagenUrl ? <Imagen src={p.imagenUrl} alt={`Imagen de la publicación del ${p.dia.toLowerCase()}`} /> : <span aria-hidden="true">{red ? <IconoRed red={red} tamano={40} /> : null}</span>}
+        </div>
+        <p className="mini-pub__cuando">
+          {red && <IconoRed red={red} tamano={16} />}
+          <strong>{p.dia}</strong>
+          {p.hora && <span>{p.hora}</span>}
+        </p>
+        <p className={`mini-pub__texto ${verTexto ? 'mini-pub__texto--todo' : ''}`}>{p.texto}</p>
+        {verTexto && p.hashtags.length > 0 && <p className="mini-pub__hashtags">{p.hashtags.join(' ')}</p>}
+        <button type="button" className="plegado__mas mini-pub__ver" aria-expanded={verTexto} onClick={() => setVerTexto((v) => !v)}>
+          {verTexto ? 'Ver menos' : 'Ver texto'}
+        </button>
+        <div className="mini-pub__acciones">
+          <BotonCopiar texto={[p.texto, p.hashtags.join(' ')].filter(Boolean).join('\n\n')} etiqueta="Copiar texto" descripcion={`Copiar el texto del ${p.dia.toLowerCase()}`} />
+          {p.imagenUrl && <BotonGuardar url={p.imagenUrl} nombre={`publicacion-${i + 1}-${p.dia}`} etiqueta="Guardar imagen" descripcion={`Guardar la imagen del ${p.dia.toLowerCase()}`} />}
+        </div>
+      </article>
+    </li>
+  );
+}
+
+/* ───────────── Publicaciones en carrusel (una a la vez; ya no se usa en la ficha) ───────────── */
+
+export function BloquePublicacionesCarrusel({ b }: { b: B<'publicaciones'> }) {
   const pista = useRef<HTMLUListElement>(null);
   const [elegida, setActual] = useState(0);
   const total = b.publicaciones.length;
@@ -121,6 +190,7 @@ export function BloqueCalendario({ b }: { b: B<'calendario'> }) {
               </span>
               <strong>{d.titulo}</strong>
               <span className="dia__detalle">
+                {redDeNombre(d.red) && <IconoRed red={redDeNombre(d.red)} tamano={16} />}
                 {d.red}
                 {d.hora && ` · ${d.hora}`}
               </span>

@@ -81,9 +81,9 @@
   flex-direction: column;
 }
 .cabeza__hormiga {
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: var(--peso-titulo);
   line-height: 1.1;
 }
 .cabeza__titulo {
@@ -144,10 +144,9 @@
   align-items: center;
   gap: 8px;
   margin: 4px 0 0;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-weight: var(--peso-titulo);
   color: var(--texto);
 }
 .bloque-ficha__titulo::before {
@@ -228,9 +227,10 @@
   border-radius: 8px;
   background: var(--texto);
   color: #fffdf9;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-numero);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: var(--peso-numero);
+  font-variant-numeric: tabular-nums;
 }
 .camara__textos {
   flex: 1;
@@ -289,9 +289,9 @@
 }
 .equipo__titulo {
   margin: 0;
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 18px;
-  font-weight: 700;
+  font-weight: var(--peso-titulo);
 }
 .equipo__lista {
   display: flex;
@@ -328,9 +328,9 @@
   min-width: 0;
 }
 .equipo__nombre {
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 17px;
-  font-weight: 700;
+  font-weight: var(--peso-titulo);
 }
 .equipo__motivo {
   font-size: 15px;
@@ -477,9 +477,9 @@
   border-radius: 999px;
   background: var(--tarjeta);
   color: var(--texto);
-  font-family: var(--fuente-pixel);
+  font-family: var(--fuente-titulo);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: var(--peso-titulo);
 }
 
 /* ───────────── Hormiguita que hoy no entra ───────────── */
