@@ -16,6 +16,13 @@ Actualizado: sábado 07:30
   reinició a las 03:39 (sin memoria); los carriles volvieron a las 07:05, pasado el congelado, y no cambiaron código.
 - **Disco:** C: llegó a 0.7 GB libres. Causa: 163 perfiles de navegador de prueba en `tmp/A4` (11.7 GB), ya
   borrados, y el archivo de paginación de Windows (15 GB, lo maneja el sistema). Quedaron 12 GB libres.
+- **Recorrido completo en producción (07:25–07:30, IA de verdad, negocio inventado):** de la frase al resumen en
+  5 min 24 s, calificación 4 → 98, 22 soluciones (entre ellas las nuevas "Tu competencia" y "Que tu página salga en
+  Google"), página y liga publicadas con foto de uso libre y créditos, y un trabajo personalizado (volante) con 2
+  tareas. Salida 0. Publicidad no entró en ese negocio (no tenía dónde recibir clientes), así que los anuncios de
+  Meta y de Google no se probaron en producción.
+- **Botón del asesor:** `ASESOR_URL=https://puntoempresarios.club` en Vercel (07:32) y segundo despliegue del
+  mismo paquete. Comprobado: el resumen ya trae "Hablar con un asesor de Punto Empresarios".
 - **Sin integrar:** el arreglo que B3 dejó listo en `tmp/B3/` (en "Tu competencia", una respuesta que empieza con
   "No sé, creo que…" no rehace la comparación). No inventa ni rompe nada; se quedó fuera por el congelado.
 
