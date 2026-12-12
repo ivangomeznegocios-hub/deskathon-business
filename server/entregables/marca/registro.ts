@@ -3,8 +3,8 @@
  * Determinista (sin llamada a IA), con enlaces oficiales verificados del IMPI,
  * sin inventar montos (remite a la tarifa oficial vigente) y claramente omitible.
  */
-import type { Constructora, ResultadoConstruccion } from '../../tipos';
-import { guardarMiniaturaMarca, nombreReal, slugificar } from './apoyo';
+import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
+import { giroDelNegocio, guardarMiniaturaMarca, nombreReal, slugificar } from './apoyo';
 
 const ENLACES_IMPI = {
   marcia: 'https://marcia.impi.gob.mx/marcas/search/quick',
@@ -18,70 +18,115 @@ interface PistaClaseNiza {
   explicacion: string;
 }
 
-function sugerenciaClaseNiza(giro: string | null | undefined): PistaClaseNiza {
-  const g = (giro ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+const COMIDA_PRODUCTO: PistaClaseNiza = {
+  clases: 'Clase 30 (productos) y, si atiendes en local o catering, Clase 43 (servicios de alimentos)',
+  explicacion: 'Confírmalo en ClasNiza según si vendes el producto empacado, servicio en local o ambos.',
+};
+const COMIDA_SERVICIO: PistaClaseNiza = {
+  clases: 'Clase 43 (restaurantes y servicios de alimentación)',
+  explicacion: 'Si además vendes salsas o productos envasados con tu nombre, revisa también la Clase 29 o 30 en ClasNiza.',
+};
+const BELLEZA: PistaClaseNiza = {
+  clases: 'Clase 44 (servicios de belleza, higiene y cuidado personal)',
+  explicacion: 'Si vendes cosméticos con tu propia marca, revisa también la Clase 3 en ClasNiza.',
+};
+const SALUD: PistaClaseNiza = {
+  clases: 'Clase 44 (servicios médicos, dentales, veterinarios o de bienestar)',
+  explicacion: 'Confirma en ClasNiza la descripción exacta de tu consulta o clínica.',
+};
+const ROPA: PistaClaseNiza = {
+  clases: 'Clase 25 (prendas de vestir y calzado) y/o Clase 35 (venta en tienda física o en línea)',
+  explicacion: 'Confirma en ClasNiza si fabricas con tu marca (25), comercializas (35) o ambos.',
+};
+const CLASES_ACTIVIDAD: PistaClaseNiza = {
+  clases: 'Clase 41 (educación, clases y actividades deportivas)',
+  explicacion: 'Confírmalo en ClasNiza con la descripción exacta de tus clases o entrenamientos.',
+};
 
-  if (/pastel|repost|panad|postre|dulce|cafe|helad/.test(g)) {
-    return {
-      clases: 'Clase 30 (productos) y, si atiendes en local o catering, Clase 43 (servicios de alimentos)',
-      explicacion: 'Confírmalo en ClasNiza según si vendes el producto empacado, servicio en local o ambos.',
-    };
-  }
-  if (/restaur|taco|cocin|comida|marisc|pizza|hamburg|fonda|bar/.test(g)) {
-    return {
-      clases: 'Clase 43 (restaurantes y servicios de alimentación)',
-      explicacion: 'Si además vendes salsas o productos envasados con tu nombre, revisa también la Clase 29 o 30 en ClasNiza.',
-    };
-  }
-  if (/estet|barber|salon|bellez|unas|spa|maquill|peluqu/.test(g)) {
-    return {
-      clases: 'Clase 44 (servicios de belleza, higiene y cuidado personal)',
-      explicacion: 'Si vendes cosméticos con tu propia marca, revisa también la Clase 3 en ClasNiza.',
-    };
-  }
-  if (/ropa|moda|boutiq|calzad|vestid|textil/.test(g)) {
-    return {
-      clases: 'Clase 25 (prendas de vestir y calzado) y/o Clase 35 (venta en tienda física o en línea)',
-      explicacion: 'Confirma en ClasNiza si fabricas con tu marca (25), comercializas (35) o ambos.',
-    };
-  }
-  if (/joyer|accesor|reloj/.test(g)) {
-    return {
-      clases: 'Clase 14 (joyería) y/o Clase 35 (comercialización)',
-      explicacion: 'Verifica en ClasNiza tus piezas exactas antes de llenar la solicitud.',
-    };
-  }
-  if (/consult|despach|contab|agenc|marketing|publicid/.test(g)) {
-    return {
-      clases: 'Clase 35 (gestión y asesoría de negocios) o Clase 42/45 según el servicio profesional',
-      explicacion: 'Usa ClasNiza para elegir la descripción exacta de tus servicios.',
-    };
-  }
-  if (/taller|manuf|maquil|herrer|carpint|3d|impresion/.test(g)) {
-    return {
-      clases: 'Clase 40 (tratamiento de materiales, maquila o manufactura a pedido)',
-      explicacion: 'Si además haces diseño industrial o reparaciones, revisa Clase 42 o Clase 37 en ClasNiza.',
-    };
-  }
-  if (/music|guitarr|instrum|sonido|audio/.test(g)) {
-    return {
-      clases: 'Clase 15 (instrumentos musicales), Clase 35 (venta) o Clase 41 (clases/eventos)',
-      explicacion: 'Elige en ClasNiza la clase que cubra tu actividad principal.',
-    };
-  }
-  if (/salud|dental|medic|clinic|nutric|psicol|fisio|veterin/.test(g)) {
-    return {
-      clases: 'Clase 44 (servicios médicos, dentales, veterinarios o de bienestar)',
-      explicacion: 'Confirma en ClasNiza la descripción exacta de tu consulta o clínica.',
-    };
-  }
-  return {
-    clases: 'Clases 1 a 34 para productos físicos · Clases 35 a 45 para servicios',
-    explicacion: 'Escribe a qué te dedicas en ClasNiza y te dirá el número de clase exacto para tu negocio.',
-  };
+/**
+ * Orientación de clase por giro. Usa la misma tabla de giros que el resto de Marca (antes tenía sus propias palabras y
+ * "Despacho contable" caía en belleza por la "spa" de "despacho"; "Clínica de celulares", en servicios médicos).
+ */
+const CLASE_POR_GIRO: Record<string, PistaClaseNiza> = {
+  pasteleria: COMIDA_PRODUCTO,
+  panaderia: COMIDA_PRODUCTO,
+  cafeteria: COMIDA_PRODUCTO,
+  taqueria: COMIDA_SERVICIO,
+  antojitos: COMIDA_SERVICIO,
+  restaurante: COMIDA_SERVICIO,
+  estetica: BELLEZA,
+  barberia: BELLEZA,
+  ropa: ROPA,
+  textil: {
+    clases: 'Clase 25 (prendas con tu marca) y/o Clase 40 (maquila o confección a pedido)',
+    explicacion: 'Confirma en ClasNiza si vendes prendas con tu marca (25), haces maquila para otros (40) o ambos.',
+  },
+  joyeria: {
+    clases: 'Clase 14 (joyería) y/o Clase 35 (comercialización)',
+    explicacion: 'Verifica en ClasNiza tus piezas exactas antes de llenar la solicitud.',
+  },
+  consultoria: {
+    clases: 'Clase 35 (gestión y asesoría de negocios) o Clase 42/45 según el servicio profesional',
+    explicacion: 'Usa ClasNiza para elegir la descripción exacta de tus servicios.',
+  },
+  comunidad: {
+    clases: 'Clase 35 (servicios para negocios, como contactos y vinculación entre empresas) y/o Clase 41 (organización de conferencias, talleres y encuentros)',
+    explicacion: 'Confirma en ClasNiza si lo principal es vincular negocios (35), organizar encuentros y formación (41) o ambos.',
+  },
+  taller: {
+    clases: 'Clase 40 (tratamiento de materiales, maquila o manufactura a pedido)',
+    explicacion: 'Si además haces diseño industrial o reparaciones, revisa Clase 42 o Clase 37 en ClasNiza.',
+  },
+  musica: {
+    clases: 'Clase 15 (instrumentos musicales), Clase 35 (venta) o Clase 41 (clases/eventos)',
+    explicacion: 'Elige en ClasNiza la clase que cubra tu actividad principal.',
+  },
+  salud: SALUD,
+  dental: SALUD,
+  mascotas: SALUD,
+  educacion: CLASES_ACTIVIDAD,
+  gimnasio: CLASES_ACTIVIDAD,
+  mecanica: {
+    clases: 'Clase 37 (reparación y mantenimiento de vehículos)',
+    explicacion: 'Si además vendes refacciones con tu nombre, revisa también la Clase 35 en ClasNiza.',
+  },
+  bicicletas: {
+    clases: 'Clase 12 (bicicletas y sus partes) y/o Clase 37 (reparación)',
+    explicacion: 'Confirma en ClasNiza si tu actividad principal es vender bicis (12 o 35) o repararlas (37).',
+  },
+  tecnologia: {
+    clases: 'Clase 9 (aparatos y programas), Clase 37 (reparación de equipos) o Clase 42 (desarrollo de programas)',
+    explicacion: 'Elige en ClasNiza la que describe lo que más haces: vender, reparar o desarrollar.',
+  },
+  floreria: {
+    clases: 'Clase 31 (flores y plantas naturales) y/o Clase 44 (arreglos florales)',
+    explicacion: 'Confírmalo en ClasNiza según si vendes flores y plantas, armas arreglos o ambos.',
+  },
+  inmobiliaria: {
+    clases: 'Clase 36 (servicios inmobiliarios) y/o Clase 37 (construcción)',
+    explicacion: 'Usa ClasNiza para elegir si vendes o rentas (36), construyes (37) o ambos.',
+  },
+  fotografia: {
+    clases: 'Clase 41 (servicios de fotografía y video)',
+    explicacion: 'Confírmalo en ClasNiza con la descripción exacta de tus sesiones o servicios.',
+  },
+  eventos: {
+    clases: 'Clase 41 (organización de fiestas y eventos) o Clase 43 (renta de salones), según lo que ofrezcas',
+    explicacion: 'Revisa en ClasNiza cuál describe mejor lo que haces: organizar el evento, rentar el lugar o ambos.',
+  },
+  tienda: {
+    clases: 'Clase 35 (venta en tienda física o en línea)',
+    explicacion: 'Si vendes productos con tu propia marca, revisa también la clase de esos productos en ClasNiza.',
+  },
+};
+
+function sugerenciaClaseNiza(ctx: ContextoConstruccion): PistaClaseNiza {
+  return (
+    CLASE_POR_GIRO[giroDelNegocio(ctx).clave] ?? {
+      clases: 'Clases 1 a 34 para productos físicos · Clases 35 a 45 para servicios',
+      explicacion: 'Escribe a qué te dedicas en ClasNiza y te dirá el número de clase exacto para tu negocio.',
+    }
+  );
 }
 
 export const construirPasosRegistro: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
@@ -91,7 +136,7 @@ export const construirPasosRegistro: Constructora = async (ctx): Promise<Resulta
   const nombre = nombreReal(ctx);
   const slug = nombre ? slugificar(nombre) : '';
   const yaRegistrada = ctx.negocio.perfil?.marcaRegistrada === 'si';
-  const pistaClase = sugerenciaClaseNiza(ctx.negocio.giro ?? ctx.negocio.frase);
+  const pistaClase = sugerenciaClaseNiza(ctx);
 
   const pasos = [
     {

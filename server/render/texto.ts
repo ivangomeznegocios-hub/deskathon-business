@@ -165,7 +165,7 @@ export function ajustarTexto(texto: string, o: OpcionesAjuste): TextoAjustado {
     if (lineas.length > caben) {
       lineas = lineas.slice(0, caben);
       // Se quitan palabras completas (nunca media palabra) y no se deja "de", "y" o "para" colgando al final.
-      const conectora = /^(de|del|la|las|el|los|y|e|o|a|en|con|para|por|tu|tus|su|sus|un|una)$/i;
+      const conectora = /^(de|del|la|las|el|los|lo|le|y|e|o|u|ni|no|a|al|en|con|sin|para|por|que|como|tu|tus|su|sus|un|una|mi|mis)$/i;
       const palabrasUltima = lineas[caben - 1].replace(/[\s.,;:¡!¿?-]+$/, '').split(' ');
       while (palabrasUltima.length > 1 && (medir(`${palabrasUltima.join(' ')}…`) > anchoUtil || conectora.test(palabrasUltima[palabrasUltima.length - 1]))) {
         palabrasUltima.pop();

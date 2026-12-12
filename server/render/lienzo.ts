@@ -183,8 +183,30 @@ export function logoAMono(svg: string, color: string, hueco = 'none'): string {
   return pintado.replace(/<mask\b[\s\S]*?<\/mask>/gi, () => mascaras[k++] ?? '');
 }
 
-export async function prepararLogo(svg: string | null | undefined, fondosOscuros: string[] = []): Promise<LogoListo | null> {
-  if (!svg || !svg.includes('<svg')) return null;
+/**
+ * Versión reducida para la firma de las plantillas: sin la línea de apoyo ("PASTELERÍA · PUEBLA"), que en chico queda
+ * de 4 px y no se lee. Solo aplica a logos dibujados por Marca que traen `<!--apoyo-->` y `data-caja-sin-apoyo`
+ * (el recuadro sin esa línea); cualquier otro SVG se queda igual.
+ */
+export function logoSinApoyo(svg: string): string {
+  if (!svg.includes('<!--apoyo-->')) return svg;
+  const caja = /data-caja-sin-apoyo="([^"]+)"/.exec(svg)?.[1]?.trim().split(/\s+/).map(Number);
+  if (!caja || caja.length !== 4 || !caja.every((n) => Number.isFinite(n)) || caja[2] <= 0 || caja[3] <= 0) return svg;
+  const [x, y, w, h] = caja;
+  return svg
+    .replace(/<!--apoyo-->[\s\S]*?<!--\/apoyo-->/g, '')
+    .replace(/<g data-sin-apoyo-dy="(-?[\d.]+)">/g, (_m, dy: string) => `<g transform="translate(0 ${dy})">`)
+    .replace(/<svg\b[^>]*>/, (inicio) =>
+      inicio
+        .replace(/\swidth="[^"]*"/, ` width="${Math.ceil(w)}"`)
+        .replace(/\sheight="[^"]*"/, ` height="${Math.ceil(h)}"`)
+        .replace(/\sviewBox="[^"]*"/, ` viewBox="${x} ${y} ${w} ${h}"`),
+    );
+}
+
+export async function prepararLogo(svgCompleto: string | null | undefined, fondosOscuros: string[] = []): Promise<LogoListo | null> {
+  if (!svgCompleto || !svgCompleto.includes('<svg')) return null;
+  const svg = logoSinApoyo(svgCompleto);
   const clave = `${fondosOscuros.join(',')}|${svg}`;
   if (cacheLogos.has(clave)) return cacheLogos.get(clave) ?? null;
   let listo: LogoListo | null = null;

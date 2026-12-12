@@ -6,6 +6,7 @@
  * perfiles. Lo que no se sabe (tiempos, envíos, anticipos, garantías, precios) se invita a preguntarlo.
  */
 import type { LandingIA, TipoCotizador, VarianteLanding } from './esquema';
+import { HECHO_A_PEDIDO, sinTratoALaMedida } from './esquema';
 
 export type Canal = 'whatsapp' | 'correo' | 'telefono' | 'redes' | 'ninguno';
 
@@ -149,9 +150,15 @@ export function limpiarFrase(frase: string, nombre?: string | null): string {
     const escapado = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     t = t.replace(new RegExp(`^${escapado}\\s*[:,-]\\s*`, 'i'), '');
   }
+  // "…para toda ocasión, escríbenos para pedidos" → "…para toda ocasión": la invitación no es lo que vende.
+  const invitacion = INVITACION_AL_FINAL.exec(t);
+  if (invitacion && invitacion.index >= 12) t = t.slice(0, invitacion.index);
   t = t.replace(/[\s,;:.!]+$/g, '').trim();
   return t;
 }
+
+const INVITACION_AL_FINAL =
+  /[,;.!]?\s*¡?\s*\b(?:escr[ií]be(?:nos|me)|ll[aá]ma(?:nos|me)|cont[aá]cta(?:nos|me)|m[aá]nda(?:nos|me)|vis[ií]ta(?:nos|me)|s[ií]gue(?:nos|me)|preg[uú]nta(?:nos|me)|p[ií]de(?:nos|me|lo|los|la|las)|haz\s+tu\s+pedido)\b/i;
 
 /** Verbos en primera persona del dueño → voz del negocio ("arreglo" → "arreglamos"). */
 const VERBOS: Record<string, string> = {
@@ -191,9 +198,25 @@ const VERBOS: Record<string, string> = {
   cuido: 'cuidamos',
   entreno: 'entrenamos',
   tengo: 'tenemos',
-  soy: 'somos',
   trabajo: 'trabajamos',
 };
+
+/** Verbos que ya vienen en voz del negocio ("Somos…", "Hacemos…"): no se les antepone "ofrecemos". */
+const VERBOS_NOSOTROS = new Set([
+  ...Object.values(VERBOS),
+  'somos', 'contamos', 'brindamos', 'llevamos', 'creamos', 'elaboramos', 'surtimos', 'manejamos', 'realizamos', 'apoyamos', 'ayudamos',
+]);
+
+/** ¿Empieza con un verbo en voz del negocio? ("Somos un despacho…", "Ofrecemos pintura…"). */
+export function empiezaConVerboNosotros(texto: string): boolean {
+  const primera = (texto.trim().split(/\s+/)[0] ?? '').toLowerCase().replace(/[^a-záéíóúüñ]/g, '');
+  return VERBOS_NOSOTROS.has(primera);
+}
+
+/** "Soy abogada familiar", "Soy fotógrafa": el dueño habla de sí. "Somos abogada" no concuerda: no se pasa a plural. */
+export function hablaDeSiMismo(texto: string): boolean {
+  return /^\s*soy\b/i.test(texto);
+}
 
 export function aNosotros(texto: string): string {
   const m = /^(\S+)(.*)$/.exec(texto.trim());
@@ -261,6 +284,39 @@ const NOMBRES_DE_VERBO: Record<string, string> = {
   enseño: 'Clases de',
   corto: 'Corte de',
   cuido: 'Cuidado de',
+  // El dueño habla de sí ("Soy fotógrafa de bodas" → "Fotógrafa de bodas") o ya en plural ("Hacemos arreglos florales").
+  soy: '',
+  somos: '',
+  tenemos: '',
+  vendemos: '',
+  hacemos: '',
+  preparamos: '',
+  horneamos: '',
+  cocinamos: '',
+  ofrecemos: '',
+  damos: '',
+  elaboramos: '',
+  arreglamos: 'Arreglo de',
+  reparamos: 'Reparación de',
+  maquilamos: 'Maquila de',
+  fabricamos: 'Fabricación de',
+  producimos: 'Producción de',
+  diseñamos: 'Diseño de',
+  instalamos: 'Instalación de',
+  pintamos: 'Pintura de',
+  limpiamos: 'Limpieza de',
+  distribuimos: 'Distribución de',
+  importamos: 'Importación de',
+  rentamos: 'Renta de',
+  organizamos: 'Organización de',
+  decoramos: 'Decoración de',
+  bordamos: 'Bordado de',
+  estampamos: 'Estampado de',
+  imprimimos: 'Impresión de',
+  construimos: 'Construcción de',
+  confeccionamos: 'Confección de',
+  impartimos: 'Clases de',
+  enseñamos: 'Clases de',
 };
 
 /**
@@ -280,7 +336,7 @@ export function queVendeComoNombre(texto: string): string {
     resto = resto.replace(/^de\s+/i, '');
     return `${nombre} ${resto}`;
   }
-  return capitalizar(resto.replace(/^(?:unos|unas)\s+/i, ''));
+  return capitalizar(resto.replace(/^(?:unos|unas|un|una)\s+/i, ''));
 }
 
 /* ═══════════════════════════ Pistas por giro (solo ejemplos, nunca afirmaciones) ═══════════════════════════ */
@@ -298,7 +354,16 @@ export interface PistaGiro {
 
 const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
   {
-    patron: /bici|cicl/,
+    // Escuelas, clases y cursos (antes "Cursos de repostería" preguntaba qué se le antojaba y "Escuela de manejo" qué le pasaba a su auto).
+    patron: /\bclases\b|\bclase de\b|\bcursos?\b|\bdiplomados?\b|\bescuela de\b|\bacademia de\b|regularizacion|\btutorias?\b/,
+    pista: {
+      pregunta: '¿Qué te gustaría aprender?',
+      corta: 'Quiero aprender',
+      placeholder: 'Ej. el curso, el nivel o el horario que buscas',
+    },
+  },
+  {
+    patron: /\bbici|\bciclis/,
     pista: {
       pregunta: '¿Qué le pasa a tu bici o qué servicio buscas?',
       corta: 'Servicio',
@@ -307,7 +372,9 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     },
   },
   {
-    patron: /auto|carro|coche|mecanic|automotr|hojalat/,
+    // "Autoestima", "automatización" o "distribuidor autorizado" no son autos.
+    // Un cerrajero que abre autos, un autolavado o una refaccionaria no arreglan "lo que le pasa a tu auto".
+    patron: /mecanic|hojalat|automotr|carroceri|afinacion|^(?!.*(?:cerrajer|lavado|autolavado|refacci|renta|venta|seguros?|estacionamiento|pension|tapic)).*(?:\bautos?\b|automovil|\bcarros?\b|\bcoches?\b)/,
     pista: {
       pregunta: '¿Qué le pasa a tu auto?',
       corta: 'Servicio',
@@ -316,7 +383,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     },
   },
   {
-    patron: /playera|textil|ropa|confecc|costur|uniform|prenda/,
+    patron: /playera|textil|\bropa\b|confecc|costur|uniform|\bprendas?\b/,
     pista: {
       pregunta: '¿Qué prenda necesitas?',
       corta: 'Prenda',
@@ -324,7 +391,8 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     },
   },
   {
-    patron: /hogar|casa|mantenim|plomer|electric|albanil|pintur|impermeab/,
+    // "Hasta tu casa", "hecho en casa" o "decoración para el hogar" no piden un arreglo.
+    patron: /mantenim|plomer|electricist|instalaciones? electric|albanil|impermeab|\bpintor|pintamos|pintura de (?:casas|interiores|exteriores|fachadas)|(?:arregl|repar)\w*\s+(?:\w+\s+){0,2}(?:casa|hogar)\b/,
     pista: {
       pregunta: '¿Qué necesitas arreglar?',
       corta: 'Trabajo',
@@ -333,7 +401,8 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     },
   },
   {
-    patron: /estetic|barber|salon|unas|peluq|maquill/,
+    // Ni las "vacunas" son uñas ni un "salón de fiestas" es una estética.
+    patron: /estetic|barber|\bsalon(?:es)?\b(?!\s+(?:de|para)\s+(?:fiestas|eventos|juegos|baile|usos|xv|quince|bodas|graduaciones|bautizos|reuniones|banquetes))|\bunas\b|peluq|maquill/,
     pista: {
       pregunta: '¿Qué servicio te interesa?',
       corta: 'Servicio',
@@ -341,7 +410,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     },
   },
   {
-    patron: /tamal|\btacos?\b|taquer|\btortas?\b|antojit|comida|guisad|pozole|birria|barbacoa|carnitas|\bpan\b|panader|postre|galleta|gordita|quesadill|tlayud|\bmole\b|botana|empanad|pizza|hamburgues|sushi|\bcafe\b|cafeter|agua fresca/,
+    patron: /tamal|\btacos?\b|taquer|pasteler|\bpasteles?\b|reposter|\btortas?\b|antojit|comida|guisad|pozole|birria|barbacoa|carnitas|\bpan\b|panader|postre|galleta|gordita|quesadill|tlayud|\bmole\b|botana|empanad|pizza|hamburgues|sushi|\bcafe\b|cafeter|agua fresca/,
     pista: {
       pregunta: '¿Qué se te antoja y cuánto quieres?',
       corta: 'Pedido',
@@ -351,7 +420,7 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
     },
   },
   {
-    patron: /comput|celular|telefon|electron/,
+    patron: /comput|celular|\btelefonos?\b|(?<!correo\s)electronic/,
     pista: {
       pregunta: '¿Qué equipo es y qué le pasa?',
       corta: 'Equipo',
@@ -391,7 +460,8 @@ export function tituloCorto(texto: string, max = 64): string {
 }
 
 export function pistaGiro(texto: string): PistaGiro {
-  const t = normalizar(texto);
+  // En un solo renglón: la pista de autos revisa con "^(?!.*…)" que no sea cerrajería, autolavado, venta…
+  const t = normalizar(texto).replace(/\s+/g, ' ');
   return PISTAS.find((p) => p.patron.test(t))?.pista ?? PISTA_GENERAL;
 }
 
@@ -439,7 +509,14 @@ export function subtituloCotizador(canal: Canal, tienePrecios: boolean): string 
 }
 
 /** Frase corta de cómo pedir según el canal confirmado (para el subtítulo del héroe). */
-export function comoPedir(canal: Canal, tieneCotizador: boolean): string {
+export function comoPedir(canal: Canal, tieneCotizador: boolean, pedido = false): string {
+  if (tieneCotizador && pedido) {
+    // Comida que se pide (tamales, tacos…): se arma un pedido, no una solicitud.
+    if (canal === 'whatsapp') return 'Elige lo que se te antoja y mándanos tu pedido por WhatsApp en un minuto.';
+    if (canal === 'correo') return 'Elige lo que se te antoja y mándanos tu pedido por correo en un minuto.';
+    if (canal === 'telefono') return 'Arma tu pedido en un minuto o llámanos.';
+    return 'Arma tu pedido en un minuto.';
+  }
   if (!tieneCotizador) {
     if (canal === 'whatsapp') return 'Escríbenos por WhatsApp y te respondemos.';
     if (canal === 'telefono') return 'Llámanos y con gusto te atendemos.';
@@ -478,7 +555,8 @@ export interface HechosNegocio {
 
 type Punto = LandingIA['queHacemos']['puntos'][number];
 
-export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Punto[] {
+/** `pedido`: vende comida que se pide (tamales, tacos…): se habla de pedidos, no de cotizaciones. */
+export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding, pedido = false): Punto[] {
   const puntos: Punto[] = [];
   const t = normalizar(h.textoConfirmado);
 
@@ -500,7 +578,8 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
       descripcion: decorado ? 'Cuidamos cada detalle de la decoración.' : 'Cuidamos cada detalle de lo que hacemos.',
       icono: 'corazon',
     });
-  } else if (/a la medida|a tu medida|personaliz|a pedido/.test(t)) {
+  } else if (HECHO_A_PEDIDO.test(sinTratoALaMedida(t))) {
+    // "Atención personalizada" o "WhatsApp para pedidos" no son hacer cosas a pedido: no se promete de más.
     puntos.push({ titulo: 'A tu medida', descripcion: 'Lo hacemos según lo que nos pidas: platícanos tu idea.', icono: 'paleta' });
   }
 
@@ -520,7 +599,8 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
       }
       break;
     case 'general':
-      if (/arregl|repar|manten|servic|compost/.test(t)) {
+      // Solo para lo que se arregla ("reparto a domicilio" o "servicios de fotografía" no son una reparación).
+      if (/^(?!.*(?:florales|de flores|de globos)).*arregl|repar(?!t)|manten|compost|afinaci|\bfugas?\b|servicio (?:de |a |para )?(?:tu |su )?(?:auto|carro|coche|bici|moto|equipo|clima|aire)/.test(t)) {
         puntos.push({ titulo: 'Primero te decimos qué necesita', descripcion: 'Cuéntanos qué pasa y te damos tu cotización antes de empezar cualquier trabajo.', icono: 'herramienta' });
       }
       break;
@@ -533,9 +613,17 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
   }
 
   if (h.canal === 'whatsapp') {
-    puntos.push({ titulo: 'Cotiza por WhatsApp', descripcion: 'Eliges tus opciones aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' });
+    puntos.push(
+      pedido
+        ? { titulo: 'Pide por WhatsApp', descripcion: 'Eliges lo que se te antoja aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' }
+        : { titulo: 'Cotiza por WhatsApp', descripcion: 'Eliges tus opciones aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' },
+    );
   } else {
-    puntos.push({ titulo: 'Tu solicitud en un minuto', descripcion: 'Marca lo que necesitas y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' });
+    puntos.push(
+      pedido
+        ? { titulo: 'Tu pedido en un minuto', descripcion: 'Marca lo que se te antoja y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' }
+        : { titulo: 'Tu solicitud en un minuto', descripcion: 'Marca lo que necesitas y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' },
+    );
   }
 
   if (h.direccion) {
@@ -555,7 +643,15 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
 
 type Faq = LandingIA['preguntasFrecuentes']['items'][number];
 
-function respuestaComoPedir(canal: Canal): string {
+function respuestaComoPedir(canal: Canal, pedido = false): string {
+  if (pedido) {
+    // Sin decirle "cotizador" a la sección donde se arma el pedido.
+    if (canal === 'whatsapp') return 'Marca aquí en la página lo que se te antoja y toca «Enviar por WhatsApp»: tu mensaje sale listo.';
+    if (canal === 'correo') return 'Marca aquí en la página lo que se te antoja y toca «Enviar por correo»: tu pedido sale ya escrito.';
+    if (canal === 'telefono') return 'Arma tu pedido en esta página o llámanos directo; con gusto te atendemos.';
+    if (canal === 'redes') return 'Arma tu pedido en esta página, cópialo y mándanoslo por mensaje en nuestras redes.';
+    return 'Arma tu pedido en esta página. En cuanto lo tengas listo, cópialo para mandárnoslo.';
+  }
   switch (canal) {
     case 'whatsapp':
       return 'Llena el cotizador de esta página y toca «Enviar por WhatsApp»: tu mensaje sale listo con todos los detalles.';
@@ -570,14 +666,19 @@ function respuestaComoPedir(canal: Canal): string {
   }
 }
 
-export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizador: boolean): Faq[] {
+/** `pedido`: la página habla de pedidos (comida); si no se dice, se deduce del giro. */
+export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizador: boolean, pedido?: boolean): Faq[] {
   const faqs: Faq[] = [];
   const preguntaleles = h.canal === 'ninguno' ? 'Pregúntanos' : 'Pregúntanos por mensaje';
 
-  if (tieneCotizador) faqs.push({ pregunta: '¿Cómo pido mi cotización?', respuesta: respuestaComoPedir(h.canal) });
+  // Tamales, tacos, antojitos…: se hace un pedido, no se pide una cotización.
+  const comida = pedido ?? (tipo === 'general' && pistaGiro(`${h.giro} ${h.textoConfirmado}`).comida === true);
+  if (tieneCotizador) faqs.push({ pregunta: comida ? '¿Cómo hago mi pedido?' : '¿Cómo pido mi cotización?', respuesta: respuestaComoPedir(h.canal, comida) });
 
   if (h.tienePrecios) {
     faqs.push({ pregunta: '¿Los precios de la página son finales?', respuesta: 'Son nuestros precios de referencia. El precio final lo confirmamos contigo según lo que elijas.' });
+  } else if (comida) {
+    faqs.push({ pregunta: '¿Cuánto cuesta?', respuesta: 'Depende de lo que pidas y cuánto. Mándanos tu pedido y te confirmamos el total.' });
   } else {
     faqs.push({ pregunta: '¿Cuánto cuesta?', respuesta: 'Depende de lo que necesites. Mándanos tu solicitud con los detalles y te respondemos con tu cotización.' });
   }
@@ -606,7 +707,7 @@ export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizad
       faqs.push({ pregunta: '¿Cuánto tardan?', respuesta: 'Depende del trabajo. Te damos el tiempo estimado junto con tu cotización.' });
       break;
     default:
-      if (pistaGiro(`${h.giro} ${h.textoConfirmado}`).comida) {
+      if (comida) {
         faqs.push({ pregunta: '¿Puedo hacer un pedido grande para una reunión?', respuesta: 'Cuéntanos cuánto necesitas y para qué fecha, y te confirmamos si podemos tenerlo listo.' });
         faqs.push({ pregunta: '¿Hacen entregas?', respuesta: `${preguntaleles} con tu colonia y te decimos si llegamos y cómo.` });
       } else {

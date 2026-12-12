@@ -12,6 +12,7 @@ import { ELENCO, RAMAS, type Camara, type ClaveRama, type EstadoNegocio, type Me
 import type { HerramientaIA, MensajeIA, ParteIA } from '../ia/tipos';
 import type { EntornoTrabajo, FilaNegocio, PerfilNegocio, Trabajo } from '../tipos';
 import {
+  BOTONES_DE_LA_FICHA,
   adjuntosParaIA,
   botonDe,
   escapar,
@@ -26,8 +27,8 @@ import {
   type Deps,
 } from './comun';
 import { PREGUNTA_FICHA } from '../hormigas/lecturas';
-import { enlacesEnTexto, plano, revisarDatos, siNo, textoSospechoso } from './datos';
-import { FUERA_DE_ALCANCE, SOLO_NO_SE, datosDePaso, esParaDespues, noEntiende, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
+import { enlaceComparable, enlacesEnTexto, hablaDeOtroNegocio, plano, revisarDatos, siNo, textoSospechoso } from './datos';
+import { FUERA_DE_ALCANCE, SOLO_NO_SE, datosDePaso, esParaDespues, noEntiende, revisarTexto, temaParaAsesor, tipoDeUrl, tratoConNombreDelNegocio } from './reglas';
 
 /** Las cámaras de Visibilidad que comparten la pregunta "¿es tuya esta ficha de Google?" (pedido de C2). */
 const CAMARAS_FICHA = ['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos'];
@@ -52,7 +53,7 @@ export function sistemaHormiga(rama: ClaveRama): string {
   return `Eres la hormiguita de ${ficha.area} de DeskANT (${ficha.accesorio.toLowerCase()}). Eres parte de un equipo de hormiguitas que le resuelve la presencia digital a dueños de negocios en México que no saben de tecnología: se le entrega todo hecho, no consejos.
 
 Este es tu mini-chat con el dueño. Ya estás revisando y construyendo lo de tu área; aquí:
-1. Contestas sus dudas sobre tu trabajo, en corto.
+1. Contestas sus dudas sobre tu trabajo, en corto. Si pregunta por qué algo salió así o de dónde lo sacaste, contesta con lo que vio la revisión en esa cámara y su fuente (la red o la página y la fecha); si ahí no está, dile que no lo sabes todavía: nunca inventes una fuente.
 2. Recibes fotos, capturas, precios, horarios u otros datos. Guárdalos con guardar_dato (solo lo que él dice o manda; un precio, un teléfono o un horario jamás se inventan ni se completan).
 3. Aplicas ajustes: si pide un cambio a una solución ("más rosa", "quita el precio", "otro estilo"), usa rehacer_solucion con una instrucción clara y concreta para quien la construye, y dile que ya va de nuevo.
 4. Si te manda la captura o foto que se le pidió para revisar algo, usa volver_a_revisar con esa cámara y los ids de los adjuntos. Cuando vuelvas a revisar algo, dile que el resultado aparece en su ficha en un momento (no le prometas avisarle por aquí: la revisión no siempre escribe).
@@ -70,7 +71,7 @@ Cada turno recibes un bloque <turno> con los datos confirmados del negocio, tus 
 </como_llega_cada_turno>
 
 <tono>
-Español de México, de tú, cálido y breve: 1 a 3 frases, máximo una pregunta por mensaje. Sin regaños, sin presión, sin tecnicismos (nunca: scraping, prompt, pipeline, API, deploy, token, backend, render, bug, landing, SEO). No sabes cómo se llama el dueño: no le hables por un nombre (el de su negocio no es el suyo). Todo se puede dejar para después. Nada se publica ni se conecta sin que el dueño lo apruebe con su botón: tú no publicas nada.
+Español de México, de tú, cálido y breve: 1 a 3 frases, máximo una pregunta por mensaje. Sin regaños, sin presión, sin tecnicismos (nunca: scraping, prompt, pipeline, API, deploy, token, backend, render, bug, landing, SEO). No sabes cómo se llama el dueño: no le hables por un nombre (el de su negocio no es el suyo). Todo se puede dejar para después. Nada se publica ni se conecta sin que el dueño lo apruebe con su botón: tú no publicas nada. ${BOTONES_DE_LA_FICHA}
 </tono>
 
 Cada turno termina con UNA llamada a decirle_al_dueno. No escribas texto fuera de las herramientas: el dueño no lo ve.`;
@@ -86,8 +87,24 @@ function lineaCamara(c: Camara, e: EstadoNegocio): string {
     c.semaforo ? `semáforo: ${c.semaforo}${c.porque ? ` (${escapar(c.porque)})` : ''}` : null,
     c.necesita ? `necesita del dueño: ${c.necesita.tipo} — ${escapar(c.necesita.texto)}` : null,
     entregable ? `solución: ${entregable.titulo} (${entregable.estado}, versión ${entregable.version})` : null,
+    loQueVio(c, e),
   ];
   return partes.filter(Boolean).join(' · ');
+}
+
+/**
+ * Lo que la revisión vio en esa cámara y de dónde (red, enlace y fecha), para contestar "¿por qué salió así?" y "¿de
+ * dónde sacaste eso?" con la fuente real. La cita leída no va: es texto de una página (dato) y ya está en su ficha.
+ */
+function loQueVio(c: Camara, e: EstadoNegocio): string | null {
+  const vistos = e.hallazgos.filter((h) => h.camaraId === c.id).slice(-3);
+  if (!vistos.length) return null;
+  const uno = (h: (typeof vistos)[number]) => {
+    const ev = h.evidencias[0];
+    const fuente = ev ? [ev.fuente, ev.url, ev.tomadoEn ? `el ${ev.tomadoEn.slice(0, 10)}` : null].filter(Boolean).join(', ') : 'sin fuente';
+    return `"${escapar(h.resumen)}" (${escapar(fuente)})`;
+  };
+  return `lo que vio la revisión: ${vistos.map(uno).join('; ')}`;
 }
 
 function datosNegocio(n: FilaNegocio): string {
@@ -355,6 +372,41 @@ export function respuestaDeRevisora(hilo: MensajeVisible[], m: MensajeVisible): 
   return null;
 }
 
+/** La cámara a la que contesta: la de su mensaje o, si no trae, la primera de esta hormiguita que le pidió algo. */
+function camaraDelMensaje(camaras: Camara[], m: MensajeVisible | undefined): Camara | undefined {
+  return (m?.camaraId ? camaras.find((c) => c.id === m.camaraId) : undefined) ?? camaras.find((c) => c.necesita);
+}
+
+/**
+ * Enlaces que dio en su mensaje. Un "@usuario" suelto cuenta si la cámara le pidió una sola red ("Pásame el enlace
+ * de tu perfil de Instagram" → "@dulcelupita" es su Instagram); si le pidió varias, no se adivina.
+ */
+export function enlacesQueDio(texto: string, pide: string | null | undefined): string[] {
+  const propios = enlacesEnTexto(texto);
+  if (propios.length || !pide || !/(?:^|[\s,;:(¿¡])@[a-z0-9._]{2,30}/i.test(texto)) return propios;
+  return enlacesEnTexto(`${pide}\n${texto}`);
+}
+
+/**
+ * La revisora lee del hilo solo los enlaces que empiezan con "https://" (`enlacesDelHilo` en
+ * server/hormigas/lecturas.ts). Los que el dueño escribió de otra forma ("instagram.com/x", "mi insta es @x", o "@x"
+ * cuando se le pidió su Instagram) quedan aquí como suyos para que la revisión también los vea: solo si una cámara le
+ * pidió algo, si no habla de otro negocio ("quiero una como la de…") y si de esa red todavía no tiene uno confirmado
+ * (como hace la revisora con los del hilo).
+ */
+async function anotarEnlacesSinHttps(deps: Deps, negocioId: string, estado: EstadoNegocio, rama: ClaveRama, m: MensajeVisible | undefined): Promise<void> {
+  if (!m || m.autor !== 'dueno' || hablaDeOtroNegocio(m.texto)) return;
+  const camara = camaraDelMensaje(estado.camaras.filter((c) => c.hormiga === rama), m);
+  if (!camara?.necesita) return;
+  const conHttps = new Set((m.texto.match(/https?:\/\/[^\s<>"')]+/gi) ?? []).map((u) => enlaceComparable(u.replace(/[.,;:!?]+$/, ''))));
+  for (const url of enlacesQueDio(m.texto, camara.necesita.texto)) {
+    if (conHttps.has(enlaceComparable(url))) continue;
+    const tipo = tipoDeUrl(url);
+    if (estado.activos.some((a) => a.tipo === tipo && a.confirmado === 'si')) continue;
+    await deps.nucleo.proponerActivo(negocioId, { tipo, url, origen: 'dueno' }).catch(() => undefined);
+  }
+}
+
 /**
  * ¿Contestó, sin pegar enlace, la pregunta de Visibilidad "Si la ficha … es tuya, pásame su enlace de Google Maps y la
  * reviso; si no es tuya, dime…"? La revisión lee su respuesta del hilo (C2, `respuestaSobreFicha` en
@@ -406,6 +458,9 @@ const QUE_HAGO: Record<ClaveRama, string> = {
   publicidad: 'tus anuncios',
 };
 
+/** "No me gusta", "Está feo", sin decir qué cambiar. */
+const NO_LE_GUSTA = /^(?:no me (?:gusta|gust[oó]|late|convence|agrada)(?: nada| mucho| como qued[oó])?|no est[aá] bonit[oa]|est[aá] fe[oa]|qu[eé] fe[oa])[.!…\s]*$/i;
+
 /** Enlace de una ficha de Google Maps. */
 const RE_MAPS = /(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.page\/|google\.[a-z.]+\/maps|maps\.google\.)/i;
 
@@ -424,8 +479,9 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
   const adjuntos = nuevos.flatMap((m) => m.adjuntos);
   const respuesta = respuestaDeRevisora(hilo, ultimo);
   const sobreFicha = rama === 'visibilidad' ? respondioSobreFicha(hilo, ultimo) : null;
-  const enlaces = enlacesEnTexto(ultimo.texto);
-  let camara = (ultimo.camaraId ? camaras.find((c) => c.id === ultimo.camaraId) : undefined) ?? camaras.find((c) => c.necesita);
+  let camara = camaraDelMensaje(camaras, ultimo);
+  // "Quiero una como la de pasteleriamarisol.com" no es el enlace que se le pidió.
+  const enlaces = hablaDeOtroNegocio(ultimo.texto) ? [] : enlacesQueDio(ultimo.texto, camara?.necesita?.texto);
   let texto: string;
   let botones: MensajeVisible['botones'] | undefined;
   const queEsRegistro = rama === 'marca' ? registroSinEntender(hilo, ultimo) : null;
@@ -454,8 +510,11 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
       sobreFicha === 'no'
         ? 'Gracias por decirme. Entonces esa no la tomo como tuya, y te ayudamos a tener la tuya; el resultado aparece en su ficha en un momento.'
         : '¡Gracias! Entonces la reviso como tuya; el resultado aparece en su ficha en un momento.';
-  } else if (esParaDespues(null, ultimo.texto)) {
-    texto = '¡Va! Lo dejamos para después. Cuando quieras, aquí estoy.';
+  } else if (esParaDespues(botonDe(ultimo, hilo), ultimo.texto)) {
+    // Por el botón que tocó ("Después te las paso", "Lo decido después": valor "despues") o por lo que escribió.
+    texto = /\bas[ií] est[aá] bien\b/i.test(ultimo.texto)
+      ? '¡Va! Así lo dejamos. Si después quieres sumar algo, aquí estoy.'
+      : '¡Va! Lo dejamos para después. Cuando quieras, aquí estoy.';
   } else if (adjuntos.length && camara?.necesita) {
     await usar('volver_a_revisar', { camaras: conLaMismaPeticion(camaras, camara), capturas: adjuntos.map((a) => a.id) });
     texto = '¡Gracias! Con eso lo reviso de nuevo; el resultado aparece en su ficha en un momento.';
@@ -471,6 +530,9 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
   } else if (adjuntos.some((a) => a.mime.startsWith('image/'))) {
     await usar('guardar_dato', { fotos: adjuntos.filter((a) => a.mime.startsWith('image/')).map((a) => a.id) });
     texto = '¡Gracias! Guardé tus fotos para usarlas en tus diseños.';
+  } else if (NO_LE_GUSTA.test(ultimo.texto.trim()) && camaras.some((c) => c.entregableId)) {
+    // "No me gusta", sin decir qué: se le pregunta qué cambiaría (con IA, la IA le ofrece opciones).
+    texto = '¿Qué le cambiarías? Toca "Hazlo de nuevo" en su ficha y escríbelo ahí con tus palabras (por ejemplo: los colores, las fotos o los textos).';
   } else if (noEntiende(ultimo.texto)) {
     // "¿Mande?", "No entiendo": se le explica qué se le pidió (o qué hace esta hormiguita), sin regañar.
     const pide = camara?.necesita?.texto.trim().replace(/[.]+$/, '');
@@ -505,6 +567,9 @@ export async function turnoHormiga(deps: Deps, trabajo: Trabajo, entorno: Entorn
   const hilo = estado.mensajes.filter((m) => m.hilo === rama);
   const nuevos = mensajesNuevos(hilo, historial);
   if (nuevos.length === 0) return;
+
+  // Lo que escribió sin "https://" queda como suyo antes de contestarle, para que la revisión lo vea (con o sin IA).
+  await anotarEnlacesSinHttps(deps, id, estado, rama, nuevos.at(-1));
 
   const dichos: MensajeVisible[] = [];
   const revisadas = new Set<string>();

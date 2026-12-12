@@ -272,9 +272,16 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
         ? `Enlaces oficiales · ${ciudad}`
         : 'Enlaces oficiales';
 
+  // Si la página habla de pedidos (tamales, tacos…), la liga también: "hacer tu pedido", no "cotizar".
+  const paginaPrevia = landingPrevia?.contenido as { heroe?: { ctaPrincipal?: string }; cotizador?: { titulo?: string } } | null | undefined;
+  const ctaPagina = paginaPrevia?.heroe?.ctaPrincipal ?? '';
+  const hablaDePedido = /\bpedido\b/i.test(`${ctaPagina} ${paginaPrevia?.cotizador?.titulo ?? ''}`) && !/cotiza/i.test(ctaPagina);
+
   const simulado: LigaUnicaIA = {
     subtitulo: queVendeTexto,
-    etiquetaPrincipal: urlLanding ? 'Ver nuestra página y cotizar' : whatsapp ? 'Escríbenos por WhatsApp' : 'Conoce más de nosotros',
+    etiquetaPrincipal: urlLanding
+      ? hablaDePedido ? 'Ver nuestra página y pedir' : 'Ver nuestra página y cotizar'
+      : whatsapp ? 'Escríbenos por WhatsApp' : 'Conoce más de nosotros',
     notaPie: null,
   };
 
@@ -297,6 +304,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
           eslogan: ctx.kit.eslogan,
           ciudad,
           tieneLanding: Boolean(urlLanding),
+          ...(urlLanding ? { enSuPaginaElCliente: hablaDePedido ? 'hace su pedido' : 'pide su cotización' } : {}),
           tieneWhatsapp: Boolean(whatsapp),
           instruccion: ctx.instruccion,
           anterior: ctx.anterior?.contenido ?? null,
@@ -337,7 +345,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
   if (urlLanding) {
     agregar({
       etiqueta: seguro(ia.etiquetaPrincipal, simulado.etiquetaPrincipal) ?? simulado.etiquetaPrincipal,
-      descripcion: 'Cotizador, información y contacto',
+      descripcion: hablaDePedido ? 'Tu pedido, información y contacto' : 'Cotizador, información y contacto',
       url: urlLanding,
       tipo: 'pagina',
       destacado: true,

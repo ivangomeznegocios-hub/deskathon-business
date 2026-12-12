@@ -92,7 +92,8 @@ const DIBUJO_HUMANO: Record<NombreIcono, string> = {
   destello: 'un destello',
   estrella: 'una estrella',
   flor: 'una flor',
-  corazon: 'un corazón',
+  corazon: 'un corazón con pulso',
+  corazon_liso: 'un corazón',
   engrane: 'un engrane',
   llave: 'una llave de taller',
   tuerca: 'una tuerca',
@@ -110,6 +111,8 @@ const DIBUJO_HUMANO: Record<NombreIcono, string> = {
   cruz: 'una cruz de salud',
   diente: 'un diente',
   huella: 'una huella de mascota',
+  globos: 'unos globos de fiesta',
+  personas: 'tres personas juntas',
 };
 
 /** Símbolos de la primera vuelta (contenido guardado viejo) → dibujo actual. */
@@ -194,7 +197,15 @@ function lineaApoyoBase(ctx: ContextoConstruccion, giro: Giro): string | null {
   // La primera parte de la etiqueta ("Consultoría y servicios" → "Consultoría") cabe junto a la ciudad.
   let corta = base.split(/ y | e | · |, /)[0]?.trim() ?? '';
   const nombre = nombreReal(ctx);
-  if (base && nombre && (nombreYaDice(nombre, base) || nombreYaDice(nombre, corta))) base = corta = '';
+  // Si el nombre ya dice el giro (el de la tabla o el que dio el dueño: "Despacho Contable Ruiz…" / "Despacho contable"),
+  // abajo va solo la ciudad: otra etiqueta ("Consultoría") no agrega nada.
+  const dichoPorDueno = (ctx.negocio.giro ?? '').trim();
+  if (
+    base &&
+    nombre &&
+    (nombreYaDice(nombre, base) || nombreYaDice(nombre, corta) || (dichoPorDueno.length > 0 && nombreYaDice(nombre, dichoPorDueno)))
+  )
+    base = corta = '';
   const partes = [base, ciudad].filter(Boolean);
   if (partes.length === 0) return null;
   const linea = partes.join(' · ');

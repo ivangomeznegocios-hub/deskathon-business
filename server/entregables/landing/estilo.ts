@@ -65,49 +65,52 @@ interface PaletaGiro {
 
 const PALETAS_GIRO: { patron: RegExp; paleta: PaletaGiro }[] = [
   {
-    patron: /pastel|repost|panad|postre|dulce|cupcake|gallet|boda/,
+    patron: /pastel|repost|panad|\bpan\b|postre|dulce|cupcake|gallet|boda|helader|paleter|\bnieves?\b/,
     paleta: {
       colores: { primario: '#D9467A', secundario: '#5B1A3A', acento: '#C9973F', fondo: '#FFF6EF', texto: '#341322' },
       tipografias: { titulos: 'Playfair Display', cuerpo: 'Nunito' },
     },
   },
   {
-    patron: /cafe|cafeter|restaur|taco|taquer|comida|cocin|antojit|marisc|pizza|hamburg|banquete|catering/,
+    // "Tacones", "cocinas integrales" o "restauración de muebles" no son comida.
+    patron: /\bcafe|restaurant|\btacos?\b|taquer|tamal|\btortas?\b|tortiller|guisad|pozole|birria|barbacoa|carnitas|gordita|quesadill|tlayud|\bmole\b|empanad|sushi|\bfonda\b|loncher|cenadur|comida(?!\s+para\s+(?:perros?|gatos?|mascotas))|^(?!.*integral).*\bcocin|antojit|marisc|marisq|pizza|hamburg|banquete|catering/,
     paleta: {
       colores: { primario: '#B84A27', secundario: '#2E1E17', acento: '#D99330', fondo: '#FAF4EC', texto: '#241914' },
       tipografias: { titulos: 'DM Serif Display', cuerpo: 'Plus Jakarta Sans' },
     },
   },
   {
-    patron: /bici|cicl|deport|gimnas|gym|crossfit|entrenad/,
+    patron: /\bbici|\bciclis|deport|gimnas|\bgym\b|crossfit|entrenad/,
     paleta: {
       colores: { primario: '#D9481F', secundario: '#1C2430', acento: '#F2B134', fondo: '#FFF8F3', texto: '#1A1E25' },
       tipografias: { titulos: 'Oswald', cuerpo: 'Inter' },
     },
   },
   {
-    patron: /textil|playera|ropa|confecc|costur|bordad|serigraf|uniform|sublimac|estampad/,
+    patron: /textil|playera|\bropa\b|confecc|costur|bordad|serigraf|uniform|sublimac|estampad/,
     paleta: {
       colores: { primario: '#3B3FB6', secundario: '#1B1C4A', acento: '#F0743E', fondo: '#F7F7FD', texto: '#191A3A' },
       tipografias: { titulos: 'Montserrat', cuerpo: 'Inter' },
     },
   },
   {
-    patron: /salud|dental|medic|bienest|yoga|nutri|psicol|fisio|estet|spa|belleza|unas|salon/,
+    // Límites de palabra: "despacho" y "espacio" no son un spa, ni "vacunas" son uñas.
+    patron: /salud|dental|dentist|medic(?!ion)|bienest|yoga|nutri|psicol|fisio|estet|\bspa\b|belleza|\bunas\b|\bsalon(?:es)?\b(?!\s+(?:de|para)\s+(?:fiestas|eventos|juegos|baile|usos|xv|quince|bodas|graduaciones|bautizos|reuniones|banquetes))|veterin|\boptica|optometr/,
     paleta: {
       colores: { primario: '#2B7A63', secundario: '#163D34', acento: '#C88D48', fondo: '#F6FAF8', texto: '#1B2A26' },
       tipografias: { titulos: 'Lora', cuerpo: 'Plus Jakarta Sans' },
     },
   },
   {
-    patron: /taller|manuf|maquil|mecanic|herrer|industr|soldad|torno|cnc|carpint|plomer|electric|construc|mantenim|reparac/,
+    // "Entorno" o "retorno de inversión" no son un torno.
+    patron: /taller|manuf|maquil(?!l)|mecanic|herrer(?:ia|os?\b)|industr|soldad|\btornos?\b|torner|\bcnc\b|carpint|plomer|electric|construc|mantenim|reparac/,
     paleta: {
       colores: { primario: '#1E4B7A', secundario: '#111827', acento: '#E07A1F', fondo: '#F6F7F9', texto: '#14171F' },
       tipografias: { titulos: 'Oswald', cuerpo: 'Inter' },
     },
   },
   {
-    patron: /consult|despach|contab|legal|abog|inmobil|arquit|agenc|asesor|b2b/,
+    patron: /consultor(?!io)|despach|contab|\blegal|abog|inmobil|arquit|agenc|asesor|b2b/,
     paleta: {
       colores: { primario: '#1E3A5F', secundario: '#0F172A', acento: '#0D9488', fondo: '#F8FAFC', texto: '#0F172A' },
       tipografias: { titulos: 'Libre Baskerville', cuerpo: 'Inter' },
@@ -121,7 +124,7 @@ const PALETAS_GIRO: { patron: RegExp; paleta: PaletaGiro }[] = [
     },
   },
   {
-    patron: /3d|impresi|tecnol|softw|comput|digital|electron|robot/,
+    patron: /\b3d\b|impresi|tecnol|softw|comput|digital|(?<!correo\s)electron|robot/,
     paleta: {
       colores: { primario: '#4F46E5', secundario: '#1E1B4B', acento: '#06B6D4', fondo: '#F8F9FF', texto: '#1E1B4B' },
       tipografias: { titulos: 'Poppins', cuerpo: 'Plus Jakarta Sans' },

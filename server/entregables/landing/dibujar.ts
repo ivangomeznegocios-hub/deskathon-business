@@ -76,8 +76,9 @@ function tipoSchemaOrg(variante: VarianteLanding, giro: string | null): string {
   if (/pastel|reposter|panader/.test(g)) return 'Bakery';
   if (/restauran|taquer|comida/.test(g)) return 'Restaurant';
   if (/cafeter/.test(g)) return 'CafeOrCoffeeShop';
-  if (/est[eé]tic|barber|sal[oó]n/.test(g)) return 'BeautySalon';
-  if (/bici/.test(g)) return 'BikeStore';
+  if (/est[eé]tic|barber|\bsal[oó]n(?:es)?(?!\s+(?:de|para)\s+(?:fiestas|eventos|juegos|baile|usos|xv|quince|bodas|graduaciones|bautizos|reuniones|banquetes))(?![a-zñ])/.test(g)) return 'BeautySalon';
+  if (/\bbici/.test(g)) return 'BikeStore';
+  if (variante === 'local_alimentos') return 'FoodEstablishment';
   if (variante === 'tienda_online') return 'Store';
   if (variante === 'servicios_b2b') return 'ProfessionalService';
   return 'LocalBusiness';
@@ -282,9 +283,13 @@ export function dibujarLanding(
   const fuenteResenas = validarUrl(contenido.resenas.fuenteUrl);
 
   const tituloOferta = tituloSeccionOferta(contenido.variante);
+  // Si la página habla de pedidos (tamales, tacos…), los rótulos fijos también: "Pedir", no "Cotizar".
+  const hablaDePedido =
+    /\bpedido\b/i.test(`${contenido.heroe.ctaPrincipal} ${contenido.cotizador.titulo}`) && !/cotiza/i.test(contenido.heroe.ctaPrincipal);
+  const verboCotizar = hablaDePedido ? 'Pedir' : 'Cotizar';
   const navItems: { href: string; texto: string }[] = [
     ...(mostrarOferta ? [{ href: '#servicios', texto: tituloOferta }] : [{ href: '#que-hacemos', texto: 'Nosotros' }]),
-    ...(mostrarCotizador ? [{ href: '#cotizador', texto: 'Cotizar' }] : []),
+    ...(mostrarCotizador ? [{ href: '#cotizador', texto: verboCotizar }] : []),
     ...(mostrarResenas ? [{ href: '#resenas', texto: 'Opiniones' }] : []),
     ...(mostrarFaq ? [{ href: '#preguntas', texto: 'Preguntas' }] : []),
     { href: '#contacto', texto: 'Contacto' },
@@ -340,7 +345,7 @@ export function dibujarLanding(
         urlWaGeneral
           ? `<a class="btn btn-wa btn-chico encabezado-cta" href="${escaparAtributo(urlWaGeneral)}" target="_blank" rel="noopener noreferrer" aria-label="Escribir por WhatsApp">${icono('whatsapp', 18)}<span>WhatsApp</span></a>`
           : mostrarCotizador
-            ? `<a class="btn btn-primario btn-chico encabezado-cta" href="#cotizador">Cotizar</a>`
+            ? `<a class="btn btn-primario btn-chico encabezado-cta" href="#cotizador">${verboCotizar}</a>`
             : ''
       }
     </div>
@@ -395,11 +400,11 @@ export function dibujarLanding(
   } else {
     const camposVisual = contenido.cotizador.campos.slice(0, 4);
     visualHtml = `<div class="visual-lista">
-          <p class="vl-titulo">${icono('chispa', 18)}Para cotizarte solo necesitamos</p>
+          <p class="vl-titulo">${icono('chispa', 18)}${hablaDePedido ? 'Para tu pedido solo necesitamos' : 'Para cotizarte solo necesitamos'}</p>
           <ol class="vl-pasos">
             ${camposVisual.map((campo, i) => `<li><span class="vl-num">${i + 1}</span><span>${escaparHtml(etiquetaCortaDe(campo))}</span></li>`).join('')}
           </ol>
-          <a class="vl-enlace" href="#cotizador">Empezar mi cotización ${icono('flecha', 18)}</a>
+          <a class="vl-enlace" href="#cotizador">${hablaDePedido ? 'Empezar mi pedido' : 'Empezar mi cotización'} ${icono('flecha', 18)}</a>
         </div>`;
   }
 
@@ -474,7 +479,7 @@ export function dibujarLanding(
                   ${item.precioConfirmado ? `<span class="item-precio">${escaparHtml(item.precioConfirmado)}</span>` : ''}
                   ${
                     mostrarCotizador
-                      ? `<button type="button" class="item-cotizar" data-cotizar-item="${escaparAtributo(item.nombre)}">Cotizar esto ${icono('flecha', 16)}</button>`
+                      ? `<button type="button" class="item-cotizar" data-cotizar-item="${escaparAtributo(item.nombre)}" aria-label="${escaparAtributo(`${hablaDePedido ? 'Lo quiero' : 'Cotizar esto'}: ${item.nombre}`)}">${hablaDePedido ? 'Lo quiero' : 'Cotizar esto'} ${icono('flecha', 16)}</button>`
                       : ''
                   }
                 </div>
@@ -580,14 +585,14 @@ export function dibujarLanding(
       t: 'Envía',
       d: canal === 'whatsapp' ? 'Sale por WhatsApp, ya escrito.' : canal === 'correo' ? 'Sale por correo, ya escrito.' : 'Copia tu mensaje listo.',
     },
-    { t: 'Recibe', d: 'Te contestamos con tu cotización.' },
+    { t: 'Recibe', d: hablaDePedido ? 'Te confirmamos tu pedido.' : 'Te contestamos con tu cotización.' },
   ];
 
   const cotizadorHtml = mostrarCotizador
     ? `<section id="cotizador" class="seccion seccion--cotizador">
       <div class="contenedor">
         <div class="encabezado-sec encabezado-sec--centro">
-          <p class="ceja">Cotizador</p>
+          <p class="ceja">${hablaDePedido ? 'Tu pedido' : 'Cotizador'}</p>
           <h2>${escaparHtml(contenido.cotizador.titulo)}</h2>
           <p class="intro">${escaparHtml(contenido.cotizador.subtitulo)}</p>
         </div>
@@ -806,7 +811,7 @@ export function dibujarLanding(
   /* ── Barra de acción en celular (aparece al bajar) ── */
   const barraHtml = mostrarCotizador || urlWaGeneral || telefonoHref
     ? `<div class="barra-movil" id="barra-movil">
-      ${mostrarCotizador ? `<a class="btn btn-primario" href="#cotizador">${escaparHtml(textoCta.length <= 22 ? textoCta : 'Cotizar')}</a>` : ''}
+      ${mostrarCotizador ? `<a class="btn btn-primario" href="#cotizador">${escaparHtml(textoCta.length <= 22 ? textoCta : verboCotizar)}</a>` : ''}
       ${
         urlWaGeneral
           ? `<a class="btn btn-wa ${mostrarCotizador ? 'btn-cuadro' : ''}" href="${escaparAtributo(urlWaGeneral)}" target="_blank" rel="noopener noreferrer" aria-label="Escribir por WhatsApp a ${escaparAtributo(nombreNegocio)}">${icono('whatsapp', 22)}${mostrarCotizador ? '' : '<span>Escribir por WhatsApp</span>'}</a>`

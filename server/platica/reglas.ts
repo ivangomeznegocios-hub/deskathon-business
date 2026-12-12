@@ -10,8 +10,10 @@ import type { DecisionHormiga, FilaNegocio, PerfilNegocio } from '../tipos';
 import {
   ciudadDeFrase,
   ciudadDeTexto,
+  diceQueNoTieneWhatsapp,
   direccionDeTexto,
   enlacesEnTexto,
+  esNumeroDeWhatsapp,
   giroDeFrase,
   limpiarGiro,
   nombreDeRespuesta,
@@ -295,7 +297,7 @@ export function enlaceEn(texto: string): string | null {
 const OMITIR = /^(despues|después|no_se|no sé|luego|omitir|saltar)$/i;
 /** Respuestas escritas que significan "después" (la pantalla manda "Lo dejo para después."). */
 const OMITIR_TEXTO =
-  /^(?:(?:no s[eé]|pues|bueno|ok|mejor|mmm+)[,.]?\s*)?(?:lo dejo para despu[eé]s|lo dejamos para despu[eé]s|lo vemos despu[eé]s|eso lo vemos despu[eé]s|despu[eé]s lo vemos|despu[eé]s te (?:digo|lo paso|paso)|luego te (?:digo|lo paso|paso)|despu[eé]s|luego|m[aá]s tarde|ahorita no|al rato|omitir|saltar|siguiente|paso|s[aá]ltatela|s[aá]ltala|s[aá]ltalo)[.!]*$/i;
+  /^(?:(?:no s[eé]|pues|bueno|ok|mejor|mmm+)[,.]?\s*)?(?:lo dejo para despu[eé]s|lo dejamos para despu[eé]s|lo vemos despu[eé]s|eso lo vemos despu[eé]s|despu[eé]s lo vemos|(?:despu[eé]s|luego|al rato|m[aá]s tarde|ma[nñ]ana) te (?:(?:lo|la|los|las) )?(?:digo|paso|mando|env[ií]o|subo)|(?:te |se )?(?:(?:lo|la|los|las) )?(?:paso|mando|env[ií]o|subo|agrego|decido|digo|busco|consigo|checo|veo|vemos)(?: (?:lo|la|los|las))? (?:despu[eé]s|luego|al rato|m[aá]s tarde|ma[nñ]ana)|despu[eé]s|luego|m[aá]s tarde|ahorita no|al rato|omitir|saltar|siguiente|paso|s[aá]ltatela|s[aá]ltala|s[aá]ltalo)[.!]*$/i;
 /** ¿El dueño lo dejó para después? (por el botón que tocó o por lo que escribió) */
 export function esParaDespues(valorBoton: string | null, texto: string): boolean {
   if (valorBoton && /(^|:)despues$/i.test(valorBoton)) return true;
@@ -425,7 +427,7 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
       return { negocio: { giro }, ...(queVende ? { perfil: { queVende } } : {}) };
     }
     case 'donde_atiende': {
-      const linea = /\b(?:en linea|internet|online|por redes|por whats(?:app)?|por mensaje|envios|paqueteria|mercado libre|amazon|a todo el pais|a toda la republica|toda la republica|todo mexico)\b/.test(p);
+      const linea = /\b(?:en linea|internet|online|virtual|por redes|por whats(?:app)?|por mensaje|por (?:zoom|meet|teams|videollamada|instagram|insta|facebook|face|tiktok)|envios|paqueteria|mercado libre|amazon|a todo el pais|a toda la republica|toda la republica|todo mexico)\b/.test(p);
       const local = /\b(?:local|tienda|taller|consultorio|oficina|establecimiento|sucursal|puesto|bodega|fonda|restaurante|salon|estetica|mercado(?! libre))\b/.test(p);
       const domicilio = /\b(?:domicilio|a casa|a su casa|a sus casas|voy a|vamos a|llevo|llevamos|entrego|entregamos|a donde me digan)\b/.test(p);
       const casa = /\b(?:mi casa|desde casa|en casa)\b/.test(p);
@@ -446,7 +448,7 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
     }
     case 'cliente': {
       const empresas = /\b(?:empresa|empresas|negocios|companias|corporativos|oficinas|restaurantes|hoteles|tiendas|escuelas|fabricas|industrias|distribuidores|mayoreo|mayoristas)\b/.test(p);
-      const personas = /\b(?:persona|personas|gente|publico|particulares|clientes finales|familias|novias|mamas|senoras|jovenes|ninos|mujeres|hombres|vecinos|menudeo|consumidor|consumidores)\b/.test(p);
+      const personas = /\b(?:persona|personas|gente|publico|particulares|clientes finales|familias|novias|novios|parejas|mamas|papas|padres|senoras|senores|jovenes|adolescentes|ninos|ninas|chavos|chavas|mujeres|hombres|adultos|adultas|mayores|abuelitos|alumnos|alumnas|estudiantes|universitarios|pacientes|clientas|turistas|quinceaneras|vecinos|menudeo|consumidor|consumidores)\b/.test(p);
       const cliente = /\b(?:los dos|ambos|las dos|a todos|de todo)\b/.test(p) || (empresas && personas) ? 'ambos' : empresas ? 'empresas' : personas ? 'personas' : null;
       if (!cliente) return null;
       // En sus palabras, si dijo algo más que "a personas" ("A novias que se van a casar").
@@ -470,6 +472,8 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
       return sn ? { perfil: { marcaRegistrada: sn } } : null;
     case 'whatsapp': {
       const tel = telefonoDeTexto(libre);
+      // "No uso WhatsApp, solo llamadas al 222…": ese número es para llamar (un WhatsApp nunca se inventa).
+      if (tel && diceQueNoTieneWhatsapp(libre)) return { perfil: { telefono: tel.bonito, notas: { omitido_whatsapp: 'no_tiene' } } };
       if (tel) return { negocio: { whatsapp: tel.whatsapp } };
       if (diceQueNo(p) || /\b(?:no tengo|no uso)\b/.test(p)) return { perfil: { notas: { omitido_whatsapp: 'no_tiene' } } };
       return null;
@@ -518,7 +522,7 @@ export function datosDePaso(libre: string, negocio: FilaNegocio, perfil: PerfilN
     if (direccion) parche.perfil!.direccion = direccion;
   }
   const tel = telefonoDeTexto(libre);
-  if (tel && /whats|wasap|guasap|wats/i.test(libre) && !negocio.whatsapp) parche.negocio!.whatsapp = tel.whatsapp;
+  if (tel && esNumeroDeWhatsapp(libre) && !negocio.whatsapp) parche.negocio!.whatsapp = tel.whatsapp;
   else if (tel && !perfil.telefono && /tel[eé]fono|n[uú]mero|cel|llam/i.test(libre)) parche.perfil!.telefono = tel.bonito;
   const vacio = !Object.keys(parche.negocio!).length && !Object.keys(parche.perfil!).length;
   return vacio ? null : parche;
@@ -561,7 +565,7 @@ export function decisionesPorReglas(negocio: FilaNegocio, activos: Activo[]): De
     {
       hormiga: 'redes',
       activar: true,
-      motivo: `Te conviene estar en ${lista(redesRecomendadas(negocio).slice(0, 3))}: ahí te buscan tus clientes. Te dejamos tu primera semana lista.`,
+      motivo: `Para un negocio como el tuyo conviene empezar por ${lista(redesRecomendadas(negocio).slice(0, 3))}. Te dejamos tu primera semana lista.`,
     },
   ];
   if (enZona) {
@@ -585,7 +589,9 @@ export function decisionesPorReglas(negocio: FilaNegocio, activos: Activo[]): De
       ? 'Revisamos cómo se ve tu página en el celular y le sumamos cotizador y botón de WhatsApp.'
       : perfil.notas?.pagina === 'si'
         ? 'Cuando me pases el enlace de tu página la revisamos; mientras, te dejamos una lista con cotizador y WhatsApp.'
-        : 'No encontré tu página. Te armamos una con cotizador y WhatsApp.',
+        : perfil.notas?.pagina === 'no'
+          ? 'Todavía no tienes página: te armamos una con cotizador y WhatsApp.'
+          : 'Te armamos tu página con cotizador y WhatsApp.',
   });
   decisiones.push(
     tieneDondeRecibir(negocio, activos) && conPagina
@@ -683,11 +689,35 @@ export function avisoTrato(nombre: string): string {
 }
 
 /** Temas que no tocan las hormiguitas: se anotan para el asesor. */
-export const FUERA_DE_ALCANCE = /\b(vend[eo]r? m[aá]s|ventas|cobr(ar|o|os|anza)|factur|sat\b|impuesto|contab|precio[s]? (que|debo|cobrar)|cu[aá]nto cobrar|anticipo|empleado|equipo de trabajo|contratar|n[oó]mina|legal|abogad|contrato|demanda|atenci[oó]n a clientes|recompra|utilidad|ganancia|n[uú]meros del negocio)/i;
+/**
+ * "¿Cuánto me va a costar todo esto?", "¿Es gratis?": lo que cuesta el servicio no lo dice ninguna hormiguita (no
+ * hay precio que darle sin inventar); lo ve un asesor, igual que lo hace la IA.
+ */
+const COSTO_DEL_SERVICIO = new RegExp(
+  [
+    /\bcu[aá]nto (?:me |nos )?(?:va|van) a (?:costar|cobrar)\b/,
+    /\bcu[aá]nto (?:me |nos )?cobran\b/,
+    /\bcu[aá]nto (?:les|te) (?:pago|debo|tengo que pagar)\b/,
+    /\bcu[aá]nto (?:cuesta|cuestan|sale) (?:esto|todo esto|todo|el servicio|su servicio|tu servicio|lo de ustedes|deskant)[\s?!.,]*$/,
+    /\b(?:esto|todo esto|el servicio|su servicio) (?:tiene (?:alg[uú]n )?costo|cuesta|se cobra|se paga)\b/,
+    // Solas, como pregunta: "¿Tiene costo?", "¿Es gratis?", "¿Hay que pagar algo?" (no "El envío es gratis").
+    /^[\s¿¡]*(?:(?:y|pero|oye|oiga|una pregunta)[,:]?\s*[¿¡]?\s*)?(?:tiene|hay) (?:alg[uú]n )?(?:costo|cobro)[\s?!.]*$/,
+    /^[\s¿¡]*(?:(?:y|pero|oye|oiga|una pregunta)[,:]?\s*[¿¡]?\s*)?(?:esto |todo esto |el servicio |lo de ustedes )?(?:es|sale|ser[aá]) gratis[\s?!.]*$/,
+    /^[\s¿¡]*(?:(?:y|pero|oye|oiga|una pregunta)[,:]?\s*[¿¡]?\s*)?hay que pagar(?: algo)?[\s?!.]*$/,
+  ]
+    .map((re) => re.source)
+    .join('|'),
+  'i',
+);
+export const FUERA_DE_ALCANCE = new RegExp(
+  `${/\b(vend[eo]r? m[aá]s|ventas|cobr(ar|o|os|anza)|factur|sat\b|impuesto|contab|precio[s]? (que|debo|cobrar)|cu[aá]nto cobrar|anticipo|empleado|equipo de trabajo|contratar|n[oó]mina|legal|abogad|contrato|demanda|atenci[oó]n a clientes|recompra|utilidad|ganancia|n[uú]meros del negocio)/.source}|${COSTO_DEL_SERVICIO.source}`,
+  'i',
+);
 
 /** Tema corto para la nota del asesor, según lo que dijo el dueño. */
 export function temaParaAsesor(texto: string): string {
   const temas: [RegExp, string][] = [
+    [COSTO_DEL_SERVICIO, 'Lo que cuesta el servicio'],
     [/factur|\bsat\b|impuesto|contab/i, 'Facturación e impuestos'],
     [/cobr(ar|o|os|anza)|precio|anticipo|cu[aá]nto cobrar/i, 'Cuánto y cómo cobrar'],
     [/vend[eo]r? m[aá]s|ventas|recompra/i, 'Cómo vender más'],

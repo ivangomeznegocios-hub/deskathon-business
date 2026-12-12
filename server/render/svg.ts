@@ -85,6 +85,65 @@ export interface TrazoTexto {
   lineaBase: number;
 }
 
+/** Un comando de ruta de `opentype.js` (M, L, C, Q o Z, en coordenadas absolutas). */
+interface ComandoRuta {
+  type: string;
+  x?: number;
+  y?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+}
+
+/**
+ * Escribe una ruta de `opentype.js` en forma compacta: coordenadas relativas, `decimales` cifras, sin ceros de sobra
+ * y con `h`/`v` para las rectas. Cada punto se redondea en una cuadrícula fija (no contra el punto anterior), así el
+ * error no se acumula a lo largo de la letra. Un logo con nombre largo pesa casi la mitad y cabe en la página, que
+ * acepta logos de hasta 45 000 caracteres.
+ */
+export function rutaCompacta(comandos: readonly ComandoRuta[], decimales = 1): string {
+  const p = 10 ** decimales;
+  const q = (v: number | undefined) => Math.round((v ?? 0) * p);
+  const txt = (k: number) => {
+    const s = String(k / p);
+    return s.startsWith('0.') ? s.slice(1) : s.startsWith('-0.') ? `-${s.slice(2)}` : s;
+  };
+  const nums = (ks: number[]) => ks.map((k, i) => (i > 0 && k >= 0 ? ` ${txt(k)}` : txt(k))).join('');
+  let d = '';
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  for (const c of comandos) {
+    if (c.type === 'Z') {
+      d += 'z';
+      cx = sx;
+      cy = sy;
+      continue;
+    }
+    const x = q(c.x);
+    const y = q(c.y);
+    if (c.type === 'M') {
+      d += `m${nums([x - cx, y - cy])}`;
+      sx = x;
+      sy = y;
+    } else if (c.type === 'L') {
+      if (x === cx && y === cy) continue;
+      d += y === cy ? `h${txt(x - cx)}` : x === cx ? `v${txt(y - cy)}` : `l${nums([x - cx, y - cy])}`;
+    } else if (c.type === 'C') {
+      d += `c${nums([q(c.x1) - cx, q(c.y1) - cy, q(c.x2) - cx, q(c.y2) - cy, x - cx, y - cy])}`;
+    } else if (c.type === 'Q') {
+      d += `q${nums([q(c.x1) - cx, q(c.y1) - cy, x - cx, y - cy])}`;
+    } else {
+      continue;
+    }
+    cx = x;
+    cy = y;
+  }
+  return d;
+}
+
 /**
  * Convierte texto a trazos SVG (`d`) con `opentype.js` usando `charToGlyph` + kerning,
  * evitando errores de tablas GSUB avanzadas en algunas fuentes de Fontsource.
@@ -100,7 +159,7 @@ export function textoATrazos(
   const fuente = cargarOpentype(familia, peso);
   const escala = tamano / fuente.unitsPerEm;
   const tracking = opciones.tracking ?? 0;
-  const decimales = opciones.decimales ?? 2;
+  const decimales = opciones.decimales ?? 1;
 
   const rutaTotal = new opentype.Path();
   let x = 0;
@@ -127,7 +186,7 @@ export function textoATrazos(
   const yMax = Number.isFinite(caja.y2) ? caja.y2 : tamano * 0.2;
 
   return {
-    d: rutaTotal.toPathData(decimales),
+    d: rutaCompacta(rutaTotal.commands, decimales),
     ancho: Math.max(1, xMax - xMin),
     alto: Math.max(1, yMax - yMin),
     xMin,
@@ -230,7 +289,7 @@ export function textoEnArco(
     const centro = s + ancho / 2;
     const ang = opciones.abajo ? total / 2 - centro / r : -total / 2 + centro / r;
     const ruta = g.getPath(-ancho / 2, opciones.abajo ? r : -r, tamano);
-    const d = ruta.toPathData(opciones.decimales ?? 2);
+    const d = rutaCompacta(ruta.commands, opciones.decimales ?? 1);
     if (d) partes.push(`<path d="${d}" fill="${opciones.fill}" transform="rotate(${((ang * 180) / Math.PI).toFixed(3)})"/>`);
     s += ancho + tracking;
   }

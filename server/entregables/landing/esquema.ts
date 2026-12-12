@@ -334,37 +334,70 @@ export interface ContenidoDominios {
 
 /* ═══════════════════════════ Clasificador de giro / variante ═══════════════════════════ */
 
+/**
+ * Frases con que cualquier servicio describe su trato ("atención personalizada", "entrenamiento personalizado",
+ * "soluciones a la medida"): no vuelven al negocio uno de hecho a pedido ni le dan derecho a prometer "lo hacemos
+ * según lo que pidas". Sirve con y sin acentos.
+ */
+const TRATO_A_LA_MEDIDA =
+  /\b(?:(?:atenci[oó]n|servicios?|trato|soluciones|cotizaci[oó]n(?:es)?|software|sistemas?|aplicaciones|desarrollos?|seguimiento|acompa[nñ]amiento|estrategias?|experiencias?)|(?:planes?|clases?|cursos?|rutinas?|entrenamientos?|tratamientos?|terapias?|programas?|asesor[ií]as?|consultas?|sesiones|capacitaci[oó]n(?:es)?|dietas?)(?:\s+(?!personaliz)[^\s,.;:]+){0,3}?)\s+(?:(?:muy|totalmente|completamente|100\s*%)\s+)?(?:personalizad[oa]s?|a\s+(?:la\s+|tu\s+|su\s+)?medida)/g;
+
+/** El texto sin esas frases de trato, para decidir si de verdad hace cosas a pedido. */
+export function sinTratoALaMedida(texto: string): string {
+  return texto.replace(TRATO_A_LA_MEDIDA, ' ');
+}
+
+/** Hace cosas a pedido: "a pedido", "bajo pedido", "a la medida", "personalizadas" (no "para pedidos" ni "a medida que"). */
+export const HECHO_A_PEDIDO = /personaliz|\b(?:a|sobre|bajo)\s+pedido|\ba\s+(?:la\s+|tu\s+)?medida\b(?!\s+que)/;
+
+/** Comida que se prepara y se vende (también tamales, tacos, antojitos, pizza…): página cálida y pedidos. */
+const ALIMENTOS =
+  /pastel|reposter|panader|postre|cupcake|gallet|comida(?!\s+para\s+(?:perros?|gatos?|mascotas))|restauran|taquer|cafeter|banquete|catering|tamal|\btacos?\b|antojit|\btortas?\b|tortiller|guisad|pozole|birria|barbacoa|carnitas|\bpan\b|gordita|quesadill|tlayud|\bmole\b|empanad|pizza|hamburgues|sushi|marisc|marisq|\bfonda\b|cocina\s+econ[oó]mica|loncher|cenadur|helader|paleter[ií]a|\bnieves?\b|aguas?\s+frescas?|(?<!color\s)\bcaf[eé](?![a-zñ])/;
+
+/** "Cursos de repostería", "Clases de guitarra", "Escuela de manejo": se enseña eso, no se vende ni se fabrica. */
+const CLASES_DE = /\b(?:cursos?|clases?|diplomados?|escuela|academia)\s+(?:de|en)\s+(?:[^\s,.;:]+\s+){0,2}?[^\s,.;:]+/g;
+const ENSENA = /\b(?:cursos?|clases?|diplomados?|escuela|academia)\s+(?:de|en)\s/;
+
+/** Servicios profesionales que no siempre son para empresas: "agencia de viajes" o "de autos" no lo son. */
+const PROFESIONALES =
+  /consultor(?!io)|asesor|despacho|agencia(?!\s+de\s+(?:viajes?|autos?|modelos|edecanes|seguros|colocaci))|contab|abogad|arquitect|ingenier|capacitaci|software|b2b/;
+
 export function detectarVarianteYCotizador(negocio: FilaNegocio): {
   variante: VarianteLanding;
   tipoCotizador: TipoCotizador;
 } {
-  const texto = `${negocio.giro ?? ''} ${negocio.frase ?? ''} ${negocio.perfil.queVende ?? ''}`.toLowerCase();
+  const completo = `${negocio.giro ?? ''} ${negocio.frase ?? ''} ${negocio.perfil.queVende ?? ''}`.toLowerCase();
+  const ensena = ENSENA.test(completo);
+  // Lo que enseña no cuenta como lo que vende ("Pastelería y cursos de repostería" sigue siendo pastelería).
+  const texto = completo.replace(CLASES_DE, ' ');
 
-  if (/pastel|reposter|panader|postre|cupcake|gallet|comida|restauran|taquer|cafeter|banquete|catering/.test(texto)) {
+  if (ALIMENTOS.test(texto)) {
     return {
       variante: 'local_alimentos',
       tipoCotizador: /pastel|reposter|postre|cupcake|tarta/.test(texto) ? 'pasteleria' : 'general',
     };
   }
 
-  if (/impresi[oó]n\s*3d|3d|personalizad|a\s*pedido|a\s*medida|carpinter|herrer|bordad|serigraf|sublimaci/.test(texto)) {
+  // Límites de palabra: "entorno" o "retorno de inversión" no son un torno, ni "para pedidos" es "a pedido".
+  if (/impresi[oó]n\s*3d|\b3d\b|carpinter|herrer[ií]a|\bherreros?\b|bordad|serigraf|sublimaci/.test(texto) || HECHO_A_PEDIDO.test(sinTratoALaMedida(texto))) {
     return { variante: 'a_pedido', tipoCotizador: 'hecho_a_pedido' };
   }
 
-  if (/maquil|manufactur|f[aá]brica|taller\s+industrial|inyecci[oó]n|cnc|torno|empaque|envase|mayoreo/.test(texto)) {
+  // "Maquillaje" no es maquila ni "Herrera" (apellido) es una herrería.
+  if (/maquil(?!l)|manufactur|f[aá]brica|taller\s+industrial|inyecci[oó]n\s+de\s+(?:pl[aá]stico|aluminio|metal|zamak)|por\s+inyecci[oó]n|\bmoldeo\b|\bcnc\b|\btornos?\b|torner[ií]a|empaque|envase|mayoreo/.test(texto)) {
     return { variante: 'manufactura', tipoCotizador: 'manufactura' };
   }
 
-  if (
-    negocio.cliente === 'empresas' ||
-    /consultor|asesor|despacho|agencia|contab|abogad|arquitect|ingenier|capacitaci|software|b2b/.test(texto)
-  ) {
+  // Si el dueño dijo que atiende a personas, una abogada familiar o un contador de personas físicas no hablan de "tu empresa".
+  if (negocio.cliente === 'empresas' || (negocio.cliente !== 'personas' && PROFESIONALES.test(texto))) {
     return { variante: 'servicios_b2b', tipoCotizador: 'servicio_empresas' };
   }
 
+  // Quien arregla ropa o calzado da un servicio: no es una tienda ("Arreglos de ropa", "Reparación de calzado").
+  const arregla = /arregl|compostur|reparaci|\brepar(?:o|amos)\b|costurer/.test(texto);
   if (
-    negocio.tipo === 'en_linea' ||
-    /guitarr|tienda|e-?commerce|env[ií]o|ropa|calzado|joyer|accesorios|instrumento|cat[aá]logo/.test(texto)
+    (negocio.tipo === 'en_linea' && !ensena) ||
+    (!arregla && /guitarr|tienda|e-?commerce|env[ií]o|ropa|calzado|joyer|accesorios|instrumento|cat[aá]logo/.test(texto))
   ) {
     return { variante: 'tienda_online', tipoCotizador: 'producto_online' };
   }

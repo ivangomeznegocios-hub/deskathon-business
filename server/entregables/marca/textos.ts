@@ -55,9 +55,21 @@ function minusculaInicial(t: string): string {
 
 /** Cómo invitar al cliente según los canales que de verdad tiene el negocio (nunca un WhatsApp que no existe). */
 function invitacion(ctx: ContextoConstruccion, base: string): { larga: string; corta: string } {
-  if (ctx.negocio.whatsapp) return { larga: `${base} por WhatsApp.`, corta: 'Escríbenos por WhatsApp.' };
+  if (ctx.negocio.whatsapp) return { larga: conCanal(base, 'WhatsApp'), corta: 'Escríbenos por WhatsApp.' };
   if (datoPropio(ctx, 'direccion') && ctx.negocio.tipo !== 'en_linea') return { larga: `${base}: pásate o mándanos mensaje.`, corta: 'Pásate o mándanos mensaje.' };
-  return { larga: `${base} por mensaje.`, corta: 'Mándanos mensaje.' };
+  return { larga: conCanal(base, null), corta: 'Mándanos mensaje.' };
+}
+
+/**
+ * Junta la invitación del giro con el canal sin frases raras: "Ven a conocernos por WhatsApp" o "Ven por tu café por
+ * WhatsApp" no se dicen (la visita y el mensaje van aparte) y "Pregunta por tallas por WhatsApp" repite "por".
+ */
+export function conCanal(base: string, canal: 'WhatsApp' | null): string {
+  const b = base.trim().replace(/[.\s]+$/, '');
+  const ultima = b.split(/ o /).pop() ?? b;
+  if (/^ven\b/i.test(ultima)) return canal ? `${b} o escríbenos por ${canal}.` : `${b} o mándanos mensaje.`;
+  if (/ por /i.test(` ${ultima}`)) return canal ? `${b} en ${canal}.` : `${b}: mándanos mensaje.`;
+  return canal ? `${b} por ${canal}.` : `${b} por mensaje.`;
 }
 
 function textosSimulados(ctx: ContextoConstruccion): PropuestaTextos {

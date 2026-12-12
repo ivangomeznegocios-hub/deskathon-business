@@ -1,5 +1,5 @@
 # Carril E · avance
-Actualizado: 22:10 (E3)
+Actualizado: 23:00 (E3)
 
 ## Ya funciona
 
@@ -210,7 +210,7 @@ La Inspectora (carril B) es lo que más pesa en tiempo y costo, no Marca.
 ---
 
 # E3 (noche)
-Actualizado: 22:10 · Todo compila (`tipos:carril` limpio) y las pruebas de mis carpetas están en verde (39: 21 de Marca y
+Actualizado: 23:00 · Todo compila (`tipos:carril` limpio) y las pruebas de mis carpetas están en verde (44: 26 de Marca y
 18 del motor; se corren archivo por archivo porque la máquina anda con ~1 GB libre). A medias: nada.
 
 ## Ya funciona (antes → después)
@@ -253,13 +253,80 @@ Actualizado: 22:10 · Todo compila (`tipos:carril` limpio) y las pruebas de mis 
   descarta lo que afirme lo contrario; las propuestas ya guardadas con la frase vieja se corrigen al elegir
   (`AFIRMA_COLOR_PROPIO`, ahora compartida en `apoyo.ts`).
 - **Línea de apoyo del logo**: si "Consultoría y servicios · Monterrey" no cabe, va "Consultoría · Monterrey" (antes se
-  perdía la ciudad) y, si el nombre ya lo dice ("Grupo Arista Consultores"), solo "MONTERREY".
+  perdía la ciudad) y, si el nombre ya lo dice ("Grupo Arista Consultores"), solo "MONTERREY". Lo mismo cuando el nombre
+  dice el giro que dio el dueño: "Despacho Contable Ruiz y Asociados" lleva "MÉRIDA" (antes "CONSULTORÍA · MÉRIDA").
 - **"Preséntate" sin nombre**: el texto ya no es solo "Tamales ricos." bajo "Tamales con sabor de barrio"; con un "qué
   vende" de 2 o 3 palabras y sin ciudad va la frase de oficio ("Preparamos tamales con sazón de casa…").
+- **Giro nuevo "Eventos y fiestas" (22:15).** Antes, un salón de fiestas caía en fotografía: "Capturamos tus momentos…",
+  "Cuéntanos de tu sesión", paleta "Negro Lente/Papel Foto" y logo con cámara, como si tomara fotos. Ahora tiene su renglón
+  (`eventos` en `giros.ts`: salón/jardín/quinta de eventos, fiestas infantiles, renta de mobiliario…), su voz en `voz.ts`
+  ("Tu fiesta, como la imaginas", "Cuéntanos de tu evento") y un ícono nuevo de **globos** (`iconos.ts`, se lee a color y
+  en blanco). Fotografía queda solo para foto y video ("Fotografía de eventos" sigue siendo fotografía). Sin carpeta de
+  arte propia: usa la general, redibujada con sus íconos.
+- **Invitación + canal** (`conCanal` en `textos.ts`): ya no sale "Ven a conocernos por mensaje" ni "Ven por tu café por
+  WhatsApp" → "Ven a conocernos o mándanos mensaje", "Ven por tu café o escríbenos por WhatsApp"; y "Pregunta por tallas y
+  modelos en WhatsApp" (sin "por… por").
+- **Invitaciones que suponían algo (22:20)**: el restaurante ya no dice "Reserva tu mesa" (no sabemos si reserva) sino
+  "Pregunta por el menú"; la escuela, "Pregunta por horarios" en vez de "por los grupos" (puede dar clases individuales).
+  Revisados los textos sin IA de 19 giros más (`tmp/E3/textos-giros.ts`): sin otras frases raras.
+- **Corazón liso (22:21)**: el corazón con línea de pulso parecía de clínica en el sello de la florería; ahora florería,
+  fotografía y eventos usan `corazon_liso` y el de pulso se queda en salud, gimnasio, veterinaria y dentista (a la IA se
+  le describen como "un corazón" y "un corazón con pulso").
+- **Recortes sin palabra colgando (22:25)**: "…sin exagerar ni..." → "…sin exagerar ni prometer…": la lista de palabras
+  que no pueden quedar antes del "…" ahora incluye ni, no, que, al, sin, como, lo, le, mi… y quita varias seguidas
+  ("lo que no"). En el manual (PDF y vista) y en el motor (`ajustarTexto`).
+- **IA real, 1 corrida (22:24, US$0.08, 3 llamadas)** sobre el caso H-38 (sin logo ni página, marca previa
+  "propuesta"): paleta "Rosa Fiesta · Chocolate Abuela · Amarillo Talavera · Crema Tres Leches · Cacao Profundo" con un
+  porqué que no supone nada suyo; textos "Tres leches para celebrar en grande"; logos sin hablar de sus colores. Ni un
+  "de siempre", "ya reconocen" ni "tu color actual" en todo el kit. Manual y plantillas bien medidos.
+- **IMPI, clase sugerida (22:28)**: `registro.ts` tenía sus propias palabras y los mismos tropiezos ("Despacho contable" →
+  Clase 44 de belleza por la "spa" de "despacho"; "Clínica de celulares" → servicios médicos; gimnasio, escuela,
+  mecánico, florería, bicis, tamales y eventos sin clase). Ahora sale de la misma tabla de giros (`CLASE_POR_GIRO`):
+  despacho → 35; celulares → 9/37/42; tamales → 43; salón de fiestas → 41 o 43; gimnasio y escuela → 41; mecánico → 37;
+  bicis → 12/37; florería → 31/44; inmobiliaria → 36/37; fotografía → 41; tienda → 35. Siempre como "orientación
+  inicial" que se confirma en ClasNiza.
+- **Firma de las plantillas sin la línea diminuta (22:38).** El logo solo aparece en las plantillas como firma chica, y
+  ahí "ANTOJITOS · IZTAPALAPA, CDMX" quedaba de ~4 px: una raya ilegible. Ahora el emblema y el horizontal marcan esa
+  línea (`<!--apoyo-->…<!--/apoyo-->`, `data-caja-sin-apoyo`, `<g data-sin-apoyo-dy>` en `dibujoLogo.ts`) y el motor la
+  quita solo en la firma (`logoSinApoyo` en `server/render/lienzo.ts`, dentro de `prepararLogo`): queda ícono + nombre,
+  bien encuadrado (en el horizontal, el nombre centrado con el cuadro). El sello no cambia. El SVG que guardan el kit, la
+  página (D) y las redes (F) es el mismo de antes: las marcas son un comentario y dos atributos que no se dibujan.
+- **Logo ligero: con nombre largo ya cabe en la página (22:41).** La página (D) acepta logos de hasta 45 000 caracteres
+  (`sanitizarSvgLogo`) y si no, pone uno de respaldo. "Taller de Herrería y Soldadura Hermanos Martínez" pesaba 46 000 a
+  52 000 y "Pastelería y Repostería Fina Doña Guadalupe Hernández" hasta 56 000: la página salía sin su logo. Ahora las
+  letras se escriben compactas (`rutaCompacta` en `server/render/svg.ts`: coordenadas relativas con un decimal, sin ceros
+  de sobra; el redondeo no se acumula): pesan 53 % de antes (esos dos: 29 600 y 31 800; un nombre normal, ~10 000). Se
+  comprobó que la ruta, leída de vuelta, tiene los mismos comandos y se mueve 0.048 como máximo, y a la vista el logo es
+  igual. Pruebas de la página (D) en verde con el cambio.
+- **Clubes y comunidades de empresarios (22:55).** Antes: "Membresías, eventos y mentorías para empresarios", "Eventos
+  para emprendedores" u "Organizamos eventos de networking" salían como **fiesta** (globos, "Tu fiesta, como la imaginas",
+  paleta Uva Fiesta), y "Eventos corporativos" igual. Ahora hay renglón **"Comunidad de negocios"** (`comunidad` en
+  `giros.ts`: club, comunidad, red, asociación o cámara de empresarios/emprendedores/negocios/comercio, networking, expos
+  y bazares de emprendedores), con ícono nuevo de **personas** (`iconos.ts`), paleta Azul Confianza/Naranja Impulso, voz
+  ("Negocios que crecen juntos", "Reunimos a dueños de negocio para conectar…", "Pregunta cómo sumarte"), clase IMPI 35
+  y/o 41, y en las plantillas **"Cómo sumarte"** (escríbenos · cuéntanos de tu negocio · te contamos cómo participar) en
+  vez de "Cómo cotizar con nosotros / Te mandamos tu cotización". Mentorías, coaching, aceleradoras e incubadoras van a
+  consultoría; "Eventos corporativos/empresariales" ya no es fiesta (queda neutro).
+- **Talleres, clases y salones (22:55).** Antes: "Taller de inglés", "de música", "de fotografía", "de robótica para
+  niños", "Clases y talleres de baile" → **manufactura** (engranes, "Acero Azul"); "Clases de cocina" y "Escuela de
+  cocina" → restaurante; "Escuela de belleza", "Academia de maquillaje" → estética; "Cursos de barbería" → barbería;
+  "Clases de costura" → textil; "Taller de reparación de celulares/computadoras" → manufactura; "Salón para fiestas",
+  "Renta de salón para eventos", "Salón social" → estética; "Salón para XV años" → pastelería; "Casa de té" →
+  inmobiliaria. Ahora: clases, cursos, escuelas y academias → educación (solo cuando la frase empieza así: "Pastelería y
+  clases de repostería" sigue siendo pastelería; música y deporte se quedan en su renglón); los talleres de oficio
+  (herrería, tapicería, costura, hojalatería) no cambian; reparación de equipos → tecnología; salones de fiestas →
+  eventos. Sondas de antes sin cambios (71/76 y 54/60, las diferencias son a propósito).
+- **Apellidos que parecían giro (23:00, aviso de D4).** "Despacho Herrera, contadores…" salía como taller (herrería),
+  "Abogados Flores y Asociados" y "Consultorio Dental Ramos" como florería, "Abogados Zapata" y "Despacho Calzada" (y
+  cualquier dirección en "Calzada de…") como ropa, "Despacho Cabello" como estética, y "Cerrajero… apertura de autos"
+  como mecánica. Ahora herrería/herrero, flores o ramos con contexto de flores ("Flores para toda ocasión", "venta de
+  flores", "ramos buchones", o el nombre empieza con "Flores"), calzado/zapatos y cabello de verdad ("corte de
+  cabello"); el cerrajero va a taller (oficio).
 
 ## Cómo probar
 - `npx tsx tmp/E3/kit.ts` → kit completo de 7 negocios (H-38 con marca previa "propuesta", tamales sin nombre, nombre
   largo, Bici Clínica, consultoría a empresas, Tamales Doña Mary, florería con página y color propio) en `tmp/E3/kit/<caso>/`
   (`index.html` y `textos.md` por negocio). `--caso=largo,bici --elegir=c` para elegir otro logo.
-- `npx vitest run server/entregables/marca/tercera-vuelta.test.ts` (H-38 ×3, H-39 ×2, H-44 y 25 giros que antes
-  caían en otro).
+- `npx vitest run server/entregables/marca/tercera-vuelta.test.ts` (H-38 ×3, H-39 ×2, H-44, eventos e invitación, IMPI, 27 giros que antes
+  caían en otro, 15 de clubes, talleres y salones y 9 de apellidos, club de empresarios, firma sin línea de apoyo y logo ligero
+  con nombre muy largo). `npx tsx tmp/E3/kit.ts --caso=club` arma el kit de un club de empresarios.

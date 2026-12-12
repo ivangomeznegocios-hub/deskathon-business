@@ -55,10 +55,16 @@ function icono(nombre: NombreIcono, x: number, y: number, lado: number, a: strin
   return `<g transform="translate(${f(x)} ${f(y)}) scale(${(lado / 120).toFixed(4)})">${iconoSvg(nombre, { a, b })}</g>`;
 }
 
-function documento(ancho: number, alto: number, cuerpo: string): string {
+/**
+ * `cajaSinApoyo` (x, y, ancho, alto): el recuadro del logo SIN la línea de apoyo. Con él y las marcas
+ * `<!--apoyo-->…<!--/apoyo-->`, el motor arma la versión reducida para firmas chicas (ver `logoSinApoyo` en
+ * server/render/lienzo.ts); quien no lo conozca dibuja el logo completo, igual que antes.
+ */
+function documento(ancho: number, alto: number, cuerpo: string, cajaSinApoyo?: [number, number, number, number]): string {
   const W = Math.ceil(ancho);
   const H = Math.ceil(alto);
-  return `<svg xmlns="http://www.w3.org/2000/svg" data-deskant="logo" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${cuerpo}</svg>`;
+  const caja = cajaSinApoyo ? ` data-caja-sin-apoyo="${cajaSinApoyo.map((n) => f(n)).join(' ')}"` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-deskant="logo"${caja} width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${cuerpo}</svg>`;
 }
 
 /** Colores de trabajo con contraste comprobado sobre blanco. */
@@ -129,17 +135,23 @@ function emblema(d: DatosLogo, mono: string | null): string {
     cuerpo += colocar(t, (W - t.ancho) / 2, y + i * alturaLinea, mono ?? tc.nombre);
   });
   y += (trazos.length - 1) * alturaLinea + Math.max(...trazos.map((t) => t.yMax));
+  let cajaSinApoyo: [number, number, number, number] | undefined;
   if (sub) {
+    // Sin la línea de apoyo, el logo es solo ícono + nombre (centrados): mismo centro, menos ancho y menos alto.
+    const W2 = Math.max(anchoNombre, S) + pad * 2;
+    cajaSinApoyo = [(W - W2) / 2, 0, W2, y + pad];
     y += 30;
     const ySub = y - sub.yMin;
     const xSub = (W - sub.ancho) / 2;
     const yRaya = ySub + (sub.yMin + sub.yMax) / 2 - 1.5;
+    cuerpo += '<!--apoyo-->';
     cuerpo += `<rect x="${f(xSub - gapRaya - raya)}" y="${f(yRaya)}" width="${raya}" height="3" rx="1.5" fill="${mono ?? tc.acento}"/>`;
     cuerpo += colocar(sub, xSub, ySub, mono ?? tc.apoyo);
     cuerpo += `<rect x="${f(xSub + sub.ancho + gapRaya)}" y="${f(yRaya)}" width="${raya}" height="3" rx="1.5" fill="${mono ?? tc.acento}"/>`;
+    cuerpo += '<!--/apoyo-->';
     y = ySub + sub.yMax;
   }
-  return documento(W, y + pad, cuerpo);
+  return documento(W, y + pad, cuerpo, cajaSinApoyo);
 }
 
 /* ═══════════════════════════ Horizontal (insignia) ═══════════════════════════ */
@@ -173,6 +185,11 @@ function horizontal(d: DatosLogo, modo: 'color' | 'blanco'): string {
   const xi = pad + (Q - lado) / 2;
   const yi = pad + (Q - lado) / 2;
   const escala = (lado / 120).toFixed(4);
+  // Versión reducida (sin línea de apoyo): el nombre baja para quedar centrado con la insignia y se recorta lo de la derecha.
+  const bajarSinApoyo = sub ? (24 + (sub.yMax - sub.yMin)) / 2 : 0;
+  const cajaSinApoyo: [number, number, number, number] | undefined = sub ? [0, 0, pad + Q + gap + nom.ancho + pad, H] : undefined;
+  const nombreMovible = (contenido: string) => (sub ? `<g data-sin-apoyo-dy="${f(bajarSinApoyo)}">${contenido}</g>` : contenido);
+  const apoyo = (contenido: string) => `<!--apoyo-->${contenido}<!--/apoyo-->`;
   let cuerpo = '';
   if (modo === 'color') {
     // Ícono blanco sobre la insignia; los cortes se pintan del color de la insignia (sin máscaras).
@@ -182,16 +199,16 @@ function horizontal(d: DatosLogo, modo: 'color' | 'blanco'): string {
     const dibujo = def.dibujo.replace(/\{A\}/g, '#FFFFFF').replace(/\{B\}/g, '#FFFFFF');
     const cortes = (def.cortes ?? '').replace(/#000\b/g, tc.insignia);
     cuerpo += `<g transform="translate(${f(xi)} ${f(yi)}) scale(${escala})"><!--hueco-->${dibujo}<!--/hueco-->${cortes}</g>`;
-    cuerpo += ponerNombre(xT, yT0 + capNom, tc.nombre);
-    if (sub) cuerpo += colocar(sub, xT + 2, yT0 + capNom + nom.yMax + 24 - sub.yMin, tc.apoyo);
+    cuerpo += nombreMovible(ponerNombre(xT, yT0 + capNom, tc.nombre));
+    if (sub) cuerpo += apoyo(colocar(sub, xT + 2, yT0 + capNom + nom.yMax + 24 - sub.yMin, tc.apoyo));
   } else {
     // Blanco: insignia blanca con el ícono calado (transparente de verdad).
     cuerpo += `<defs><mask id="calado" maskUnits="userSpaceOnUse" x="0" y="0" width="${f(W)}" height="${f(H)}"><rect x="${pad}" y="${pad}" width="${f(Q)}" height="${f(Q)}" rx="${f(r)}" fill="#fff"/><g transform="translate(${f(xi)} ${f(yi)}) scale(${escala})">${iconoSilueta(d.icono, '#000', '#fff')}</g></mask></defs>`;
     cuerpo += `<rect x="${pad}" y="${pad}" width="${f(Q)}" height="${f(Q)}" rx="${f(r)}" fill="#FFFFFF" mask="url(#calado)"/>`;
-    cuerpo += ponerNombre(xT, yT0 + capNom, '#FFFFFF');
-    if (sub) cuerpo += colocar(sub, xT + 2, yT0 + capNom + nom.yMax + 24 - sub.yMin, '#FFFFFF');
+    cuerpo += nombreMovible(ponerNombre(xT, yT0 + capNom, '#FFFFFF'));
+    if (sub) cuerpo += apoyo(colocar(sub, xT + 2, yT0 + capNom + nom.yMax + 24 - sub.yMin, '#FFFFFF'));
   }
-  return documento(W, H, cuerpo);
+  return documento(W, H, cuerpo, cajaSinApoyo);
 }
 
 /* ═══════════════════════════ Sello ═══════════════════════════ */

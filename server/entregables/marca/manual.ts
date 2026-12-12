@@ -32,7 +32,7 @@ function recortarPalabra(texto: string, max: number): string {
   if (limpio.length <= max) return limpio;
   const corte = limpio.slice(0, max - 1);
   const esp = corte.lastIndexOf(' ');
-  const base = (esp > max * 0.5 ? corte.slice(0, esp) : corte).replace(/[.,;:\s]+$/, '').replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por|tu|tus|su|sus)$/i, '');
+  const base = (esp > max * 0.5 ? corte.slice(0, esp) : corte).replace(/[.,;:\s]+$/, '').replace(/(\s+(de|del|la|las|el|los|lo|le|y|e|o|u|ni|no|a|al|en|con|sin|para|por|que|como|tu|tus|su|sus|un|una|mi|mis))+$/i, '');
   return `${base}…`;
 }
 
@@ -94,7 +94,7 @@ function envolverLineas(
     // Se corta entre palabras (nunca a media palabra) y se avisa con "...".
     const quedan = lineas[maxLineas - 1].split(' ');
     while (quedan.length > 1 && fuente.widthOfTextAtSize(`${quedan.join(' ')}...`, tamano) > anchoMax) quedan.pop();
-    lineas[maxLineas - 1] = `${quedan.join(' ').replace(/[.,;:\s]+$/, '').replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por|tu|tus|su|sus)$/i, '')}...`;
+    lineas[maxLineas - 1] = `${quedan.join(' ').replace(/[.,;:\s]+$/, '').replace(/(\s+(de|del|la|las|el|los|lo|le|y|e|o|u|ni|no|a|al|en|con|sin|para|por|que|como|tu|tus|su|sus|un|una|mi|mis))+$/i, '')}...`;
   }
   return lineas;
 }

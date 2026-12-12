@@ -1,5 +1,5 @@
 # Carril D · avance
-Actualizado: 22:11 (D4, retoma después del reinicio de las 20:22)
+Actualizado: 23:03 (D4, retoma después del reinicio de las 20:22)
 
 ## Ya funciona
 
@@ -85,7 +85,59 @@ Actualizado: 22:11 (D4, retoma después del reinicio de las 20:22)
   pastelería → "Hola, Dulce Lupita. Me gustaría cotizar: • Producto: Mesa de postres • Personas: 31 a 70 • Fecha del evento:
   sábado, 20 de marzo de 2027 • Idea o sabor: …"; tienda con precios → 3 × $4,200 = "Precio de referencia: $12,600 MXN" y "El
   precio final se confirma contigo"; sin WhatsApp → sin botón de enviar, el mensaje queda listo para copiar.
-- Pruebas del carril: `npx vitest run server/entregables/landing` → 67 de 67 en verde (5 archivos). Tipos:
+- **22:29 · Giros mal leídos por pedazos de palabra** (lo mismo que E3 halló en Marca, aquí en la página; `esquema.ts`,
+  `estilo.ts`, `textos.ts`, `dibujar.ts`; 32 casos en `giros.test.ts`). Antes: "entorno seguro" (guardería) y "retorno de
+  inversión" (consultoría) salían como **fábrica** por "torno"; "atención personalizada" (despacho contable, gimnasio) y "para
+  pedidos" (florería, ropa) como **hecho a pedido**, con la razón "A tu medida: lo hacemos según lo que nos pidas" que el
+  dueño no dijo; "aplicación de inyecciones" (clínica) como fábrica; "despacho" y "espacio" tomaban la paleta de spa;
+  "tacones" y "cocinas integrales" la de restaurante. En el cotizador de respaldo, una taquería ("te los llevamos hasta tu
+  casa") preguntaba "¿Qué necesitas arreglar? Ej. una fuga o un contacto" y una psicóloga ("autoestima") "¿Qué le pasa a tu
+  auto?". La razón "Primero te decimos qué necesita" ya solo sale para lo que se arregla (no con "servicios de fotografía" ni
+  "reparto"), y los dominios ya no sugieren "consultoria" a un consultorio ni "studio" a un salón de fiestas. Todo con
+  límites de palabra; lo que sí es a pedido, fábrica, estética u oficio se sigue reconociendo (probado).
+- **22:43 · Barrido con 43 giros comunes** (`tmp/D2/barrido.ts`): "Maquillaje" salía como **maquila** (fábrica, "Cotiza tu
+  producción") y "Despacho Herrera" como herrería; una nutrióloga con "planes de alimentación personalizados" como hecho a
+  pedido; "Cursos de repostería" como pastelería y "Clases de guitarra" como tienda; una **abogada familiar** o un contador
+  que atiende a personas recibían textos de empresa ("¿Platicamos de tu empresa?"), igual que una agencia de viajes; un
+  cerrajero ("apertura de autos"), un autolavado y una escuela de manejo recibían "¿Qué le pasa a tu auto?". Ahora: si el
+  dueño dijo que atiende a personas, los servicios profesionales no hablan de "tu empresa"; lo que se enseña ("cursos de…",
+  "clases de…") no cuenta como lo que se vende y su cotizador pregunta "¿Qué te gustaría aprender?"; la óptica toma la
+  paleta de salud. 114 pruebas en verde; los 14 casos de la demostración conservan su variante.
+- 22:53 · Segundo barrido (30 negocios de productos, a pedido y de fábrica; `tmp/D2/barrido2.ts`): una costurera ("arreglos
+  de ropa") y una reparación de calzado salían como **tienda en línea** (con preguntas de envío y código postal): quien
+  arregla da un servicio, ya no es tienda; una tapicería de autos ya no recibe "¿Qué le pasa a tu auto?"; "Cocinas
+  integrales" ya no toma los colores de restaurante aunque el giro diga solo "Cocinas".
+- **23:00 · Textos sin IA cuando el dueño escribe en plural o habla de sí** (`textos.ts`, `constructora.ts`; 3 pruebas
+  nuevas): la versión de respaldo armaba "En Despacho Ruiz ofrecemos somos un despacho contable…", "ofrecemos ofrecemos
+  pintura…", "ofrecemos hacemos arreglos…" y "Somos abogada familiar". Ahora: si la frase ya empieza con un verbo en plural
+  ("Somos", "Tenemos", "Hacemos", "Ofrecemos"…) no se le antepone nada ("En Despacho Ruiz somos un despacho contable…");
+  "Soy abogada familiar: divorcios…" da el título "Abogada familiar: divorcios, pensiones alimenticias y custodia" y la
+  introducción conserva su voz ("Soy abogada familiar…"); la invitación del final ("…, escríbenos para pedidos") ya no entra
+  al título ni al nombre provisional; el nombre de Google y de la pestaña ya no empieza con "Un…" ("Gimnasio con
+  entrenamiento personalizado"); y "arreglos florales" ya no recibe la razón de reparaciones. Con IA esto no pasaba.
+- 23:01 · "Salón para XV años / bodas / eventos" ya no cuenta como estética (pista de uñas, paleta de salud, tipo de negocio
+  para Google y dominio "studio"); "Salón de belleza" y "de uñas" siguen igual. Apellidos que E3 halló en Marca (Flores,
+  Ramos, Zapata, Calzada, Cabello): la página no los usa para clasificar.
+- 23:03 · En la versión sin IA, el cotizador de comida pregunta "¿Para cuándo lo quieres?" con "Hoy · Mañana · Este fin de
+  semana · Otro día" (antes "Este mes" y "Sin prisa", que no van con un pedido de tamales).
+- Accesibilidad: el botón de cada producto ("Cotizar esto" / "Lo quiero") ya dice a qué producto se refiere para lectores de
+  pantalla ("Cotizar esto: Guitarra Acústica Clásica Cedro"), conservando el texto visible.
+- 22:47 · `sanitizarSvgLogo` acepta logos de hasta 80 000 caracteres (antes 45 000): con nombres de ~50 letras el logo
+  pesaba más y la página usaba el de respaldo (E3 ya lo compactó a ~32 000; esto deja margen).
+- 22:49 · IA real con una **abogada familiar** que atiende a personas (Querétaro; 31.8 s, US$0.10): eligió la página general,
+  escribió en primera persona como la dueña ("Cuéntame tu caso"), cotizador de asunto, etapa del caso, acuerdo e hijos
+  menores, preguntas frecuentes honestas ("Depende de cada caso") y ninguna mención a "tu empresa" (`tmp/D2/abogada-390.png`).
+  La tarjeta de la portada ("Para cotizarte solo necesitamos… Empezar mi cotización") también sigue el lenguaje de pedido
+  cuando la página habla de pedidos. Gasto de IA de la noche ≈ US$1.20.
+- **Comida de todos los días = comida**: tamales, tacos, tortas, antojitos, pizza, mariscos, café, paletas… ahora toman la
+  composición y los colores de comida (antes solo pasteles, taquerías y restaurantes; "Vendo tamales ricos" salía azul y con
+  "Servicios"). Y se habla de **pedido**, no de cotización: "Haz tu pedido", "Arma tu pedido en un minuto", "Hola, … Me
+  gustaría hacer un pedido:", "¿Cómo hago mi pedido?", y en la página "Pedir", "Tu pedido", "Te confirmamos tu pedido",
+  "Lo quiero" (los rótulos fijos siguen lo que dice el botón: si dice "cotiza", se queda "Cotizar"); la liga única lleva a
+  la página con "Ver nuestra página y pedir". Los pasteles para evento
+  se siguen cotizando. Probado con IA real (tamales, 23.8 s, US$0.08): siguió la instrucción, cotizador de sabores, cantidad
+  "Hasta 12 · 13 a 30 · 31 a 60 · Más de 60" y preguntas frecuentes honestas (`tmp/D2/tamales-ia-390.png`).
+- Pruebas del carril: `npx vitest run server/entregables/landing` → 120 de 120 en verde (6 archivos); demostración simulada 14 de 14. Tipos:
   `npm run tipos:carril -- server/entregables/landing server/rutas` sin errores.
 - Probar a mano: `npx tsx server/entregables/landing/demo.ts` (deja `tmp/D/…html`) o `--servir` en `http://127.0.0.1:8785`.
   Caso nuevo en la demo: `ficha-ajena` (Dulce Lupita en Puebla con la ficha de una tienda de la CDMX colada en su perfil).
@@ -114,5 +166,7 @@ Actualizado: 22:11 (D4, retoma después del reinicio de las 20:22)
   ese encabezado en `server/orquesta/index.ts`, avísenme), `avisoDatosDelComentario` y `preguntaDatosDelComentario`.
 - Un usuario de red se muestra con "@" solo si de verdad lo es (`usuarioVisible`): no "people", "profile.php", números ni
   nombres de página con su número al final; con guion sí ("@dulce-lupita" en YouTube).
+- Variante de la página: `detectarVarianteYCotizador` (esquema.ts) es solo la sugerencia para la IA y la base del respaldo; la
+  IA elige la final. Exporta además `HECHO_A_PEDIDO` y `sinTratoALaMedida` ("atención personalizada" no es hacer a pedido).
 - La página publicada se dibuja con los datos actuales del negocio (`sitioDe` del núcleo lee la fila al momento): por eso
   el nombre y el WhatsApp que el dueño da después se ven sin rehacerla.

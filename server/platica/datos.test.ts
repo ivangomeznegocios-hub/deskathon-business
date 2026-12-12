@@ -1,24 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ciudadDeFrase,
-  ciudadDeTexto,
-  coloniaDeTexto,
-  correoDeTexto,
-  direccionDeTexto,
-  enlacesEnTexto,
-  giroDeFrase,
-  limpiarGiro,
-  limpiarNombre,
-  limpiarRedes,
-  nombreDeFrase,
-  nombreDeRespuesta,
-  redesDeTexto,
-  revisarDatos,
-  siNo,
-  sinRisasNiMuletillas,
-  telefonoDeTexto,
-  tipoYNombre,
-} from './datos';
+import { ciudadDeFrase, ciudadDeTexto, coloniaDeTexto, correoDeTexto, direccionDeTexto, enlacesEnTexto, enLineaPorFrase, fraseSinNombre, giroDeFrase, limpiarGiro, limpiarNombre, limpiarRedes, nombreDeFrase, nombreDeRespuesta, redesDeTexto, revisarDatos, siNo, sinRisasNiMuletillas, telefonoDeTexto, tipoYNombre } from './datos';
 import { interpretar } from './reglas';
 
 describe('ciudad', () => {
@@ -523,6 +504,12 @@ describe('B3 · "en el centro" es su zona', () => {
     });
     // Si no habla de un local, no hay dirección que guardar.
     expect(interpretar('donde_atiende', null, 'Llevo a domicilio en el centro')?.perfil?.direccion).toBeUndefined();
+    // B3: "Por Zoom" o "Por Instagram nada más" es en línea; con entrega a domicilio, las dos.
+    expect(interpretar('donde_atiende', null, 'Por Zoom')).toEqual({ negocio: { tipo: 'en_linea' }, perfil: { atiendeEnZona: false } });
+    expect(interpretar('donde_atiende', null, 'Por Instagram nada más')?.negocio?.tipo).toBe('en_linea');
+    expect(interpretar('donde_atiende', null, 'Por Instagram y entrego a domicilio')?.negocio?.tipo).toBe('mixto');
+    // "Las dos" sin decir cuáles no se adivina.
+    expect(interpretar('donde_atiende', null, 'Las dos')).toBeNull();
   });
 });
 
@@ -567,5 +554,93 @@ describe('B3 · la dirección que guarda la IA lleva su ciudad', () => {
     ).toBe('Calle 3 Sur 45, Cholula');
     // Sin ciudad guardada, tal cual.
     expect(revisarDatos({ direccion: '5 de Mayo 123, Centro' }, { textosDueno: textos, fuenteEsDueno: true }).perfil.direccion).toBe('5 de Mayo 123, Centro');
+  });
+});
+
+describe('B3: lo que la frase ya contesta', () => {
+  it('"todavía no tengo nombre" (no se le pregunta cómo se llama)', () => {
+    for (const f of ['Doy clases de inglés en línea desde Guadalajara, todavía no tengo nombre para mi negocio', 'Vendo pasteles, aún no le pongo nombre', 'Hago uñas en mi casa, no tengo nombre todavía', 'Mi negocio no tiene nombre aún']) {
+      expect(fraseSinNombre(f), f).toBe(true);
+    }
+    for (const f of ['Vendo pasteles, se llama Dulce Lupita', 'Tengo una estética en Puebla']) expect(fraseSinNombre(f), f).toBe(false);
+  });
+
+  it('"todo en línea" solo si lo dice claro y sin local ni zona (si no, se le pregunta dónde atiende)', () => {
+    for (const f of ['Doy clases de inglés en línea desde Guadalajara', 'Doy asesorías contables online', 'Vendo todo en línea, ropa de bebé', 'Tengo una tienda en línea de ropa', 'Doy terapia por Zoom']) {
+      expect(enLineaPorFrase(f), f).toBe(true);
+    }
+    for (const f of ['Vendo pasteles en línea', 'Tengo una tienda de ropa en el centro y también vendo en línea', 'Doy clases de yoga en mi casa y en línea', 'Doy clases de inglés en Guadalajara', 'Tengo un taller mecánico', 'Doy cursos de repostería en línea y en mi local']) {
+      expect(enLineaPorFrase(f), f).toBe(false);
+    }
+  });
+});
+
+describe('B3: frases de dueños de verdad (22:30)', () => {
+  it('con faltas comunes ("bendo", "se yama", "q se llama") se entiende igual; el nombre se queda como lo escribió', () => {
+    const f = 'bendo pasteles en puebla se yama dulse lupita';
+    expect(nombreDeFrase(f)).toBe('Dulse Lupita');
+    expect(giroDeFrase(f)?.giro).toBe('Pasteles');
+    expect(ciudadDeFrase(f)).toBe('Puebla');
+    expect(nombreDeFrase('Vendo tamales q se llaman Tamales Doña Mary')).toBe('Tamales Doña Mary');
+    expect(giroDeFrase('Asemos pasteles para bodas')?.giro).toBe('Pasteles para bodas');
+    // Un nombre nunca se "corrige": Yamada, Bender o Bendo se quedan como los escribió.
+    expect(nombreDeFrase('Tengo un restaurante que se llama Sushi Yamada')).toBe('Sushi Yamada');
+    expect(nombreDeFrase('se llama bender tacos')).toBe('Bender Tacos');
+    expect(nombreDeFrase('Tengo una taquería, se llama tacos bendo')).toBe('Tacos Bendo');
+    expect(nombreDeFrase('Tengo una cafetería, se llama Ago Café')).toBe('Ago Café');
+    expect(giroDeFrase('ago tamales los domingos')?.giro).toBe('Tamales');
+    expect(giroDeFrase('Bueno. Acemos uñas')?.giro).toBe('Uñas');
+  });
+
+  it('"por Zoom" o "por videollamada" no va en el giro (sí en lo que vende, en sus palabras)', () => {
+    expect(giroDeFrase('Doy terapia psicológica por Zoom')).toEqual({ giro: 'Terapia psicológica', queVende: 'Terapia psicológica por Zoom' });
+    expect(giroDeFrase('Doy asesorías contables por videollamada')?.giro).toBe('Asesorías contables');
+  });
+
+  it('cuándo trabaja no va en el giro: "los fines de semana", "todos los días", "en las mañanas"', () => {
+    expect(giroDeFrase('Hago tamales los fines de semana en mi casa en Toluca')?.giro).toBe('Tamales');
+    expect(giroDeFrase('Vendo tacos de canasta todos los días')?.giro).toBe('Tacos de canasta');
+    expect(giroDeFrase('Doy clases de yoga en las mañanas')?.giro).toBe('Clases de yoga');
+    // "Por encargo" o "sobre pedido" sí dicen cómo es su negocio.
+    expect(giroDeFrase('Hago pasteles por encargo')?.giro).toBe('Pasteles por encargo');
+  });
+
+  it('la ciudad al final tras una coma: "en la colonia Del Valle, CDMX"', () => {
+    const f = 'Tengo una estética en la colonia Del Valle, CDMX';
+    expect(ciudadDeFrase(f)).toBe('Ciudad de México');
+    expect(direccionDeTexto(f, ciudadDeFrase(f))).toBe('Colonia Del Valle, Ciudad de México');
+    expect(ciudadDeFrase('Pastelería Lupita, Puebla')).toBe('Puebla');
+    // Seguida de más texto no se adivina.
+    expect(ciudadDeFrase('Vendo pasteles, Puebla y Tlaxcala son mis zonas')).toBeNull();
+  });
+});
+
+describe('B3: más frases de dueños (23:00)', () => {
+  it('cada "@usuario" con la red que nombra justo antes; si no dice de qué red es, no se adivina', () => {
+    expect(enlacesEnTexto('IG @floreria.lasmargaritas WhatsApp (442) 123 4567')).toEqual(['https://www.instagram.com/floreria.lasmargaritas/']);
+    expect(enlacesEnTexto('Insta @dulcelupita y Face @dulcelupitapuebla')).toEqual(['https://www.instagram.com/dulcelupita/', 'https://www.facebook.com/dulcelupitapuebla']);
+    expect(enlacesEnTexto('Mi página es mariscoselguero.com y mi insta @mariscoselguero')).toEqual(['https://mariscoselguero.com', 'https://www.instagram.com/mariscoselguero/']);
+    expect(enlacesEnTexto('facebook.com/mariscoselguero y @mariscoselguero')).toEqual(['https://facebook.com/mariscoselguero']);
+    expect(enlacesEnTexto('tiktok @pasteleslupita')).toEqual(['https://www.tiktok.com/@pasteleslupita']);
+    expect(enlacesEnTexto('Instagram y Facebook @dulcelupita')).toEqual([]);
+    expect(enlacesEnTexto('Escríbeme a @dulcelupita por whats')).toEqual([]);
+  });
+
+  it('el tipo que dijo al principio es el giro ("Florería…, hacemos arreglos"); lo que hace va en lo que vende', () => {
+    expect(giroDeFrase('Florería Las Margaritas, Querétaro. Hacemos arreglos para eventos y entregamos a domicilio.')).toEqual({ giro: 'Florería', queVende: 'Arreglos para eventos' });
+    expect(giroDeFrase('Agencia de viajes en León Guanajuato, vendemos paquetes a la playa')).toEqual({ giro: 'Agencia de viajes', queVende: 'Paquetes a la playa' });
+    expect(giroDeFrase('Taller mecánico, reparamos frenos y suspensión')?.giro).toBe('Taller mecánico');
+    // Si el tipo no dice nada por sí mismo ("una tienda"), el giro es lo que vende.
+    expect(giroDeFrase('Hola, tengo una tienda y vendo ropa')?.giro).toBe('Ropa');
+  });
+
+  it('"y entregamos a domicilio" no va en el giro; "y hago galletas" sí, sin el verbo', () => {
+    expect(giroDeFrase('Hacemos arreglos para eventos y entregamos a domicilio')?.giro).toBe('Arreglos para eventos');
+    expect(giroDeFrase('Vendo comida y entrego a domicilio')?.giro).toBe('Comida');
+    expect(giroDeFrase('Vendo pasteles y hago galletas')?.giro).toBe('Pasteles y galletas');
+    expect(giroDeFrase('Hago uñas y también pestañas')?.giro).toBe('Uñas y pestañas');
+    expect(giroDeFrase('Vendo celulares y reparo laptops')?.giro).toBe('Celulares y reparación de laptops');
+    expect(giroDeFrase('Vendo seguros y préstamos')?.giro).toBe('Seguros y préstamos');
+    expect(giroDeFrase('Vendo flores y ramos')?.giro).toBe('Flores y ramos');
   });
 });

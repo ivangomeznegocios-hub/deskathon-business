@@ -37,8 +37,10 @@ import {
   capitalizar,
   comoPedir,
   ctaPorCotizador,
+  empiezaConVerboNosotros,
   enPrimeraPersona,
   faqsHonestas,
+  hablaDeSiMismo,
   limpiarCiudad,
   limpiarFrase,
   minusculaInicial,
@@ -537,15 +539,26 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           placeholder: datos.pista.placeholder,
           requerido: true,
         },
-        {
-          id: 'cuando',
-          etiqueta: '¿Para cuándo lo necesitas?',
-          etiquetaCorta: 'Para cuándo',
-          tipoCampo: 'opciones',
-          opciones: [opcion('Lo antes posible'), opcion('Esta semana'), opcion('Este mes'), opcion('Sin prisa')],
-          placeholder: null,
-          requerido: false,
-        },
+        datos.pista.comida
+          ? {
+              // Comida: se pide para un día, no "este mes" ni "sin prisa".
+              id: 'cuando',
+              etiqueta: '¿Para cuándo lo quieres?',
+              etiquetaCorta: 'Para cuándo',
+              tipoCampo: 'opciones',
+              opciones: [opcion('Hoy'), opcion('Mañana'), opcion('Este fin de semana'), opcion('Otro día')],
+              placeholder: null,
+              requerido: false,
+            }
+          : {
+              id: 'cuando',
+              etiqueta: '¿Para cuándo lo necesitas?',
+              etiquetaCorta: 'Para cuándo',
+              tipoCampo: 'opciones',
+              opciones: [opcion('Lo antes posible'), opcion('Esta semana'), opcion('Este mes'), opcion('Sin prisa')],
+              placeholder: null,
+              requerido: false,
+            },
       ];
       if (opcionesProductos) {
         campos.push({ id: 'detalles', etiqueta: '¿Algún detalle que debamos saber?', etiquetaCorta: 'Detalles', tipoCampo: 'texto', opciones: [], placeholder: datos.pista.placeholder, requerido: false });
@@ -559,7 +572,11 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
 
 function contactoPorTipo(tipo: TipoCotizador, datos: DatosConfirmados): { titulo: string; textoInvitacion: string } {
   const sinCanal = datos.canal === 'ninguno';
-  const respuesta = sinCanal ? 'Arma tu solicitud en el cotizador: en un minuto queda lista.' : null;
+  const respuesta = sinCanal
+    ? tipo === 'general' && datos.pista.comida
+      ? 'Arma tu pedido en esta página: en un minuto queda listo.'
+      : 'Arma tu solicitud en el cotizador: en un minuto queda lista.'
+    : null;
   switch (tipo) {
     case 'pasteleria':
       return { titulo: '¿Ya tienes fecha para tu evento?', textoInvitacion: respuesta ?? 'Escríbenos con tu fecha y te confirmamos si está disponible.' };
@@ -572,7 +589,10 @@ function contactoPorTipo(tipo: TipoCotizador, datos: DatosConfirmados): { titulo
     case 'hecho_a_pedido':
       return { titulo: '¿Tienes una idea en mente?', textoInvitacion: respuesta ?? 'Cuéntanos qué quieres hacer y te decimos cómo.' };
     default:
-      return { titulo: datos.pista.invitacion ?? '¿Listo para cotizar?', textoInvitacion: respuesta ?? 'Cuéntanos qué necesitas y te respondemos con tu cotización.' };
+      return {
+        titulo: datos.pista.invitacion ?? '¿Listo para cotizar?',
+        textoInvitacion: respuesta ?? (datos.pista.comida ? 'Cuéntanos qué se te antoja y te confirmamos tu pedido.' : 'Cuéntanos qué necesitas y te respondemos con tu cotización.'),
+      };
   }
 }
 
@@ -621,9 +641,13 @@ function construirSimuladoLanding(
   const quitarPreguntas = /quita.*pregunta|sin.*pregunta|ocult.*pregunta/.test(instr);
   const quitarMapa = /quita.*mapa|sin.*mapa/.test(instr);
   const quitarCotizador = /quita.*cotizador|sin.*cotizador/.test(instr);
+  // Tamales, tacos, antojitos…: se hace un pedido, no se pide una cotización.
+  const pedidoDeComida = tipoCotizador === 'general' && datos.pista.comida === true;
 
   const queVendeNos = aNosotros(datos.queVende);
-  const titular = capitalizar(tituloCorto(queVendeNos, 64));
+  // "Soy abogada familiar…" → título "Abogada familiar…" (no "Somos abogada").
+  const deSiMismo = hablaDeSiMismo(datos.queVende);
+  const titular = capitalizar(tituloCorto(deSiMismo ? queVendeComoNombre(datos.queVende) : queVendeNos, 64));
   const ciudadEnTitular = incluyeTexto(titular, datos.ciudad);
   const giroLegible = /^negocio local$/i.test(datos.giro) ? null : capitalizar(datos.giro);
   const etiqueta = giroLegible
@@ -638,19 +662,19 @@ function construirSimuladoLanding(
     : datos.paraEmpresas && !tituloConMarcas
       ? 'Para marcas y empresas. '
       : '';
-  const subtitulo = recortarFrase(`${paraQuien}${comoPedir(datos.canal, !quitarCotizador)}`, 215);
+  const subtitulo = recortarFrase(`${paraQuien}${comoPedir(datos.canal, !quitarCotizador, pedidoDeComida)}`, 215);
 
   const hechos = hechosDe(datos, titular);
-  const puntos = puntosHonestos(hechos, variante);
+  const puntos = puntosHonestos(hechos, variante, pedidoDeComida);
   while (puntos.length < 2) {
     puntos.push({ titulo: 'Atención directa', descripcion: `Te atiende directamente el equipo de ${datos.nombre}.`, icono: 'mensaje' });
   }
 
   const intro: string[] = [];
   intro.push(
-    datos.nombreProvisional
+    datos.nombreProvisional || deSiMismo
       ? `${capitalizar(queVendeNos.replace(/\.+$/, ''))}.`
-      : queVendeNos !== datos.queVende
+      : queVendeNos !== datos.queVende || empiezaConVerboNosotros(queVendeNos)
       ? `En ${datos.nombre} ${minusculaInicial(queVendeNos.replace(/\.+$/, ''))}.`
       : `En ${datos.nombre} ofrecemos ${minusculaInicial(datos.queVende.replace(/\.+$/, ''))}.`,
   );
@@ -658,9 +682,9 @@ function construirSimuladoLanding(
   else if (datos.ciudad && !incluyeTexto(intro[0], datos.ciudad) && !puntos.some((p) => incluyeTexto(`${p.titulo} ${p.descripcion}`, datos.ciudad))) {
     intro.push(`Estamos en ${datos.ciudad}.`);
   }
-  if (datos.canal === 'whatsapp') intro.push('Escríbenos y te respondemos con tu cotización.');
-  else if (datos.canal === 'telefono') intro.push('Llámanos y te damos tu cotización.');
-  else if (datos.canal === 'correo') intro.push('Escríbenos por correo y te respondemos con tu cotización.');
+  if (datos.canal === 'whatsapp') intro.push(pedidoDeComida ? 'Escríbenos y te confirmamos tu pedido.' : 'Escríbenos y te respondemos con tu cotización.');
+  else if (datos.canal === 'telefono') intro.push(pedidoDeComida ? 'Llámanos y te tomamos tu pedido.' : 'Llámanos y te damos tu cotización.');
+  else if (datos.canal === 'correo') intro.push(pedidoDeComida ? 'Escríbenos por correo y te confirmamos tu pedido.' : 'Escríbenos por correo y te respondemos con tu cotización.');
   else intro.push(`${datos.pista.pregunta.replace(/^¿Qué/, 'Cuéntanos qué').replace(/^¿/, 'Cuéntanos: ').replace(/\?$/, '')}.`);
 
   const itemsOferta: LandingIA['oferta']['items'] = datos.productos.slice(0, 6).map((p) => ({
@@ -688,7 +712,11 @@ function construirSimuladoLanding(
         return recortarFrase(incluyeTexto(que, datos.nombre) ? que : `${datos.nombre} · ${que}`, 72);
       })(),
       descripcion: recortarFrase(
-        `${queVendeSeo}${datos.ciudad && !incluyeTexto(queVendeSeo, datos.ciudad) ? ` en ${datos.ciudad}` : ''}. ${datos.canal === 'whatsapp' ? 'Cotiza por WhatsApp en un minuto.' : 'Arma tu cotización en un minuto.'}`,
+        `${queVendeSeo}${datos.ciudad && !incluyeTexto(queVendeSeo, datos.ciudad) ? ` en ${datos.ciudad}` : ''}. ${
+          pedidoDeComida
+            ? datos.canal === 'whatsapp' ? 'Haz tu pedido por WhatsApp en un minuto.' : 'Arma tu pedido en un minuto.'
+            : datos.canal === 'whatsapp' ? 'Cotiza por WhatsApp en un minuto.' : 'Arma tu cotización en un minuto.'
+        }`,
         165,
       ),
     },
@@ -696,7 +724,11 @@ function construirSimuladoLanding(
       etiqueta: etiqueta ? recortarFrase(etiqueta, 48) : null,
       titular: recortarFrase(titular, 92),
       subtitulo,
-      ctaPrincipal: quitarCotizador ? (datos.whatsapp ? 'Escríbenos por WhatsApp' : 'Ver cómo contactarnos') : ctaPorCotizador(tipoCotizador, formal),
+      ctaPrincipal: quitarCotizador
+        ? (datos.whatsapp ? 'Escríbenos por WhatsApp' : 'Ver cómo contactarnos')
+        : pedidoDeComida
+          ? formal ? 'Hacer un pedido' : 'Haz tu pedido'
+          : ctaPorCotizador(tipoCotizador, formal),
       ctaSecundario: datos.whatsapp && !quitarCotizador ? 'Escribir por WhatsApp' : null,
     },
     queHacemos: {
@@ -709,23 +741,23 @@ function construirSimuladoLanding(
       subtitulo: itemsOferta.length > 0
         ? datos.tienePreciosConfirmados
           ? 'Precios de referencia: el final lo confirmamos contigo.'
-          : 'Elige uno y pide tu cotización.'
+          : pedidoDeComida ? 'Elige lo que se te antoje y haz tu pedido.' : 'Elige uno y pide tu cotización.'
         : null,
       items: itemsOferta,
     },
     cotizador: {
       activo: !quitarCotizador,
       tipo: tipoCotizador,
-      titulo: tituloCotizador(tipoCotizador),
+      titulo: pedidoDeComida ? 'Arma tu pedido en un minuto' : tituloCotizador(tipoCotizador),
       subtitulo: subtituloCotizador(datos.canal, datos.tienePreciosConfirmados),
       campos: camposCotizadorPorGiro(tipoCotizador, datos),
       textoBoton: datos.whatsapp ? 'Enviar por WhatsApp' : 'Copiar mi solicitud',
-      prefijoMensaje: `Hola, ${datos.nombre}. Me gustaría cotizar:`,
+      prefijoMensaje: pedidoDeComida ? `Hola, ${datos.nombre}. Me gustaría hacer un pedido:` : `Hola, ${datos.nombre}. Me gustaría cotizar:`,
     },
     preguntasFrecuentes: {
       mostrar: !quitarPreguntas,
       titulo: 'Preguntas frecuentes',
-      items: faqsHonestas(hechos, tipoCotizador, !quitarCotizador),
+      items: faqsHonestas(hechos, tipoCotizador, !quitarCotizador, pedidoDeComida),
     },
     contacto: {
       titulo: contacto.titulo,
@@ -1111,6 +1143,7 @@ const SISTEMA_LANDING = [
   '- Si hay productos confirmados, la primera pregunta del cotizador ofrece esos productos como opciones, con el nombre tal cual.',
   '- Si las opciones son rangos de cantidad, que no dejen huecos ni repitan números: «Hasta 30 · 31 a 70 · 71 a 120 · Más de 120».',
   '- prefijoMensaje y mensajeWhatsappGeneral van en voz del cliente: «Hola, Bici Clínica. Me gustaría cotizar:».',
+  '- Si vende comida que se pide (tamales, tacos, antojitos, comida corrida), se habla de pedido y no de cotización: «Haz tu pedido», «Arma tu pedido en un minuto», «Hola, Tamales Doña Mary. Me gustaría hacer un pedido:». Los pasteles para evento sí se cotizan.',
   '',
   'Reglas duras:',
   '1. JAMÁS inventes precios, montos, descuentos, teléfonos, horarios, direcciones, años de experiencia, premios, certificaciones, tiempos de entrega, zonas de envío ni testimonios.',

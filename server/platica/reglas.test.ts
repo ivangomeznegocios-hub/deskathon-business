@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilaNegocio } from '../tipos';
-import { CLAVES_PENDIENTES, avisoTrato, esRelleno, ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, noEntiende, normalizarWhatsapp, revisarDecisiones, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
+import { CLAVES_PENDIENTES, FUERA_DE_ALCANCE, avisoTrato, esRelleno, ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, noEntiende, normalizarWhatsapp, revisarDecisiones, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
 
 describe('reglas de la plática', () => {
   it('lee la ciudad de la frase solo si es una conocida', () => {
@@ -26,6 +26,14 @@ describe('reglas de la plática', () => {
     expect(esParaDespues('cliente:despues', 'Después')).toBe(true);
     expect(esParaDespues(null, 'Lo dejo para después.')).toBe(true);
     expect(esParaDespues(null, 'Puebla')).toBe(false);
+    // Pedido de F5: botones de las soluciones (valor "despues") y frases de "te lo paso después".
+    expect(esParaDespues('despues', 'Después te las paso')).toBe(true);
+    for (const t of ['Después te las paso', 'Te los paso después', 'Las subo después', 'Lo agrego después', 'Lo decido después', 'Mañana te lo mando', 'Lo checo mañana', 'Bueno, te lo mando al rato']) {
+      expect(esParaDespues(null, t), t).toBe(true);
+    }
+    for (const t of ['Paso a domicilio', 'Te mando fotos de mis pasteles', 'Vendo pasteles y después galletas', 'Mañana']) {
+      expect(esParaDespues(null, t), t).toBe(false);
+    }
   });
 
   it('reconoce la pregunta por lo que pide', () => {
@@ -47,6 +55,11 @@ describe('reglas de la plática', () => {
     // "Empresas" sin saber si es en línea: no se apaga Visibilidad con un motivo inventado.
     const empresas = decisionesPorReglas({ ...base, tipo: null, cliente: 'empresas' } as unknown as FilaNegocio, []);
     expect(empresas.find((d) => d.hormiga === 'visibilidad')?.motivo).not.toMatch(/en l[ií]nea/i);
+    // B3: sin IA no se buscó nada: el llamado no dice "No encontré tu página" ni que ahí lo buscan sus clientes.
+    for (const d of sinTipo) expect(d.motivo, d.hormiga).not.toMatch(/no encontr|te buscan tus clientes/i);
+    expect(sinTipo.find((d) => d.hormiga === 'infraestructura')?.motivo).toBe('Te armamos tu página con cotizador y WhatsApp.');
+    const sinPagina = decisionesPorReglas({ ...base, tipo: null, cliente: null, perfil: { notas: { pagina: 'no' } } } as unknown as FilaNegocio, []);
+    expect(sinPagina.find((d) => d.hormiga === 'infraestructura')?.motivo).toBe('Todavía no tienes página: te armamos una con cotizador y WhatsApp.');
   });
 
   it('WhatsApp, tono y temas para el asesor', () => {
@@ -60,6 +73,18 @@ describe('reglas de la plática', () => {
     expect(temaParaAsesor('¿Cuánto debería cobrar por un pastel?')).toBe('Cuánto y cómo cobrar');
     expect(temaParaAsesor('¿Cómo le hago con el SAT?')).toBe('Facturación e impuestos');
     expect(temaParaAsesor('Quiero vender más')).toBe('Cómo vender más');
+    // B3: "Adultos que necesitan inglés para su trabajo" es a personas, con sus palabras.
+    expect(interpretar('cliente', null, 'Adultos que necesitan inglés para su trabajo')).toEqual({ negocio: { cliente: 'personas' }, perfil: { publico: 'Adultos que necesitan inglés para su trabajo' } });
+    expect(interpretar('cliente', null, 'Alumnos de prepa')?.negocio?.cliente).toBe('personas');
+    // B3: lo que cuesta el servicio no lo dice ninguna hormiguita (sin inventar precio): lo ve un asesor, con y sin IA.
+    for (const x of ['¿Y cuánto me va a costar todo esto?', '¿Cuánto cuesta esto?', '¿Esto tiene costo?', '¿Cuánto les pago?', '¿Es gratis?', '¿Cuánto me cobran?', 'Oye, ¿tiene costo?', '¿Hay que pagar algo?']) {
+      expect(FUERA_DE_ALCANCE.test(x), x).toBe(true);
+      expect(temaParaAsesor(x), x).toBe('Lo que cuesta el servicio');
+    }
+    // Lo que el dueño cuenta de su negocio no es una pregunta por el servicio.
+    for (const x of ['Mi pastel cuesta $450', '¿Cuánto cuesta un pastel de 3 pisos?', 'Hay que pagar la luz', 'El envío es gratis', 'El envío tiene costo', 'Esto tiene que ver con mis pasteles', 'Doy muestras gratis']) {
+      expect(FUERA_DE_ALCANCE.test(x), x).toBe(false);
+    }
   });
 
   it('B3: no se le habla al dueño con un pedazo del nombre de su negocio', () => {

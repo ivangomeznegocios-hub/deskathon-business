@@ -46,6 +46,58 @@ export function cabeEnRenglonDeArriba(texto: string, kit: KitMarca): boolean {
   return medirTexto(texto.toUpperCase(), familia, 700, 19, 0.14) <= 290;
 }
 
+interface AsiDeFacil {
+  titulo: string;
+  /** Los pasos 2 y 3 (el 1 siempre es el canal que sí existe). Cortos: hasta ~34 letras se ven más grandes. */
+  pasos: [string, string];
+}
+
+/**
+ * "Así de fácil" por giro, con las palabras de la semana 1 de redes ("Cómo agendar tu cita", "Cómo inscribirte",
+ * "Cómo comprar"…). Antes todos decían "Cómo pedir" y el segundo paso era la invitación de la voz: un dentista
+ * "pedía", y una taquería quedaba "1. Escríbenos · 2. Ven con hambre · 3. Te confirmamos los detalles".
+ */
+const ASI_DE_FACIL: Record<string, AsiDeFacil> = {
+  panaderia: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja y para cuántos', 'Te confirmamos los detalles'] },
+  cafeteria: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
+  taqueria: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
+  antojitos: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
+  restaurante: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
+  floreria: { titulo: 'Cómo pedir', pasos: ['Cuéntanos para quién es', 'Te confirmamos los detalles'] },
+  barberia: { titulo: 'Cómo apartar tu lugar', pasos: ['Dinos qué día te queda', 'Te confirmamos tu hora'] },
+  estetica: { titulo: 'Cómo agendar tu cita', pasos: ['Dinos qué servicio te interesa', 'Te confirmamos día y hora'] },
+  dental: { titulo: 'Cómo agendar tu cita', pasos: ['Cuéntanos qué necesitas', 'Te confirmamos día y hora'] },
+  salud: { titulo: 'Cómo agendar tu cita', pasos: ['Cuéntanos qué necesitas', 'Te confirmamos día y hora'] },
+  mascotas: { titulo: 'Cómo empezar', pasos: ['Cuéntanos de tu mascota', 'Te confirmamos los detalles'] },
+  mecanica: { titulo: 'Cómo agendar', pasos: ['Cuéntanos qué le pasa a tu auto', 'Te explicamos qué necesita'] },
+  bicicletas: { titulo: 'Cómo agendar', pasos: ['Cuéntanos qué le pasa a tu bici', 'Te explicamos qué necesita'] },
+  tecnologia: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué necesitas', 'Te explicamos qué hay que hacer'] },
+  taller: { titulo: 'Cómo cotizar', pasos: ['Cuéntanos qué necesitas', 'Te mandamos tu cotización'] },
+  textil: { titulo: 'Cómo cotizar', pasos: ['Cuéntanos de tu proyecto', 'Te mandamos tu cotización'] },
+  fotografia: { titulo: 'Cómo agendar tu sesión', pasos: ['Cuéntanos qué tienes en mente', 'Te confirmamos fecha y detalles'] },
+  eventos: { titulo: 'Cómo apartar tu fecha', pasos: ['Cuéntanos de tu evento', 'Te confirmamos los detalles'] },
+  educacion: { titulo: 'Cómo inscribirte', pasos: ['Te contamos horarios y clases', 'Apartas tu lugar y empiezas'] },
+  gimnasio: { titulo: 'Cómo inscribirte', pasos: ['Te contamos cómo empezar', 'Ven a conocernos'] },
+  tienda: { titulo: 'Cómo comprar', pasos: ['Pregunta por lo que buscas', 'Te confirmamos disponibilidad'] },
+  ropa: { titulo: 'Cómo comprar', pasos: ['Pregunta por tallas y modelos', 'Te confirmamos disponibilidad'] },
+  joyeria: { titulo: 'Cómo comprar', pasos: ['Pregunta por la pieza que buscas', 'Te confirmamos disponibilidad'] },
+  musica: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué buscas', 'Te confirmamos los detalles'] },
+  consultoria: { titulo: 'Cómo empezar', pasos: ['Agenda una plática', 'Te decimos cómo podemos ayudarte'] },
+  inmobiliaria: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué buscas', 'Te acompañamos en cada paso'] },
+  // A un club o comunidad de negocios no se le "pide" ni se le "cotiza": uno se suma.
+  comunidad: { titulo: 'Cómo sumarte', pasos: ['Cuéntanos de tu negocio', 'Te contamos cómo participar'] },
+};
+
+/** Si vende a empresas, se cotiza (menos lo que nunca se cotiza: una plática, una casa o sumarse a una comunidad). */
+const COTIZAR: AsiDeFacil = { titulo: 'Cómo cotizar', pasos: ['Cuéntanos de tu proyecto', 'Te mandamos tu cotización'] };
+
+export function asiDeFacil(ctx: ContextoConstruccion): AsiDeFacil {
+  const giro = giroDelNegocio(ctx);
+  if (ctx.negocio.cliente === 'empresas' && !['consultoria', 'inmobiliaria', 'comunidad'].includes(giro.clave)) return COTIZAR;
+  const voz = vozNegocio(ctx);
+  return ASI_DE_FACIL[giro.clave] ?? { titulo: 'Cómo pedir', pasos: [voz.invitacion.replace(/ y te (cotizamos|ayudamos)$/, ''), 'Te confirmamos los detalles'] };
+}
+
 function canal(ctx: ContextoConstruccion): { llamada: string; paso: string } {
   if (ctx.negocio.whatsapp) return { llamada: 'Escríbenos por WhatsApp', paso: 'Escríbenos por WhatsApp' };
   if (datoPropio(ctx, 'direccion') && ctx.negocio.tipo !== 'en_linea') return { llamada: 'Visítanos o escríbenos', paso: 'Visítanos o mándanos mensaje' };
@@ -67,7 +119,6 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
   const c = canal(ctx);
   const opinion = opinionReal(ctx);
   const horario = datoPropio(ctx, 'horario');
-  const empresas = ctx.negocio.cliente === 'empresas';
 
   const [arte0, arte1, arte2] = await Promise.all([
     motorPlantillas.arteDe(giro.clave, 0),
@@ -75,7 +126,9 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
     motorPlantillas.arteDe(giro.clave, 2),
   ]);
 
-  const pasos = [c.paso, empresas ? 'Cuéntanos de tu proyecto' : voz.invitacion.replace(/ y te cotizamos$/, ''), empresas ? 'Te mandamos tu cotización' : 'Te confirmamos los detalles'];
+  const asi = asiDeFacil(ctx);
+  const pasos = [c.paso, ...asi.pasos];
+  const tituloPasos = asi.titulo;
 
   // "Preséntate": con nombre corto, "Somos <nombre>" arriba y el eslogan de título; con nombre largo, "Mucho gusto"
   // arriba y el nombre completo de título (nunca "SOMOS PASTELERÍA DOÑA…" cortado, H-44).
@@ -100,11 +153,11 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
     },
     {
       archivo: `plantilla-publicacion-2-como-pedir-${slug}.png`,
-      pie: 'Publicación 2 · Cómo pedir (1080×1080)',
+      pie: `Publicación 2 · ${tituloPasos} (1080×1080)`,
       formato: 'cuadrado',
       plantilla: 'tip',
       etiqueta: 'Así de fácil',
-      titulo: empresas ? 'Cómo cotizar con nosotros' : 'Cómo pedir',
+      titulo: asi.titulo === 'Cómo cotizar' ? 'Cómo cotizar con nosotros' : tituloPasos,
       texto: pasos.map((p, i) => `${i + 1}. ${p}`).join('\n'),
       llamada: '',
       foto: null,
@@ -165,11 +218,11 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
         }
       : {
           archivo: `plantilla-historia-2-como-pedir-${slug}.png`,
-          pie: 'Historia 2 · Cómo pedir (1080×1920)',
+          pie: `Historia 2 · ${tituloPasos} (1080×1920)`,
           formato: 'historia',
           plantilla: 'tip',
           etiqueta: 'Así de fácil',
-          titulo: empresas ? 'Cómo cotizar' : 'Cómo pedir',
+          titulo: tituloPasos,
           texto: pasos.map((p, i) => `${i + 1}. ${p}`).join('\n'),
           llamada: '',
           foto: null,

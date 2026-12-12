@@ -332,7 +332,8 @@ export function sanitizarSvgLogo(svg: string | null | undefined): string | null 
   if (!svg) return null;
   const trimmed = svg.trim();
   if (!/^<svg[\s>]/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) return null;
-  if (trimmed.length > 45_000) return null;
+  // Un logo normal pesa ~10 000; con un nombre de ~50 letras, ~32 000 (E3, 22:46). Margen para nombres más largos.
+  if (trimmed.length > 80_000) return null;
 
   // Rechaza cualquier script, foreignObject, iframe, event handlers o esquemas peligrosos
   if (/<(script|foreignObject|iframe|object|embed|link|meta|style)/i.test(trimmed)) return null;

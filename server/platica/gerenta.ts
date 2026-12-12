@@ -17,6 +17,7 @@ import type { MensajeIA, ParteIA } from '../ia/tipos';
 import { normalizarUrl } from '../nucleo/evidencia';
 import type { EntornoTrabajo, FilaNegocio, PerfilNegocio, Trabajo } from '../tipos';
 import {
+  BOTONES_DE_LA_FICHA,
   adjuntosParaIA,
   botonDe,
   escapar,
@@ -30,7 +31,22 @@ import {
   ultimaMarca,
   type Deps,
 } from './comun';
-import { ciudadDeFrase, correoDeTexto, direccionDeTexto, enlacesEnTexto, giroDeFrase, nombreDeFrase, revisarDatos, telefonoDeTexto } from './datos';
+import {
+  ciudadDeFrase,
+  correoDeTexto,
+  diceQueNoTieneWhatsapp,
+  direccionDeTexto,
+  enLineaPorFrase,
+  enlaceComparable,
+  enlacesEnTexto,
+  esNumeroDeWhatsapp,
+  fraseSinNombre,
+  giroDeFrase,
+  hablaDeOtroNegocio,
+  nombreDeFrase,
+  revisarDatos,
+  telefonoDeTexto,
+} from './datos';
 import {
   CLAVES_PENDIENTES,
   FUERA_DE_ALCANCE,
@@ -84,13 +100,14 @@ Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, 
 1. Primer turno. Ya le dijiste "${APERTURA}".
    - Lo que su frase dice claro (nombre, giro, qué vende, ciudad) ya viene guardado en <datos_del_negocio>. Si la frase dice algo más que falte ahí, guárdalo con guardar_dato (fuente "dueno").
    - Búscalo de verdad con web_search, con AL MENOS 2 búsquedas: una con "Nombre giro ciudad" y otra con "Nombre Instagram Facebook" (sus redes casi nunca salen en la primera). Si hace falta, abre con web_fetch una página para ver si de verdad es suyo.
+   - Si su negocio todavía no tiene nombre, no hay cómo reconocerlo en internet: no lo busques ni propongas nada. Dile que, sin nombre todavía, no hay cómo encontrarlo en internet y que está bien, y pregúntale si tiene algo que te pueda pasar. Nunca digas que buscaste o que no encontraste algo si no lo buscaste.
    - Por cada cosa que muy probablemente sea suya (página, Instagram, Facebook, TikTok, Google Maps, tienda en línea…), llama a proponer_activo con la URL exacta que viste. No propongas cosas de otros negocios con nombre parecido ni enlaces genéricos. Lo que el dueño ya te pasó viene confirmado: no lo vuelvas a proponer.
    - Termina con decirle_al_dueno con las tarjetas (ids de los activos que propusiste) y un texto corto de entrada SIN pregunta, porque cada tarjeta ya le pregunta "¿es tu negocio?" con sus botones. Ej.: "Mira lo que encontré en internet. Dime cuáles sí son tuyos." Si no encontraste nada claro, pregúntale si tiene algo en internet que te pueda pasar, con los botones de la lista de pendientes.
 2. Lo que el dueño no confirme como suyo no se usa para nada. Nunca des algo por suyo sin su confirmación.
 3. Preguntas: UNA por mensaje, la primera de <pendientes> (o la que mejor siga a la plática), con los botones que trae (mismos valores, incluido "Después") y su "pide" si trae uno (la pantalla le pone al dueño un botón para escribirlo o subirlo y otro de "Dejar para después": ahí no agregues tú un botón "Después"). Lo que el dueño contestó con un botón, o escribió y se entendió, ya viene guardado (lo ves en "ya_guardado" de su mensaje); si escribió algo más que no se guardó, guárdalo tú con guardar_dato antes de preguntar lo siguiente. "No sé" y "Después" siempre valen: guárdalos en "omitidos" y sigue, sin insistir ni regañar. Si no le entendiste, pregúntale una sola vez más con otras palabras; si tampoco, déjalo para después. Si el dueño contesta otra cosa o pregunta algo, respóndele en corto y luego sigue.
 4. Clasifica tú, sin preguntar, solo si es obvio por lo que dijo: tipo (fisico = atiende en un local, taller o zona; en_linea = solo vende por internet; mixto = las dos) y cliente (personas, empresas o ambos). Guárdalo con guardar_dato. Si no es obvio, pregúntalo (viene en <pendientes>) o déjalo sin dato: no lo adivines.
 5. Cuando ya no haya pendientes, o ya lleves unas ${MAX_PREGUNTAS} preguntas, llama a llamar_hormiguitas con una decisión para CADA una de las 5 hormiguitas y su motivo corto para el dueño. Esa herramienta ya le dice "${CIERRE_PLATICA}": no lo repitas.
-6. Después del llamado sigues disponible: contesta dudas breves con decirle_al_dueno. Si habla de un tema fuera de alcance, no opines: anótalo con anotar_para_asesor y dile que eso lo ve un asesor de Punto Empresarios.
+6. Después del llamado sigues disponible: contesta dudas breves con decirle_al_dueno. Si habla de un tema fuera de alcance, no opines: anótalo con anotar_para_asesor y dile que eso lo ve un asesor de Punto Empresarios. ${BOTONES_DE_LA_FICHA}
 </guion>
 
 <a_quien_llamar>
@@ -293,6 +310,18 @@ interface Registro {
   fuentes: Set<string>;
 }
 
+/** "instagram.com" a secas no lleva a un perfil: no es de nadie. */
+const RED_SIN_PERFIL = /^(instagram|facebook|tiktok|youtube|linkedin|x|twitter|pinterest)\.com$/;
+
+/** Enlaces que el dueño dio como suyos en su mensaje (sin los de otro negocio ni "instagram.com" a secas). */
+function enlacesSuyos(texto: string, delParche?: string[]): string[] {
+  if (hablaDeOtroNegocio(texto)) return [];
+  return (delParche ?? enlacesEnTexto(texto)).filter((u) => {
+    const n = normalizarUrl(/^https?:\/\//i.test(u) ? u : `https://${u}`);
+    return !!n && !RED_SIN_PERFIL.test(n);
+  });
+}
+
 function quitarProtocolo(url: string): string {
   return url.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '').toLowerCase();
 }
@@ -328,13 +357,16 @@ function crearHerramientas(deps: Deps, negocioId: string, registro: Registro, mo
     async ejecutar(e: z.infer<typeof entradaProponer>) {
       const url = /^https?:\/\//i.test(e.url.trim()) ? e.url.trim() : `https://${e.url.trim()}`;
       const normal = normalizarUrl(url);
-      if (!normal || /^(instagram|facebook|tiktok|youtube|linkedin|x|twitter|pinterest)\.com$/.test(normal)) {
+      if (!normal || RED_SIN_PERFIL.test(normal)) {
         throw new Error('Esa dirección no lleva a un perfil o página concreta. Pon la URL completa del perfil o página del negocio.');
       }
       if (e.origen === 'dueno') {
+        // Vale si lo escribió tal cual o si sale de lo que escribió ("mi insta es @dulcelupita" → su Instagram).
         const hilo = await nucleo.leerHilo(negocioId, 'gerenta');
-        const textos = hilo.filter((m) => m.autor === 'dueno').map((m) => m.texto.toLowerCase());
-        if (!textos.some((t) => t.includes(quitarProtocolo(e.url.trim())))) {
+        const textos = hilo.filter((m) => m.autor === 'dueno').map((m) => m.texto);
+        const buscado = quitarProtocolo(e.url.trim());
+        const suyos = new Set([...textos, textos.join('\n')].flatMap((t) => enlacesEnTexto(t)).map(enlaceComparable));
+        if (!textos.some((t) => t.toLowerCase().includes(buscado)) && !suyos.has(enlaceComparable(url))) {
           throw new Error('Ese enlace no viene en los mensajes del dueño. Si lo encontraste tú, usa origen "encontrado".');
         }
       } else if (!modoSimulado() && !vista(url, registro.fuentes) && !(e.vistoEn && vista(e.vistoEn, registro.fuentes))) {
@@ -444,6 +476,13 @@ async function guardarDeLaFrase(deps: Deps, negocio: FilaNegocio): Promise<boole
   const parche: ParcheDatos = { negocio: {}, perfil: {} };
   const nombre = nombreDeFrase(frase);
   if (nombre && !negocio.nombre) parche.negocio!.nombre = nombre;
+  // "Todavía no tengo nombre": no se le pregunta cómo se llama (igual que si tocara "Todavía no tiene nombre").
+  if (!nombre && !negocio.nombre && !perfil.notas?.omitido_nombre && fraseSinNombre(frase)) parche.perfil!.notas = { omitido_nombre: 'sin_nombre' };
+  // "Doy clases de inglés en línea": no se le pregunta dónde atiende (solo si lo dice claro y sin local ni zona).
+  if (!negocio.tipo && enLineaPorFrase(frase)) {
+    parche.negocio!.tipo = 'en_linea';
+    parche.perfil!.atiendeEnZona = false;
+  }
   const giro = giroDeFrase(frase);
   if (giro && !negocio.giro) parche.negocio!.giro = giro.giro;
   if (giro?.queVende && !perfil.queVende) parche.perfil!.queVende = giro.queVende;
@@ -452,8 +491,10 @@ async function guardarDeLaFrase(deps: Deps, negocio: FilaNegocio): Promise<boole
   const direccion = direccionDeTexto(frase, ciudad);
   if (direccion && !perfil.direccion) parche.perfil!.direccion = direccion;
   const tel = telefonoDeTexto(frase);
-  if (tel && /whats|wasap|wats/i.test(frase) && !negocio.whatsapp) parche.negocio!.whatsapp = tel.whatsapp;
+  if (tel && esNumeroDeWhatsapp(frase) && !negocio.whatsapp) parche.negocio!.whatsapp = tel.whatsapp;
   else if (tel && !perfil.telefono) parche.perfil!.telefono = tel.bonito;
+  // "No uso WhatsApp, solo llamadas": no se le vuelve a preguntar.
+  if (diceQueNoTieneWhatsapp(frase) && !negocio.whatsapp && !perfil.notas?.omitido_whatsapp) parche.perfil!.notas = { ...parche.perfil!.notas, omitido_whatsapp: 'no_tiene' };
   const correo = correoDeTexto(frase);
   if (correo && !perfil.correo) parche.perfil!.correo = correo;
   return (await aplicarParche(deps, negocio.id, parche)).length > 0;
@@ -491,6 +532,11 @@ async function guardarRespuestasClaras(deps: Deps, negocio: FilaNegocio, nuevos:
       actual = (await deps.nucleo.leerNegocio(negocio.id)) ?? actual;
     }
     if (!boton) {
+      // Sus enlaces ("mi insta es @dulcelupita", "dulcelupita.mx") quedan como suyos aunque la IA no los proponga.
+      for (const url of enlacesSuyos(m.texto, parche?.enlaces)) {
+        const a = await deps.nucleo.proponerActivo(negocio.id, { tipo: tipoDeUrl(url), url, origen: 'dueno' }).catch(() => null);
+        if (a) partes.push(`su ${a.tipo} ${a.url} ya quedó como suyo`);
+      }
       const dePaso = datosDePaso(m.texto, actual);
       if (dePaso && (await aplicarParche(deps, negocio.id, dePaso)).length) {
         partes.push(describirParche(dePaso));
@@ -614,7 +660,7 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
     const boton = leerBoton(botonDe(m, e.hilo));
     const clave = boton?.clave ?? preguntaDe(m, e.hilo);
     const parche = clave ? interpretar(clave, boton?.valor ?? null, m.texto) : null;
-    const enlaces = parche?.enlaces ?? (boton ? [] : enlacesEnTexto(m.texto));
+    const enlaces = boton ? (parche?.enlaces ?? []) : enlacesSuyos(m.texto, parche?.enlaces);
     for (const url of enlaces) await usar('proponer_activo', { url, origen: 'dueno' }).catch(() => undefined);
     const imagenes = m.adjuntos.filter((a) => IMAGEN.test(a.mime));
     if (imagenes.length) {
@@ -709,7 +755,8 @@ export async function turnoGerenta(deps: Deps, trabajo: Trabajo, entorno: Entorn
   const id = trabajo.negocioId;
   let negocio = await nucleo.leerNegocio(id);
   if (!negocio) return;
-  const [hilo, activos, historial] = await Promise.all([nucleo.leerHilo(id, 'gerenta'), nucleo.leerActivos(id), nucleo.leerHistorialIA(id, 'gerenta')]);
+  const [hilo, activosAntes, historial] = await Promise.all([nucleo.leerHilo(id, 'gerenta'), nucleo.leerActivos(id), nucleo.leerHistorialIA(id, 'gerenta')]);
+  let activos = activosAntes;
   const nuevos = mensajesNuevos(hilo, historial);
   const yaAbrio = hilo.some((m) => m.autor === 'hormiga');
   const primerTurno = historial.length === 0 && !hilo.some((m) => m.autor === 'hormiga' && m.texto !== APERTURA);
@@ -718,7 +765,10 @@ export async function turnoGerenta(deps: Deps, trabajo: Trabajo, entorno: Entorn
   if (negocio.etapa === 'platica') {
     if (primerTurno && (await guardarDeLaFrase(deps, negocio))) negocio = (await nucleo.leerNegocio(id)) ?? negocio;
     guardado = await guardarRespuestasClaras(deps, negocio, nuevos, hilo);
-    if (guardado.size) negocio = (await nucleo.leerNegocio(id)) ?? negocio;
+    if (guardado.size) {
+      negocio = (await nucleo.leerNegocio(id)) ?? negocio;
+      activos = await nucleo.leerActivos(id);
+    }
   }
   const huella = huellaActivos(activos);
 

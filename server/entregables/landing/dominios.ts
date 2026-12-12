@@ -27,12 +27,12 @@ function palabraCortaGiro(giro: string | null): string {
   if (/pastel|reposter|postre/.test(g)) return 'pasteles';
   if (/panader/.test(g)) return 'pan';
   if (/guitarr|m[uú]sic/.test(g)) return 'guitarras';
-  if (/consultor|asesor/.test(g)) return 'consultoria';
+  if (/consultor(?!io)|asesor/.test(g)) return 'consultoria';
   if (/impresi[oó]n\s*3d|3d/.test(g)) return '3d';
-  if (/est[eé]tic|barber|sal[oó]n/.test(g)) return 'studio';
+  if (/est[eé]tic|barber|\bsal[oó]n(?:es)?(?!\s+(?:de|para)\s+(?:fiestas|eventos|juegos|baile|usos|xv|quince|bodas|graduaciones|bautizos|reuniones|banquetes))(?![a-zñ])/.test(g)) return 'studio';
   if (/restauran|comida|taquer/.test(g)) return 'cocina';
   if (/cafeter|caf[eé]/.test(g)) return 'cafe';
-  if (/maquil|manufactur|taller/.test(g)) return 'taller';
+  if (/maquil(?!l)|manufactur|taller/.test(g)) return 'taller';
   return 'mx';
 }
 

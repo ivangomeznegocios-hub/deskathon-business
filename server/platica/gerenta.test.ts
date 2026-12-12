@@ -410,6 +410,27 @@ describe('B2 · datos limpios sin IA', () => {
     expect((await m.nucleo.leerNegocio(id))?.nombre).toBe('Dulce Lupita');
   });
 
+  it('B3: si la frase dice que todavía no tiene nombre y que todo es en línea, no se le pregunta ni el nombre ni dónde atiende', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Doy clases de inglés en línea desde Guadalajara, todavía no tengo nombre para mi negocio');
+    const ent = entorno(iaSimulada);
+    await turnoGerenta(m, trabajo(id), ent);
+    const negocio = await m.nucleo.leerNegocio(id);
+    expect(negocio?.nombre ?? null).toBeNull();
+    expect(negocio?.tipo).toBe('en_linea');
+    expect(negocio?.ciudad).toBe('Guadalajara');
+    expect(m.perfil(id).notas?.omitido_nombre).toBe('sin_nombre');
+    // Recorre la plática tocando el primer botón: nunca pregunta cómo se llama ni dónde atiende.
+    for (let i = 0; i < 12 && (await m.nucleo.leerNegocio(id))?.etapa === 'platica'; i++) {
+      const ultimo = m.hilo(id, 'gerenta').at(-1)!;
+      expect(ultimo.texto).not.toMatch(/C[oó]mo se llama|D[oó]nde atiendes/);
+      if (ultimo.botones.length) tocarBoton(m, id);
+      else m.dueno(id, 'gerenta', DEJAR_PARA_DESPUES);
+      await turnoGerenta(m, trabajo(id), ent);
+    }
+    expect((await m.nucleo.leerNegocio(id))?.etapa).not.toBe('platica');
+  });
+
   it('si no entiende, vuelve a preguntar una vez con otras palabras y luego lo deja para después', async () => {
     const m = crearMemoria();
     const id = m.crear('Hago muebles de madera a la medida, se llama Roble Fino');
@@ -579,5 +600,49 @@ describe('B2 · candado de guardar_dato con IA real (cliente falso)', () => {
     expect(await m.nucleo.leerActivos(id)).toHaveLength(0);
     expect((await m.nucleo.leerNegocio(id))?.giro).toBe('Pasteles para bodas');
     expect(m.hilo(id, 'gerenta').at(-1)?.texto).toContain('internet');
+  });
+});
+
+describe('B3: la cuenta que el dueño escribe como "@usuario"', () => {
+  it('sin IA: "IG @cuenta" en la frase queda como suya y ya no se le pregunta si tiene algo en internet', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Florería Las Margaritas, Querétaro. Hacemos arreglos para eventos y entregamos a domicilio. IG @floreria.lasmargaritas WhatsApp (442) 123 4567');
+    await turnoGerenta(m, trabajo(id), entorno(iaSimulada));
+    const activos = await m.nucleo.leerActivos(id);
+    expect(activos.map((a) => [a.url, a.origen, a.confirmado])).toEqual([['https://www.instagram.com/floreria.lasmargaritas/', 'dueno', 'si']]);
+    const negocio = await m.nucleo.leerNegocio(id);
+    expect(negocio?.giro).toBe('Florería');
+    expect(negocio?.whatsapp).toBe('524421234567');
+    expect(m.hilo(id, 'gerenta').at(-1)?.texto).not.toMatch(/algo en internet/);
+  });
+
+  it('con IA: "mi insta es @cuenta" queda como suyo antes de la IA; el candado acepta "instagram.com/cuenta" y rechaza una cuenta que no escribió', async () => {
+    const { obtener, peticiones } = clienteFalso([
+      () => ({
+        stop_reason: 'tool_use',
+        content: [
+          { type: 'tool_use', id: 'p1', name: 'proponer_activo', input: { url: 'instagram.com/pasteleslupe', origen: 'dueno' } },
+          { type: 'tool_use', id: 'p2', name: 'proponer_activo', input: { url: 'https://www.instagram.com/otrapasteleria/', origen: 'dueno' } },
+        ],
+      }),
+      () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'd1', name: 'decirle_al_dueno', input: { texto: '¿Dónde atiendes a tus clientes?' } }] }),
+    ]);
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles para bodas en Puebla, se llama Pasteles Lupe, mi insta es @pasteleslupe');
+    await turnoGerenta(m, trabajo(id), entorno(crearIARealCon(obtener)));
+    const activos = await m.nucleo.leerActivos(id);
+    // Quedó como suyo antes de la IA (por reglas); la IA lo vuelve a proponer y el candado lo acepta sin repetirlo.
+    expect(activos.map((a) => [a.url, a.origen, a.confirmado])).toEqual([['https://www.instagram.com/pasteleslupe/', 'dueno', 'si']]);
+    expect(resultadoDe(peticiones[1], 'p1')).toContain('ya está confirmado como suyo');
+    expect(resultadoDe(peticiones[1], 'p2')).toContain('no viene en los mensajes del dueño');
+    // La IA lo ve ya guardado en el mensaje del dueño.
+    expect(JSON.stringify(peticiones[0].messages)).toContain('ya quedó como suyo');
+  });
+
+  it('el enlace de otro negocio ("una página como la de…") no se toma como suyo, con o sin IA', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles para bodas en Puebla, se llama Pasteles Lupe. Quiero una página como la de pasteleriamarisol.com');
+    await turnoGerenta(m, trabajo(id), entorno(iaSimulada));
+    expect(await m.nucleo.leerActivos(id)).toHaveLength(0);
   });
 });

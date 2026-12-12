@@ -365,6 +365,12 @@ export const ICONOS = {
     dibujo: `<path d="M60 104 C24 80 10 56 18 38 C26 20 50 18 60 36 C70 18 94 20 102 38 C110 56 96 80 60 104 Z" fill="{A}"/>`,
     cortes: `<path d="M18 62 L42 62 L50 46 L62 80 L72 56 L102 56" fill="none" stroke="#000" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`,
   },
+  /** El mismo corazón sin la línea de pulso (que lo hace ver de clínica): para florería, fotografía y eventos. */
+  corazon_liso: {
+    nombre: 'corazón',
+    dibujo: `<path d="M60 104 C24 80 10 56 18 38 C26 20 50 18 60 36 C70 18 94 20 102 38 C110 56 96 80 60 104 Z" fill="{A}"/>`,
+    cortes: `<path d="M30 46 C30 38 35 32 43 31" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>`,
+  },
 
   /* ───────────── Taller, autos y bicis ───────────── */
   engrane: {
@@ -503,6 +509,37 @@ export const ICONOS = {
       <ellipse cx="46" cy="30" rx="10" ry="14" transform="rotate(-8 46 30)" fill="{A}"/>
       <ellipse cx="74" cy="30" rx="10" ry="14" transform="rotate(8 74 30)" fill="{A}"/>
       <ellipse cx="94" cy="50" rx="10" ry="13" transform="rotate(20 94 50)" fill="{A}"/>`,
+  },
+
+  /* ───────────── Comunidad de negocios ───────────── */
+  personas: {
+    nombre: 'personas',
+    // Tres personas juntas, la del centro al frente; el corte de su contorno las separa aunque vaya en un solo color.
+    dibujo: `
+      <circle cx="26" cy="47" r="12" fill="{B}"/>
+      <circle cx="94" cy="47" r="12" fill="{B}"/>
+      <path d="M4 100 C4 82 13 70 26 70 C39 70 48 82 48 100 Z" fill="{B}"/>
+      <path d="M72 100 C72 82 81 70 94 70 C107 70 116 82 116 100 Z" fill="{B}"/>
+      <circle cx="60" cy="36" r="17" fill="{A}"/>
+      <path d="M30 108 L30 98 C30 76 43 63 60 63 C77 63 90 76 90 98 L90 108 Z" fill="{A}"/>`,
+    cortes: `<path d="M30 108 L30 98 C30 76 43 63 60 63 C77 63 90 76 90 98 L90 108" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round"/>`,
+  },
+
+  /* ───────────── Eventos y fiestas ───────────── */
+  globos: {
+    nombre: 'globos',
+    // Dos globos con su hilo; el corte en arco los separa aunque el ícono vaya en un solo color.
+    dibujo: `
+      <path d="M46 82 C40 92 54 100 50 112" fill="none" stroke="{A}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M80 72 C86 84 70 96 74 112" fill="none" stroke="{B}" stroke-width="4" stroke-linecap="round"/>
+      <ellipse cx="46" cy="46" rx="27" ry="32" fill="{A}"/>
+      <path d="M41 77 L51 77 L46 84 Z" fill="{A}"/>
+      <ellipse cx="80" cy="38" rx="23" ry="28" fill="{B}"/>
+      <path d="M75 65 L85 65 L80 72 Z" fill="{B}"/>`,
+    cortes: `
+      <path d="M63.3 14.3 A26 31 0 0 0 63.3 61.7" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+      <path d="M33 30 C36 24 41 21 46 20" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+      <path d="M71 20 C74 16 78 14 82 14" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round"/>`,
   },
 } satisfies Record<string, DefIcono>;
 

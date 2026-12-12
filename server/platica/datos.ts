@@ -252,7 +252,11 @@ function mejorLugar(hallados: Hallado[]): Hallado | null {
  * viene con "en", "desde" o "de". Los estados solo con "en" o "desde" (con "de" se confunden con calles).
  */
 export function ciudadDeFrase(frase: string): string | null {
-  const hallados = hallarLugares(palabrasDe(frase)).filter((h) => !h.esCalle && (h.conPrefijo || (h.lugar.tipo === 'ciudad' && h.conDe)));
+  const ps = palabrasDe(frase);
+  // "…en la colonia Del Valle, CDMX", "Pastelería Lupita, Puebla": una ciudad tras una coma, cerrando la frase o el inciso.
+  const trasComa = (h: Hallado) =>
+    h.desde > 0 && frase.slice(ps[h.desde - 1].fin, ps[h.desde].inicio).includes(',') && (h.hasta === ps.length || /^\s*[,.;:!?)]/.test(frase.slice(ps[h.hasta - 1].fin)));
+  const hallados = hallarLugares(ps).filter((h) => !h.esCalle && (h.conPrefijo || (h.lugar.tipo === 'ciudad' && (h.conDe || trasComa(h)))));
   return mejorLugar(hallados)?.lugar.nombre ?? null;
 }
 
@@ -593,9 +597,52 @@ function nombreAlFinal(frase: string): string | null {
   return limpio;
 }
 
+/**
+ * ¿La frase dice que el negocio todavía no tiene nombre? ("todavía no tengo nombre para mi negocio", "aún no le pongo
+ * nombre", "sin nombre todavía"). Entonces no se le pregunta cómo se llama.
+ */
+export function fraseSinNombre(frase: string): boolean {
+  const p = plano(frase);
+  return (
+    /\b(?:todavia|aun) no (?:tengo|tiene|tenemos|le (?:he |hemos )?(?:puesto|pongo|ponemos))(?: un| el| ningun)? nombre\b/.test(p) ||
+    /\bno (?:tengo|tiene|tenemos|le (?:he |hemos )?puesto) (?:todavia |aun )?(?:un |el |ningun )?nombre\b/.test(p) ||
+    /\b(?:sin|no tiene) nombre (?:todavia|aun)\b/.test(p)
+  );
+}
+
+/**
+ * ¿La frase dice claro que todo es en línea? "Todo en línea", "solo por internet", "por Zoom", "tienda en línea", o un
+ * servicio que se da en línea ("clases de inglés en línea", "asesorías online"). Si menciona un local, domicilio,
+ * taller o zona, no se adivina: se le pregunta dónde atiende.
+ */
+export function enLineaPorFrase(frase: string): boolean {
+  const p = plano(frase);
+  if (/\b(?:local|locales|tienda fisica|sucursal|sucursales|taller|consultorio|oficina|domicilio|casa|zona|colonia|calle|avenida|mercado|plaza|puesto|restaurante|cafeteria|estetica|salon|negocio fisico)\b/.test(p)) return false;
+  const claro = /\b(?:solo|solamente|unicamente|todo|100) (?:en linea|online|por internet|virtual)\b|\bpor (?:zoom|meet|videollamada|teams)\b|\btienda (?:en linea|online|virtual)\b/.test(p);
+  const servicio = /\b(?:clases|cursos|asesorias|consultas|terapias?|coaching|mentorias|talleres|sesiones|tutorias)\b(?: \w+){0,5}? (?:en linea|online|virtuales?|a distancia)\b/.test(p);
+  return claro || servicio;
+}
+
+/**
+ * Faltas de ortografía muy comunes en los verbos con que el dueño cuenta su negocio ("bendo pasteles", "se yama",
+ * "asemos", "q se llama"), solo para entender la frase: el nombre del negocio se queda tal como lo escribió.
+ */
+export function conVerbosBienEscritos(t: string): string {
+  return t
+    // "Bendo" con mayúscula solo al empezar una oración: en medio puede ser un nombre. Sin "bender" ni "yamada": son
+    // nombres posibles ("Sushi Yamada").
+    .replace(/(^|[.!?¡¿]\s*)B(end(?:o|emos|e|en))(?=\s+[a-záéíóúñ])/g, '$1V$2')
+    .replace(/\bb(end(?:o|emos|e|en))(?=\s+[a-záéíóúñ])/g, 'v$1')
+    .replace(/\b(se|nos|me|le|lo)\s+yam(a|amos|an|aba|o)\b/gi, (_m, p: string, r: string) => `${p} llam${r}`)
+    .replace(/(^|[.!?¡¿]\s*)A([sc]emos|go)(?=\s+[a-záéíóúñ])/g, (_m, i: string, r: string) => `${i}H${r === 'go' ? 'ago' : 'acemos'}`)
+    .replace(/\ba([sc]emos|go)(?=\s+[a-záéíóúñ])/g, (_m, r: string) => (r === 'go' ? 'hago' : 'hacemos'))
+    .replace(/\b([nN])egosio\b/g, '$1egocio')
+    .replace(/\b([qQ])(?=\s+(?:se|es|son|vend|hac|hag|tengo|tenemos|estamos|estoy)\b)/g, (_m, q: string) => (q === 'Q' ? 'Que' : 'que'));
+}
+
 /** "…se llama Dulce Lupita" → "Dulce Lupita". "Me llamo Juan" NO cuenta: es el nombre del dueño, no del negocio. */
 export function nombreDeFrase(fraseOriginal: string): string | null {
-  const frase = sinPuntoDeTitulo(sinEmojis(fraseOriginal));
+  const frase = conVerbosBienEscritos(sinPuntoDeTitulo(sinEmojis(fraseOriginal)));
   for (const fuerte of frase.matchAll(RE_NOMBRE_FUERTE)) {
     const inicio = (fuerte.index ?? 0) + (/^[\s,.;:¡!¿?(]/.test(fuerte[0]) ? 1 : 0);
     const antes = palabraAntes(frase, inicio);
@@ -695,11 +742,17 @@ const CORTE_GIRO = [
   /,?\s+(?:y\s+)?(?:estamos|estoy|somos|soy|tenemos|tengo|atendemos|atiendo|trabajamos|trabajo|vivimos|vivo|nos\s+ubicamos|ubicad[oa]s?|me\s+llamo|mi\s+nombre|mi\s+negocio|el\s+negocio)\b/i,
   /,\s+(?:en|desde|por|con|para|pero|aunque|porque|ya\s+que|y|e|o|tambi[eé]n|cerca|junto|todo|todos|todas|aqu[ií]|ac[aá]|all[aá]|me|nos|mi|su|el|la)(?![a-záéíóúñü])/i,
   /[.!?;:\n()]|\s[-–—]\s/,
-  // "Estética canina, bañamos y cortamos perritos": tras la coma viene lo que hacen, ya no el tipo.
-  /,\s+(?!(?:ramos|gramos|pr[eé]stamos|reclamos|primos|m[ií]nimos|[uú]ltimos|racimos|extremos)(?![\p{L}]))[\p{L}]+(?:amos|emos|imos)(?![\p{L}])/iu,
+  // "Estética canina, bañamos y cortamos perritos" o "arreglos para eventos y entregamos a domicilio": tras la coma
+  // o la "y" viene otra cosa que hacen, ya no el tipo.
+  /(?:,|\s+[ye])\s+(?!(?:ramos|gramos|pr[eé]stamos|reclamos|primos|m[ií]nimos|[uú]ltimos|racimos|extremos)(?![\p{L}]))[\p{L}]+(?:amos|emos|imos)(?![\p{L}])/iu,
+  /\s+[ye]\s+(?:entrego|reparto|llevo|env[ií]o|mando|atiendo|abro)(?![\p{L}])/iu,
   /\s+(?:en|desde)\s+(?:la\s+ciudad|el\s+estado|el\s+municipio|el\s+centro|mi\s+casa|casa)\b/i,
   // "Puesto de tacos en el mercado de Coyoacán", "Tiendita de abarrotes en mi colonia": dónde está no va en el giro.
   /\s+en\s+(?:el|la|los|las|mi|un|una|nuestro|nuestra|su)\s+(?:mercado|plaza|tianguis|central|colonia|barrio|fraccionamiento|fracc|calle|avenida|local|zona|pueblo|esquina|parque|mall|centro\s+comercial|unidad|terminal|cochera|garage|garaje)(?![\p{L}])/iu,
+  // "Tamales los fines de semana", "Tacos de canasta todos los días", "Clases de yoga en las mañanas": cuándo trabaja no
+  // va en el giro ("por encargo" o "sobre pedido" sí: dicen cómo es su negocio).
+  /\s+(?:los|todos\s+los|cada|en\s+los|solo\s+los|nada\s+m[aá]s\s+los)\s+(?:fines?\s+de\s+semana|domingos?|s[aá]bados?|lunes|martes|mi[eé]rcoles|jueves|viernes|d[ií]as(?:\s+festivos)?|ma[nñ]anas|tardes|noches)(?![\p{L}])/iu,
+  /\s+(?:diario|a\s+diario|entre\s+semana|de\s+lunes\s+a\s+(?:viernes|s[aá]bado|domingo)|(?:en|por)\s+las\s+(?:ma[nñ]anas|tardes|noches)|en\s+temporada|por\s+temporada)(?![\p{L}])/iu,
   // "Consultorio de nutrición de la Dra. Pérez", "Pasteles de doña Lupe": de quién es no va en el giro.
   /\s+(?:de|del)\s+(?:la\s+|el\s+)?(?:dra|dr|lic|licda|ing|arq|sra|srta|sr|mtra|mtro|profa|prof|doctora?|licenciad[oa]|ingenier[oa]|maestr[oa]|se[ñn]ora?|don|do[ñn]a)(?![\p{L}])/iu,
 ];
@@ -715,7 +768,22 @@ const GENERICOS = new Set([
 ]);
 
 /** `producto`: lo que sigue a "vendo", "hago"… (ahí "de Chiapas" es su origen, no dónde está). */
-function recortarGiro(x: string, producto = false): string {
+/**
+ * "Pasteles y hago galletas" → "Pasteles y galletas"; "Celulares y reparo laptops" → "Celulares y reparación de
+ * laptops"; "Uñas y también pestañas" → "Uñas y pestañas": el verbo no es parte de lo que vende.
+ */
+const RE_Y_OTRO_PRODUCTO = new RegExp(`(\\s+[ye])\\s+(?:(tambi[eé]n)\\s+)?(?:(${[...GIRO_DE_VERBO.keys()].join('|')})\\s+)?(?=[a-záéíóúñ])`, 'giu');
+
+function sinVerboTrasY(x: string): string {
+  return x.replace(RE_Y_OTRO_PRODUCTO, (todo: string, y: string, tambien?: string, verbo?: string) => {
+    if (!verbo) return tambien ? `${y} ` : todo;
+    const tipo = GIRO_DE_VERBO.get(verbo.toLowerCase());
+    return !tipo ? todo : tipo === 'objeto' ? `${y} ` : `${y} ${tipo.toLowerCase()} `;
+  });
+}
+
+function recortarGiro(original: string, producto = false): string {
+  const x = sinVerboTrasY(original);
   let corte = x.length;
   for (const re of CORTE_GIRO) {
     const m = re.exec(x);
@@ -791,7 +859,7 @@ function conLugaresBienEscritos(t: string): string {
 
 /** Por dónde vende no es parte del giro (sí de lo que vende): "Ropa por Instagram" → "Ropa". "Por catálogo" sí es giro. */
 const RE_CANAL =
-  /\s+(?:por|en|a\s+trav[eé]s\s+de|v[ií]a|desde)\s+(?:mi\s+|el\s+|la\s+|las\s+|los\s+)?(?:instagram|insta|facebook|face|fb|tik\s?tok|whats\s?app|whats|internet|redes(?:\s+sociales)?|mercado\s*libre|amazon|l[ií]nea|online|p[aá]gina(?:\s+web)?|tienda\s+en\s+l[ií]nea)(?![\p{L}]).*$/iu;
+  /\s+(?:por|en|a\s+trav[eé]s\s+de|v[ií]a|desde)\s+(?:mi\s+|el\s+|la\s+|las\s+|los\s+)?(?:instagram|insta|facebook|face|fb|tik\s?tok|whats\s?app|whats|internet|redes(?:\s+sociales)?|mercado\s*libre|amazon|l[ií]nea|online|p[aá]gina(?:\s+web)?|tienda\s+en\s+l[ií]nea|zoom|google\s+meet|meet|teams|skype|videollamadas?|llamadas?)(?![\p{L}]).*$/iu;
 
 /** "Uñas acrílicas a domicilio" → "Uñas acrílicas": cómo atiende tampoco es el giro (sí va en lo que vende). */
 const RE_A_DOMICILIO = /\s+(?:y\s+)?(?:con\s+)?(?:servicio\s+)?a\s+domicilio(?![\p{L}]).*$/iu;
@@ -890,8 +958,11 @@ const CABEZA_GENERICA = /^(?:tienda|cocina|estudio|agencia|despacho|taller|consu
  */
 function tipoDicho(texto: string): string | null {
   const ser = RE_SER.exec(texto);
-  if (!ser) return null;
-  const resto = ser[1].trim();
+  return ser ? tipoAlPrincipio(ser[1].trim()) : null;
+}
+
+/** "Agencia de viajes en León…" → "Agencia de viajes"; "Florería Las Margaritas…" → "Florería"; "Tienda…" → null. */
+function tipoAlPrincipio(resto: string): string | null {
   const cabeza = RE_TIPO_CABEZA.exec(resto);
   if (!cabeza) return null;
   let tipo = cabeza[0];
@@ -910,7 +981,7 @@ function tipoDicho(texto: string): string | null {
 }
 
 function giroDeFraseBase(frase: string): GiroDeFrase | null {
-  const texto = sinPuntoDeTitulo(sinRisas(sinEmojis(frase)))
+  const texto = conVerbosBienEscritos(sinPuntoDeTitulo(sinRisas(sinEmojis(frase))))
     .replace(new RegExp(RE_URL.source, 'gi'), ' ')
     .replace(new RegExp(RE_CORREO.source, 'gi'), ' ');
   // Primero lo que hace ("vendo…", "reparo…"): es lo más concreto.
@@ -918,8 +989,9 @@ function giroDeFraseBase(frase: string): GiroDeFrase | null {
   if (verbo) {
     const r = giroDeVerbo(verbo[1], verbo[2]);
     if (r) {
-      // "Tengo una pastelería…, hacemos pasteles de tres leches": el giro es la pastelería y lo que hace es lo que vende.
-      const tipo = tipoDicho(texto);
+      // "Tengo una pastelería…, hacemos pasteles de tres leches" o "Florería Las Margaritas, Querétaro. Hacemos
+      // arreglos…": el giro es el tipo que dijo y lo que hace es lo que vende.
+      const tipo = tipoDicho(texto) ?? (verbo.index > 0 ? tipoAlPrincipio(texto.trim()) : null);
       return tipo ? { giro: tipo, queVende: r.queVende ?? r.giro } : r;
     }
   }
@@ -983,6 +1055,22 @@ function bonitoMx(n: string): string {
   return /^(55|56|33|81)/.test(n) ? `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}` : `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`;
 }
 
+/** "No uso WhatsApp", "sin WhatsApp", "WhatsApp no", "solo llamadas": el número que da no es de WhatsApp. */
+export function diceQueNoTieneWhatsapp(texto: string): boolean {
+  const p = plano(texto);
+  const whats = '(?:whats\\s?app|whats|wasap|guasap|wats)';
+  return (
+    new RegExp(`\\b(?:no (?:uso|tengo|manejo|ocupo|tiene|hay)|sin|tampoco (?:uso|tengo))\\s+(?:el\\s+|un\\s+)?${whats}\\b`).test(p) ||
+    new RegExp(`\\b${whats}\\s+no\\b`).test(p) ||
+    /\bsolo (?:llamadas|llamar|por llamada|me llaman)\b/.test(p)
+  );
+}
+
+/** ¿El número que dio es de WhatsApp? Solo si lo dice ("mi whats es…") y no dice que no lo usa. */
+export function esNumeroDeWhatsapp(texto: string): boolean {
+  return /whats|wasap|guasap|wats/i.test(texto) && !diceQueNoTieneWhatsapp(texto);
+}
+
 /**
  * El primer número de teléfono de un texto ("Es el 222 123 4567, de 9 a 6" → 2221234567). Acepta 10 dígitos,
  * con 52 / 521 / 01 / 044 / 045 al frente, o de otro país con "+". null si no hay un número válido.
@@ -1017,7 +1105,25 @@ export function correoDeTexto(texto: string): string | null {
 
 const RE_ENLACES = /(https?:\/\/[^\s<>"']+|(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com\.mx|com|mx|net|org|shop|store|site|app|io|me|co|page|link)(?:\/[^\s<>"']*)?)/gi;
 
-/** Todos los enlaces de un texto (sin los correos), con https. Un "@usuario" cuenta si dice de qué red es. */
+/** "Quiero una página como la de pasteleriamarisol.com": el enlace de ese mensaje es de otro negocio, no suyo. */
+const ENLACE_DE_OTRO =
+  /\b(?:como (?:la|el|los|las|esta|este|esa|ese) de|parecid[oa]s? a|(?:de (?:la|mi)|mi) competencia|(?:por|de|como) ejemplo|de otr[oa]s? (?:negocio|pagina|tienda|persona|marca|empresa)|me gusta(?:n|ria)? (?:como (?:esta|se ve|tiene)|(?:la|el) (?:pagina|perfil|cuenta|insta|instagram|face|facebook|diseno) de)|asi (?:la|lo) quiero|quiero (?:una|uno|algo) (?:asi|como|parecid))/;
+
+export function hablaDeOtroNegocio(texto: string): boolean {
+  return ENLACE_DE_OTRO.test(plano(texto));
+}
+
+/** "https://www.instagram.com/x/" → "instagram.com/x": para comparar dos enlaces de la misma cuenta. */
+export function enlaceComparable(url: string): string {
+  return url.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '').toLowerCase();
+}
+
+const RE_ARROBA = /(?:^|[\s,;:(¿¡])@([a-z0-9._]{2,30})\b/gi;
+
+/**
+ * Todos los enlaces de un texto (sin los correos), con https. Un "@usuario" cuenta si dice de qué red es: la que
+ * nombra justo antes ("insta @x y face @y") o, si en todo el texto nombra una sola red, esa. Si no, no se adivina.
+ */
 export function enlacesEnTexto(texto: string): string[] {
   const sinCorreos = texto.replace(new RegExp(RE_CORREO.source, 'gi'), ' ');
   const enlaces: string[] = [];
@@ -1025,15 +1131,21 @@ export function enlacesEnTexto(texto: string): string[] {
     const crudo = m[1].replace(/[),.;:!?]+$/, '');
     enlaces.push(/^https?:\/\//i.test(crudo) ? crudo : `https://${crudo}`);
   }
-  const arroba = /(?:^|\s)@([a-z0-9._]{2,30})\b/i.exec(sinCorreos);
-  if (arroba && enlaces.length === 0) {
-    const redes = redesDeTexto(sinCorreos).filter((r) => r !== 'whatsapp');
-    const usuario = arroba[1].replace(/\.+$/, '');
-    if (redes.length === 1) {
-      if (redes[0] === 'instagram') enlaces.push(`https://www.instagram.com/${usuario}/`);
-      if (redes[0] === 'tiktok') enlaces.push(`https://www.tiktok.com/@${usuario}`);
-      if (redes[0] === 'facebook') enlaces.push(`https://www.facebook.com/${usuario}`);
-    }
+  const redesDelTexto = redesDeTexto(sinCorreos).filter((r) => r !== 'whatsapp');
+  let desde = 0;
+  for (const a of sinCorreos.matchAll(RE_ARROBA)) {
+    const usuario = a[1].replace(/\.+$/, '');
+    const arroba = (a.index ?? 0) + a[0].indexOf('@');
+    const antes = sinCorreos.slice(Math.max(desde, arroba - 30), arroba);
+    desde = arroba + 1 + a[1].length;
+    const cerca = redesDeTexto(antes).filter((r) => r !== 'whatsapp');
+    const red = cerca.length === 1 ? cerca[0] : !cerca.length && redesDelTexto.length === 1 ? redesDelTexto[0] : null;
+    const url =
+      red === 'instagram' ? `https://www.instagram.com/${usuario}/`
+      : red === 'tiktok' ? `https://www.tiktok.com/@${usuario}`
+      : red === 'facebook' ? `https://www.facebook.com/${usuario}`
+      : null;
+    if (url && !enlaces.some((e) => enlaceComparable(e) === enlaceComparable(url))) enlaces.push(url);
   }
   return [...new Set(enlaces)];
 }
@@ -1236,7 +1348,10 @@ export function revisarDatos(d: DatosPropuestos, ref: Referencias): DatosRevisad
     const tel = telefonoDeTexto(crudo);
     if (!tel) r.rechazos.push(`${campo} "${crudo}": no parece un número válido (10 dígitos con lada).`);
     else if (exigir && !textos.some((t) => t.replace(/\D/g, '').includes(tel.nacional ?? tel.whatsapp))) r.rechazos.push(`${campo}: ese número no está en lo que escribió el dueño. Nunca completes ni corrijas un número.`);
-    else if (campo === 'whatsapp') r.negocio.whatsapp = tel.whatsapp;
+    else if (campo === 'whatsapp' && exigir && textos.some((t) => t.replace(/\D/g, '').includes(tel.nacional ?? tel.whatsapp) && diceQueNoTieneWhatsapp(t))) {
+      // "No uso WhatsApp, solo llamadas al 222…": ese número es para llamar.
+      r.rechazos.push('whatsapp: el dueño dijo que ese número no es de WhatsApp. Guárdalo como "telefono".');
+    } else if (campo === 'whatsapp') r.negocio.whatsapp = tel.whatsapp;
     else r.perfil.telefono = tel.bonito;
   }
 

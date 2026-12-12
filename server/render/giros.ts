@@ -174,7 +174,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'estetica',
     etiqueta: 'Estética y belleza',
-    patron: /estet|salon(?! de (fiestas|eventos|juegos|usos multiples))|bellez|^unas\b|\bunas$|\bde unas\b|\bunas (acrilic|de gel|esculpid|postiz|decorad|y |a domicilio)|(hago|pongo|aplico|decoro) unas(?=$|,|\.| a domicilio| y | en )|\bspa\b|maquill|cabello|peluqu|ceja|pestañ|pestan|cosmet|manicur|depila|facial/,
+    patron: /estet|salon(?! de (fiestas|eventos|juegos|usos multiples))|bellez|^unas\b|\bunas$|\bde unas\b|\bunas (acrilic|de gel|esculpid|postiz|decorad|y |a domicilio)|(hago|pongo|aplico|decoro) unas(?=$|,|\.| a domicilio| y | en )|\bspa\b|maquill|(de|del|el|tu|su|para) cabello|cabello y (unas|maquillaje|barba|pestan|cejas)|peluqu|ceja|pestañ|pestan|cosmet|manicur|depila|facial/,
     iconos: ['tijeras', 'espejo', 'frasco', 'flor'],
     paleta: {
       primario: c('Malva', '#9E4F7C', 'Color principal suave y elegante'),
@@ -206,7 +206,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'ropa',
     etiqueta: 'Ropa y moda',
-    patron: /ropa|moda|boutiq|calzad|zapat|vestid|bolsa|tenis|lenceri/,
+    patron: /ropa|moda|boutiq|calzado|zapat(?!as?\b)|vestid|bolsa|tenis|lenceri/,
     iconos: ['gancho', 'playera', 'bolsa', 'destello'],
     paleta: {
       primario: c('Tinta Boutique', '#2A2540', 'Color principal sobrio y con estilo'),
@@ -222,8 +222,8 @@ export const GIROS: Giro[] = [
   {
     clave: 'floreria',
     etiqueta: 'Florería',
-    patron: /flor|\bramos?\b|arreglos? floral|vivero|plantas/,
-    iconos: ['flor', 'hoja', 'corazon', 'destello'],
+    patron: /florer|florist|floral|^flor(es)?\b|\bflor(es)? (naturales|preservadas|eternas|frescas|secas|artificiales|de (?!la |las |los |el )|para |a domicilio|y (plantas|regalos|arreglos|globos|peluches|chocolates|detalles))|(de|con|venta de|arreglos? de|ramos? de|tienda de|vendo|vendemos) flores|\bramos? (de |para |buchon)|(hago|hacemos|armo|armamos) ramos|vivero|plantas/,
+    iconos: ['flor', 'hoja', 'corazon_liso', 'destello'],
     paleta: {
       primario: c('Rosa Peonía', '#B5446E', 'Color principal romántico'),
       secundario: c('Verde Tallo', '#2F4A3A', 'Fondos y encabezados'),
@@ -255,7 +255,7 @@ export const GIROS: Giro[] = [
     clave: 'mascotas',
     etiqueta: 'Mascotas y veterinaria',
     patron: /veterin|mascot|perr|gat|canin|felin|pet\b|grooming/,
-    iconos: ['huella', 'corazon', 'casa', 'cruz'],
+    iconos: ['huella', 'corazon_liso', 'casa', 'destello'],
     paleta: {
       primario: c('Verde Parque', '#1F7A6D', 'Color principal amigable y confiable'),
       secundario: c('Pino', '#12332E', 'Fondos y encabezados'),
@@ -318,7 +318,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'taller',
     etiqueta: 'Taller y manufactura',
-    patron: /taller|manuf|maquil|industr|metal|herrer|soldad|carpint|\btorno|cocinas? integral|cnc|plomer|electricist|fabrica|ensambl|tornill/,
+    patron: /taller|manuf|maquil|industr|metal|herreri|\bherreros?\b|soldad|carpint|\btorno|cocinas? integral|cnc|plomer|electricist|fabrica|ensambl|tornill/,
     iconos: ['engrane', 'llave', 'tuerca', 'cubo'],
     paleta: {
       primario: c('Acero Azul', '#1E3A5F', 'Color principal: sólido y profesional'),
@@ -396,6 +396,24 @@ export const GIROS: Giro[] = [
     estiloVisual: 'serio, claro y confiable',
   },
   {
+    // Clubes, cámaras y comunidades de dueños de negocio: no son consultoría ni fiestas (antes "Eventos para
+    // empresarios" caía en fiestas, con globos y "Tu fiesta, como la imaginas").
+    clave: 'comunidad',
+    etiqueta: 'Comunidad de negocios',
+    patron: /(club|comunidad|red|asociacion|camara|circulo) (de |del |para )?(empresari|emprendedor|negocio|comercio|comerciantes|duen[oa]s de negocio|pymes)|networking/,
+    iconos: ['personas', 'chat', 'estrella', 'grafica'],
+    paleta: {
+      primario: c('Azul Confianza', '#1D4E89', 'Color principal: confiable y con energía'),
+      secundario: c('Azul Noche', '#0E2442', 'Fondos, encabezados y portadas'),
+      acento: c('Naranja Impulso', '#F08A24', 'Botones, avisos y detalles'),
+      fondo: c('Blanco Hueso', '#F8F6F1', 'Fondo limpio'),
+      texto: c('Tinta', '#152033', 'Letras de tus textos: se leen fácil'),
+    },
+    tipografias: { titulos: 'Montserrat', cuerpo: 'Inter' },
+    alternas: ['Poppins', 'Plus Jakarta Sans', 'Raleway'],
+    estiloVisual: 'cercano, profesional y con energía',
+  },
+  {
     clave: 'educacion',
     etiqueta: 'Educación y clases',
     patron: /escuel|colegio|clases|curso|tutor|idioma|ingles|regulariz|guarder|kinder|educa|academ|taller de/,
@@ -413,9 +431,10 @@ export const GIROS: Giro[] = [
   },
   {
     clave: 'fotografia',
-    etiqueta: 'Fotografía y eventos',
-    patron: /fotograf|video|eventos|wedding planner|organizaci[oó]n de eventos|banquetes|salon de (fiestas|eventos)|jardin de (fiestas|eventos)|fiestas infantiles/,
-    iconos: ['camara', 'destello', 'corazon', 'estrella'],
+    // Solo fotografía y video: un salón de fiestas no "captura momentos" (eso va en `eventos`, abajo).
+    etiqueta: 'Fotografía y video',
+    patron: /fotograf|video|sesion(es)? de fotos|filmaci/,
+    iconos: ['camara', 'destello', 'corazon_liso', 'estrella'],
     paleta: {
       primario: c('Negro Lente', '#232831', 'Color principal elegante'),
       secundario: c('Grafito', '#3A3F47', 'Fondos y portadas'),
@@ -426,6 +445,22 @@ export const GIROS: Giro[] = [
     tipografias: { titulos: 'Josefin Sans', cuerpo: 'Raleway' },
     alternas: ['Playfair Display', 'Montserrat', 'Lora'],
     estiloVisual: 'elegante, luminoso y emotivo',
+  },
+  {
+    clave: 'eventos',
+    etiqueta: 'Eventos y fiestas',
+    patron: /salon de (fiestas|eventos|usos multiples)|jardin de (fiestas|eventos)|quinta de eventos|terraza de eventos|fiestas infantiles|eventos(?! (empresarial|corporativ|de negocios|de networking|para (empresas|empresari|emprendedor|negocios)))|wedding planner|organizaci[oó]n de (eventos(?! (empresarial|corporativ|de negocios))|fiestas|bodas)|renta de (mobiliario|sillas|mesas|carpas|inflables|salon)|inflables/,
+    iconos: ['globos', 'destello', 'estrella', 'corazon_liso'],
+    paleta: {
+      primario: c('Uva Fiesta', '#5B2A86', 'Color principal festivo'),
+      secundario: c('Noche de Gala', '#2B1B3F', 'Fondos y portadas'),
+      acento: c('Dorado Confeti', '#E8B44A', 'Detalles y brillos'),
+      fondo: c('Crema Mantel', '#FBF6EF', 'Fondo limpio'),
+      texto: c('Tinta', '#241A30', 'Letras de tus textos: se leen fácil'),
+    },
+    tipografias: { titulos: 'Fraunces', cuerpo: 'Nunito' },
+    alternas: ['Playfair Display', 'Josefin Sans', 'Montserrat'],
+    estiloVisual: 'festivo, cálido y elegante',
   },
   {
     clave: 'tienda',
@@ -480,11 +515,39 @@ const FRASES_QUE_DECIDEN: { patron: RegExp; clave: string }[] = [
     patron: /para (tus? |su |sus )?(mascotas?|perr[oa]s?|perrit[oa]s?|gat[oa]s?|gatit[oa]s?|lomitos?|michis?)\b|\b(canin[oa]s?|felin[oa]s?)\b/,
     clave: 'mascotas',
   },
-  { patron: /clinica (de|para) (celular|telefon|comput|laptop|tablet|consola)/, clave: 'tecnologia' },
+  {
+    patron: /(clinica|taller|reparacion|servicio tecnico|compostura)(es)? (de|para) (celular|telefon|comput|laptop|tablet|consola|impresora)/,
+    clave: 'tecnologia',
+  },
   {
     patron: /(agente|agencia|venta|asesor[a-z]*) de seguros|aseguradora|seguros? (de|para) (autos?|vida|gastos|casas?|hogar|negocios?|empresas?)/,
     clave: 'consultoria',
   },
+  {
+    // Clubes, cámaras y comunidades de empresarios, y sus eventos ("Eventos para emprendedores" no es una fiesta).
+    patron:
+      /(club|comunidad|red|asociacion|camara|circulo|colectivo) (de |del |para )?(empresari|emprendedor|negocio|comercio|comerciantes|duen[oa]s de negocio|pymes)|networking|empresari[a-z]* club|(eventos?|conferencias?|congresos?|encuentros?|foros?|expos?|bazar(es)?) (de |para )(empresari|emprendedor|negocio|duen[oa]s de negocio|pymes)|membresias?\b.*\b(empresari|emprendedor|duen[oa]s de negocio)/,
+    clave: 'comunidad',
+  },
+  {
+    patron: /\bmentori|\bcoaching (de negocios|empresarial|ejecutivo|para (empresari|emprendedor|negocio|duen))|aceleradora|incubadora|capacitacion (empresarial|para empresas)|asesoria (de|para) (negocios|empresas|emprendedores|pymes)/,
+    clave: 'consultoria',
+  },
+  {
+    patron: /\bsalon(es)? (de |para )(fiestas|eventos|bodas|xv|quince|banquetes|usos multiples|baile|recepciones)|\bsalon social|renta de salon/,
+    clave: 'eventos',
+  },
+  {
+    // "Clases de cocina", "Escuela de belleza" o "Cursos de barbería" enseñan el oficio: son escuela, no restaurante ni
+    // estética. Solo al inicio de la frase: "Pastelería y clases de repostería" sigue siendo pastelería. Música y deporte
+    // se quedan en su renglón ("Clases de guitarra", "Clases de yoga").
+    patron:
+      /^(damos |doy |impartimos |imparto |ofrecemos |ofrezco |somos (una |un )?|es (una |un )?)?((clases|cursos?|taller(es)?) y (clases|cursos?|taller(es)?) (de|para) |(clases|cursos?|escuela|academia|diplomados?|instituto|capacitacion) (de|para) (?!(musica|guitarra|piano|canto|bateria|violin|yoga|box|pilates|crossfit|zumba|spinning|natacion|artes marciales|karate|taekwondo|futbol)\b)|taller(es)? (de|para) (ingles|idiomas?|frances|pintura(?! automotriz| de autos| de carros)|dibujo|arte|ceramica|lectura|escritura|redaccion|fotografia|oratoria|baile|danza|teatro|manualidades|robotica|programacion|ajedrez|cocina|matematicas|regularizacion|tareas|verano|ninos|ninas|emprendedores|emprendimiento|liderazgo|ventas|finanzas|musica))/,
+    clave: 'educacion',
+  },
+  { patron: /\b(salon|casa) de te\b/, clave: 'cafeteria' },
+  // Un cerrajero es oficio aunque abra autos (antes caía en mecánica por "apertura de autos").
+  { patron: /cerraj/, clave: 'taller' },
 ];
 
 /** Encuentra el giro que mejor describe el texto (giro, frase, qué vende). Cae a `general`. */

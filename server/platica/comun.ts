@@ -179,6 +179,13 @@ export interface OpcionesDecir {
 /** Mensajes por turno: uno (si se pasa, la IA recibe un aviso para que lo junte todo en uno). */
 const MAX_MENSAJES_POR_TURNO = 1;
 
+/**
+ * Los botones que el dueño tiene en la ficha de cada solución, con el nombre que ve en pantalla
+ * (web/src/trabajo/Ficha.tsx), para que la Gerenta y las hormiguitas le digan cuál tocar.
+ */
+export const BOTONES_DE_LA_FICHA =
+  'En la ficha de cada solución el dueño tiene sus botones: "Me gusta" para aprobarla; "Hazlo de nuevo" para pedir un cambio (se abre un cuadro "¿Qué le cambiamos?" para escribirlo); ya aprobada, "Descárgalo"; y en su página, "Conéctate y lo publicamos", que le pide confirmar con "Sí, publícalo". Si pregunta cómo aprobar, cambiar, descargar o publicar algo, dile qué botón tocar, con ese nombre.';
+
 export const entradaDecir = z.object({
   texto: z.string().min(1).max(700).describe('Mensaje corto para el dueño: 1 a 3 frases, de tú, cálido. Máximo UNA pregunta.'),
   botones: z.array(esquemaBoton).max(4).nullish().describe('Respuestas rápidas (máximo 4).'),
