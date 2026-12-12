@@ -1,5 +1,25 @@
 # Coordinador · avance
-Actualizado: sábado 08:22
+Actualizado: sábado 08:50
+
+## Sábado 08:25–08:50 · lo que el dueño encontró probando (publicado 08:36 y 08:44)
+- **«Hazlo de nuevo» entregaba lo mismo.** Causa: el pedido sí llegaba al servidor (`trabajo.datos.instruccion`), pero varias
+  constructoras no lo pasaban a la IA; la del logo, además, solo podía escoger dibujos de un catálogo fijo.
+  Arreglo general en `server/orquesta/index.ts` (`iaConPedido`): al rehacer, el pedido acompaña TODA llamada a la
+  IA de esa construcción.
+- **Logo a la medida** (`server/entregables/marca/logo.ts`, `dibujoLogo.ts`): recibe el pedido y lo que ya vio; puede
+  dibujar lo que le pidan con figuras sencillas que el servidor LIMPIA (solo geometría y los dos colores de la
+  marca; sin texto, estilos ni enlaces), acepta colores pedidos para el logo y no repite dibujos. Desde la primera
+  propuesta lleva al menos un dibujo propio del negocio. Probado con IA real en local (castillo con forma de I, en
+  cafés) y en producción sobre el negocio ficticio (pastel con corazón, en morados: 42 s).
+- **Ficha en dos pasos** («Lo que encontré» / «Mi propuesta») con los botones al final y lo pendiente a la vista;
+  la tarjeta «¡Terminada!» ya no sale si falta una tarea. **Hormiguita delante del cuadro.** **Trabajo
+  personalizado** nunca se muestra terminado y lista los trabajos anteriores. (Dos forks; visto en capturas.)
+- **Más personalización:** la página busca fotos de uso libre para cualquier giro (antes, un giro fuera de la
+  tabla salía sin fotos) y al rehacer trae otras; colores y letras parten del negocio y cambian al rehacer.
+- **Panel HormigIA 1.0.1** reconstruido y validado con la interfaz nueva.
+- Antes de cada publicación: `tsc` salida 0; `vitest` de pruebas + marca 67/67; página y rutas 159/159 (fork).
+- **Pendiente al cierre:** que el ESTILO de la página (claro/oscuro, familia) obedezca al pedido; un fork lo
+  trabaja con captura obligatoria antes de entregar.
 
 ## Sábado 08:20 · el panel, listo para enviarse a Deska
 - **Reglas vigentes de Deska leídas** (deska.dev/docs): publicar ya no es por invitación; se envía desde la app
