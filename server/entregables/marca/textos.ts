@@ -8,6 +8,8 @@ import { motorPlantillas } from '../../render';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   REGLAS_MARCA_COMUNES,
+  avisoSinNombre,
+  datoPropio,
   giroDelNegocio,
   guardarMiniaturaMarca,
   nombreNegocio,
@@ -16,8 +18,8 @@ import {
   queHaceNegocio,
   resumenNegocioConfirmado,
   slugificar,
+  vozNegocio,
 } from './apoyo';
-import { vozDeGiro } from './voz';
 
 const EsquemaTextosMarca = z.object({
   eslogan: z.string().describe('Corto y memorable: máximo 45 caracteres, sin el nombre del negocio si se puede.'),
@@ -54,14 +56,14 @@ function minusculaInicial(t: string): string {
 /** Cómo invitar al cliente según los canales que de verdad tiene el negocio (nunca un WhatsApp que no existe). */
 function invitacion(ctx: ContextoConstruccion, base: string): { larga: string; corta: string } {
   if (ctx.negocio.whatsapp) return { larga: `${base} por WhatsApp.`, corta: 'Escríbenos por WhatsApp.' };
-  if (ctx.negocio.perfil?.direccion && ctx.negocio.tipo !== 'en_linea') return { larga: `${base}: pásate o mándanos mensaje.`, corta: 'Pásate o mándanos mensaje.' };
+  if (datoPropio(ctx, 'direccion') && ctx.negocio.tipo !== 'en_linea') return { larga: `${base}: pásate o mándanos mensaje.`, corta: 'Pásate o mándanos mensaje.' };
   return { larga: `${base} por mensaje.`, corta: 'Mándanos mensaje.' };
 }
 
 function textosSimulados(ctx: ContextoConstruccion): PropuestaTextos {
   const nombre = nombreReal(ctx);
   const giro = giroDelNegocio(ctx);
-  const voz = vozDeGiro(giro);
+  const voz = vozNegocio(ctx);
   const ciudad = ctx.negocio.ciudad?.trim();
   const queHace = queHaceNegocio(ctx);
   const enCiudad = ciudad ? ` en ${ciudad}` : '';
@@ -126,7 +128,7 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
   await ctx.avance('Escribiendo tu eslogan…', 0.25);
 
   const giro = giroDelNegocio(ctx);
-  const vozGiro = vozDeGiro(giro);
+  const vozGiro = vozNegocio(ctx);
   const sistema = [
     'Eres la redactora de marca de DeskANT: escribes como una persona de México que conoce el negocio, no como agencia.',
     REGLAS_MARCA_COMUNES,
@@ -174,7 +176,7 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
 
   const kitConVoz: KitMarca = {
     ...ctx.kit,
-    nombre: nombreReal(ctx) ?? ctx.kit.nombre,
+    nombre: nombreNegocio(ctx),
     eslogan,
     voz,
   };
@@ -248,6 +250,7 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
       voz: { ...voz, comoHabla: dato.voz.comoHabla },
     },
     vista: [
+      ...avisoSinNombre(ctx),
       {
         tipo: 'campos',
         titulo: 'Tus textos listos para copiar',

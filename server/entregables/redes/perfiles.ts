@@ -18,7 +18,7 @@ import {
   urlPrincipalNegocio,
 } from './comun';
 import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca } from './imagenes';
-import { categoriaGoogleSugerida, datosBase, ofertaBreve, telefonoDelDueno } from './negocio';
+import { categoriaGoogleSugerida, datosBase, normalizar, ofertaBreve, telefonoDelDueno } from './negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaPerfiles = z.object({
@@ -96,7 +96,9 @@ function construirSimulado(ctx: ContextoConstruccion): DatoPerfiles {
           .filter(Boolean)
           .join(' ');
       }
-      const nombreBuscable = /instagram|tiktok/.test(r) && `${base.nombre} · ${ofertaNombre}`.length <= 60;
+      // Sin nombre, el provisional ya es lo que vende: no se repite ("Tamales ricos · Tamales ricos").
+      const nombreBuscable =
+        base.tieneNombre && /instagram|tiktok/.test(r) && `${base.nombre} · ${ofertaNombre}`.length <= 60 && !normalizar(base.nombre).includes(normalizar(ofertaNombre));
       return {
         red,
         nombreVisible: nombreBuscable ? `${base.nombre} · ${ofertaNombre.charAt(0).toUpperCase()}${ofertaNombre.slice(1)}` : base.nombre,

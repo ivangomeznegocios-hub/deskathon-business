@@ -11,7 +11,7 @@ import { coloresDeCss, coloresDeImagen, contraste, decodificarPng, esColorDeMarc
 import { dominioRegistrable, interpretarRdap, interpretarWhoisMx, limpiarDominio } from './dominio';
 import { analizarHtml, clasificarRed, coloresDePagina, esSubdominioGratis, leerPagina, nombreTipografia, normalizarWhatsapp } from './pagina';
 import { normalizarDireccion, traer } from './red';
-import { correosEnTexto, diasDesde, parecido, telefonoMx, telefonosEnTexto } from './texto';
+import { correosEnTexto, diasDesde, haceCuanto, parecido, telefonoMx, telefonosEnTexto } from './texto';
 import { interpretarPerfilPublico, revisarUsuario, usuarioValido } from './usuario';
 
 const HTML = `<!doctype html><html lang="es"><head>
@@ -56,6 +56,14 @@ describe('texto', () => {
     expect(parecido('Dulce Lupita', 'Dulce Lupita Pastelería')).toBeGreaterThan(0.6);
     expect(parecido('Dulce Lupita', 'Panadería La Espiga')).toBe(0);
     expect(diasDesde('2026-12-01T00:00:00Z', new Date('2026-12-11T00:00:00Z'))).toBe(10);
+  });
+  it('H-33: dice cuánto hace como lo diría una persona', () => {
+    const casos: [number, string][] = [
+      [0, 'hoy'], [1, 'ayer'], [5, 'hace 5 días'], [20, 'hace 2 semanas'], [45, 'hace más de un mes'], [130, 'hace más de 4 meses'],
+      [340, 'hace casi un año'], [400, 'hace más de un año'], [600, 'hace más de un año y medio'], [800, 'hace más de 2 años'],
+      [1321, 'hace más de 3 años y medio'], [1445, 'hace más de 3 años y medio'],
+    ];
+    for (const [dias, texto] of casos) expect(haceCuanto(dias), String(dias)).toBe(texto);
   });
 });
 
@@ -305,6 +313,13 @@ describe('apify (formas)', () => {
     } finally {
       if (antes !== undefined) process.env.APIFY_TOKEN = antes;
     }
+  });
+  it('H-36: reconoce una corrida que se pasó de tiempo y su identificador (para rescatar lo ya leído)', async () => {
+    const { corridaVencida } = await import('./apify');
+    expect(corridaVencida('run-failed Actor run did not succeed (run ID: 55uatRrZib4xbZs, status: TIMED-OUT)')).toEqual({ vencida: true, corrida: '55uatRrZib4xbZs' });
+    expect(corridaVencida('run-failed Actor run did not succeed (run ID: 55uatRrZib4xbZs, status: FAILED)')).toEqual({ vencida: false, corrida: null });
+    expect(corridaVencida('estado 408 ')).toEqual({ vencida: false, corrida: null });
+    expect(corridaVencida('run-timeout-exceeded The run timed out')).toEqual({ vencida: true, corrida: null });
   });
   it('saca el usuario de un enlace', () => {
     expect(usuarioDeUrl('instagram', 'https://www.instagram.com/dulce.lupita/?hl=es')).toBe('dulce.lupita');

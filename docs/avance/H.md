@@ -1,5 +1,5 @@
 # Carril H · avance
-Actualizado: 18:00
+Actualizado: 20:28
 
 **Graves abiertos: 0 · Medios: 3 (1 de ellos solo sin llave) · Detalles: 12 · Arreglados: 21 · Última pasada completa: 17:24–17:39 (IA real: celular y panel) · 17:00 (IA simulada: celular y panel)**
 
@@ -14,6 +14,9 @@ reportan por sus bitácoras (`docs/avance/D2.md`, `E2.md`, `F2.md`).
 **17:54:** T-15 (D2, cuenta Igv) y T-17 (F2, cuenta Claude Code) se detuvieron: sus cuentas llegaron al límite de
 5 horas (se reinicia a las 19:10). T-16 (E2) sigue trabajando. El coordinador ya abrió D3 (T-22) y F3 (T-23) para
 seguir con lo de D2 y F2, así que H no abre ninguna tarea más.
+
+**20:26:** la máquina se reinició entre las 18:07 y las 20:26 (se cayeron mis servidores y el negocio de prueba).
+Los levanté otra vez a las 20:28 y repito la 4.ª pasada desde la plática.
 
 ## Ya funciona (visto con mis ojos; detalle en `docs/pruebas/hallazgos.md`)
 - Celular 390 × 844 (IA simulada): inicio, plática, llamado, hormiguero, fichas, logo (elegir, Me gusta, Descárgalo,

@@ -146,6 +146,25 @@ export function diasDesde(fecha: string | null | undefined, hoy: Date = new Date
   return Math.max(0, Math.floor((hoy.getTime() - t) / 86_400_000));
 }
 
+/**
+ * Cuánto hace, dicho como lo diría una persona (H-33): "hoy", "ayer", "hace 5 días", "hace 3 semanas",
+ * "hace más de un mes", "hace más de 4 meses", "hace casi un año", "hace más de un año y medio",
+ * "hace más de 3 años y medio".
+ */
+export function haceCuanto(dias: number): string {
+  if (dias <= 0) return 'hoy';
+  if (dias === 1) return 'ayer';
+  if (dias < 14) return `hace ${dias} días`;
+  if (dias < 31) return `hace ${Math.floor(dias / 7)} semanas`;
+  if (dias < 60) return 'hace más de un mes';
+  if (dias < 330) return `hace más de ${Math.floor(dias / 30)} meses`;
+  if (dias < 365) return 'hace casi un año';
+  const anos = dias / 365.25;
+  const enteros = Math.max(1, Math.floor(anos));
+  const base = enteros === 1 ? 'un año' : `${enteros} años`;
+  return anos - enteros >= 0.5 ? `hace más de ${base} y medio` : `hace más de ${base}`;
+}
+
 /** Fecha larga en español: "25 de octubre de 2026". */
 export function fechaLarga(fecha: string | Date): string {
   const f = typeof fecha === 'string' ? new Date(fecha) : fecha;

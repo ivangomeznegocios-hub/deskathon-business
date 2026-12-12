@@ -24,7 +24,9 @@ import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   REGLAS_MARCA_COMUNES,
+  avisoSinNombre,
   coloresDetectados,
+  datoPropio,
   giroDelNegocio,
   guardarMiniaturaMarca,
   nombreNegocio,
@@ -32,8 +34,8 @@ import {
   partesInstruccion,
   pedidoDelDueno,
   resumenNegocioConfirmado,
+  vozNegocio,
 } from './apoyo';
-import { vozDeGiro } from './voz';
 
 const EsquemaColor = z.object({
   nombre: z.string().describe('Nombre memorable en español, 2 o 3 palabras (p. ej. "Naranja Pedal").'),
@@ -91,7 +93,7 @@ function colorPropioDetectado(ctx: ContextoConstruccion): string | null {
 function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
   const nombre = nombreReal(ctx);
   const giro = giroDelNegocio(ctx);
-  const voz = vozDeGiro(giro);
+  const voz = vozNegocio(ctx);
   const instr = pedidoDelDueno(ctx);
   const g = giro.paleta;
   const paleta: Record<'primario' | 'secundario' | 'acento' | 'fondo' | 'texto', ColorNombrado> = {
@@ -177,7 +179,7 @@ function sanearPropuesta(dato: PropuestaPaleta, respaldo: PropuestaPaleta): Prop
 /** Botón de la muestra según los canales que de verdad existen (sin WhatsApp no se promete WhatsApp). */
 function llamadaMuestra(ctx: ContextoConstruccion): string {
   if (ctx.negocio.whatsapp) return 'Escríbenos hoy';
-  if (ctx.negocio.perfil?.direccion && ctx.negocio.tipo !== 'en_linea') return 'Visítanos';
+  if (datoPropio(ctx, 'direccion') && ctx.negocio.tipo !== 'en_linea') return 'Visítanos';
   return 'Conócenos';
 }
 
@@ -245,6 +247,17 @@ function sinRegresarAlKit(dato: PropuestaPaleta, ctx: ContextoConstruccion): Pro
 
 function mismaFamilia(a: string, b: string): boolean {
   return resolverFuente(a, a).familia === resolverFuente(b, b).familia;
+}
+
+/** Corta en una pausa (coma, punto y coma) o entre palabras; nunca a media palabra. */
+function cortarSinPartir(t: string, max: number): string {
+  const limpio = t.replace(/\s+/g, ' ').trim();
+  if (limpio.length <= max) return limpio;
+  const corte = limpio.slice(0, max);
+  const pausa = Math.max(corte.lastIndexOf('; '), corte.lastIndexOf(', '), corte.lastIndexOf('. '));
+  if (pausa > max * 0.45) return corte.slice(0, pausa);
+  const esp = corte.lastIndexOf(' ');
+  return `${corte.slice(0, esp > 0 ? esp : max).replace(/[,;:]$/, '')}…`;
 }
 
 function recortarFrase(t: string, max: number): string {
@@ -363,10 +376,10 @@ async function renderizarTableroPaleta(
           ),
           satoriDiv(
             { flex: 1, flexDirection: 'column', padding: 14, gap: 6, justifyContent: 'center' },
-            satoriDiv({ fontFamily: cuerpo, fontWeight: 700, fontSize: 16, color: '#1A1618' }, c.nombre.slice(0, 24)),
+            satoriDiv({ fontFamily: cuerpo, fontWeight: 700, fontSize: 16, color: '#1A1618' }, cortarSinPartir(c.nombre, 24)),
             satoriDiv(
               { fontFamily: cuerpo, fontWeight: 400, fontSize: 13, color: '#524C4E', lineHeight: 1.3 },
-              c.uso.slice(0, 68),
+              cortarSinPartir(c.uso, 68),
             ),
           ),
         );
@@ -501,7 +514,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
   const estiloVisual = estiloConGiro(dato.estiloVisual, giro);
   const kitActualizado: KitMarca = {
     ...ctx.kit,
-    nombre: nombreReal(ctx) ?? ctx.kit.nombre,
+    nombre: nombreNegocio(ctx),
     colores: saneados,
     tipografias: { titulos: infoTitulos.familia, cuerpo: infoCuerpo.familia },
     estiloVisual,
@@ -561,6 +574,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
       porque: dato.porque,
     },
     vista: [
+      ...avisoSinNombre(ctx),
       {
         tipo: 'paleta',
         titulo: 'Tu paleta de colores',

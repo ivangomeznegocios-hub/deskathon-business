@@ -108,7 +108,7 @@ function respuestaPorCodigo(ctx: ContextoConstruccion, base: DatosBase, r: Resen
 
   if (esNegativa(r)) {
     if (soloEstrellas) {
-      return `${hola}gracias por tu calificación. Lamentamos que tu experiencia con ${base.nombre} no haya sido buena. Nos ayudaría mucho saber qué pasó: ${contacto} y lo platicamos.`;
+      return `${hola}gracias por tu calificación. Lamentamos que tu experiencia ${base.tieneNombre ? `con ${base.nombre}` : 'con nosotros'} no haya sido buena. Nos ayudaría mucho saber qué pasó: ${contacto} y lo platicamos.`;
     }
     const falla = /tarde|retras/.test(t) ? 'el retraso' : /esper|demor/.test(t) ? 'la espera' : 'lo que pasó';
     const arranque = loBueno && /pero|aunque|sin embargo/.test(t) ? `${hola}gracias por tu reseña. ${loBueno}, y una disculpa por ${falla}` : `${hola}gracias por decírnoslo, y una disculpa por ${falla}`;
@@ -120,7 +120,7 @@ function respuestaPorCodigo(ctx: ContextoConstruccion, base: DatosBase, r: Resen
   if (soloEstrellas) {
     const variantes = [
       `¡Gracias por tus ${r.estrellas ?? 5} estrellas${conNombre}! Nos alegra mucho que te haya gustado. Aquí estamos para cuando nos necesites.`,
-      `¡Muchas gracias${conNombre}! Que nos califiques así nos anima a seguir. Te esperamos pronto en ${base.nombre}.`,
+      `¡Muchas gracias${conNombre}! Que nos califiques así nos anima a seguir. Te esperamos pronto${base.tieneNombre ? ` en ${base.nombre}` : ''}.`,
     ];
     return variantes[indice % variantes.length];
   }
@@ -133,7 +133,7 @@ function respuestaPorCodigo(ctx: ContextoConstruccion, base: DatosBase, r: Resen
         ? `Nos alegra mucho que te haya gustado ${detalle.frase}.`
         : `Nos alegra mucho que te haya gustado ${detalle.frase}.`;
   const fiel = /siempre|cada vez|otra vez|de nuevo|nunca falla|desde hace/.test(t) ? ' Gracias por seguir confiando en nosotros.' : '';
-  const cierres = ['Aquí te esperamos cuando se te ofrezca.', 'Ojalá pronto nos toque atenderte otra vez.', 'Comentarios así nos animan a seguir.', `Un abrazo de parte de todo ${base.nombre}.`];
+  const cierres = ['Aquí te esperamos cuando se te ofrezca.', 'Ojalá pronto nos toque atenderte otra vez.', 'Comentarios así nos animan a seguir.', base.tieneNombre ? `Un abrazo de parte de todo ${base.nombre}.` : 'Un abrazo de parte de todo el equipo.'];
   return `${aperturas[indice % aperturas.length]} ${medio}${fiel} ${cierres[(indice + 1) % cierres.length]}`;
 }
 
@@ -154,7 +154,7 @@ function plantillasSinResenas(ctx: ContextoConstruccion, base: DatosBase): { eti
     },
     {
       etiqueta: 'Si solo dejan estrellas, sin comentario',
-      valor: `¡Gracias por tus estrellas, [nombre]! Nos anima mucho. Te esperamos pronto en ${base.nombre}.`,
+      valor: `¡Gracias por tus estrellas, [nombre]! Nos anima mucho. Te esperamos pronto${base.tieneNombre ? ` en ${base.nombre}` : ''}.`,
     },
   ];
 }

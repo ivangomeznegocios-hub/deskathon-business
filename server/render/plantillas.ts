@@ -520,7 +520,7 @@ function plantillaCita(c: Contexto): NodoSatori {
   const anchoCaja = c.W - c.m.izq - c.m.der;
   // En horizontal (1200×628) el dibujo del giro ocupa el lado derecho: así no queda medio lienzo vacío.
   const iconoLado = c.ancho && !portada && Boolean(c.giro);
-  const anchoTexto = c.ancho ? anchoCaja * (portada ? 0.8 : iconoLado ? 0.64 : 0.84) : anchoCaja;
+  const anchoTexto = c.ancho ? anchoCaja * (portada ? 0.8 : iconoLado ? 0.6 : 0.84) : anchoCaja;
   const tamComillas = Math.round((c.ancho ? 150 : 230) * c.u);
   const fir = firma(c, sup, M.firmaH, anchoTexto * 0.5);
   const et = c.etiqueta ? etiquetaNodo(c, c.etiqueta, sup.enfasis, M.tamK, anchoTexto) : null;
@@ -541,8 +541,9 @@ function plantillaCita(c: Contexto): NodoSatori {
   });
   const deco: Hijo[] = [];
   if (iconoLado) {
-    const d = Math.round(c.H * 0.66);
-    const cx = c.W - c.m.der - d / 2 + d * 0.06;
+    // Círculo con su aro (1.2×) completo dentro del lienzo y sin rozar la columna de texto.
+    const d = Math.round(c.H * 0.6);
+    const cx = c.W - c.m.der * 0.5 - d * 0.6;
     const cy = c.H / 2;
     const claro = sup.tono === 'claro' || sup.tono === 'suave';
     deco.push(circulo(cx - d / 2, cy - d / 2, d, claro ? p.suave : 'rgba(255,255,255,0.10)'));

@@ -297,7 +297,320 @@ const VISTAS: Partial<Record<TipoEntregable, BloqueVista[]>> = {
   anuncios: [
     { tipo: 'anuncio', plataforma: 'Instagram y Facebook', imagenUrl: imagenDemo('Tu pastel de boda,\na tu medida', ROSA), titular: 'Pasteles de boda en Puebla', texto: 'Cotiza el tuyo en 1 minuto.', boton: 'Enviar mensaje', publico: 'Mujeres de 24 a 38 años en Puebla y Cholula, comprometidas', presupuesto: '$70 al día durante 10 días' },
   ],
+  plantillas: [
+    { tipo: 'galeria', titulo: 'Tus 3 plantillas', imagenes: [
+      { url: imagenDemo('Pastel de\nla semana', ROSA), alt: 'Plantilla para presentar un pastel', pie: 'Presenta un pastel' },
+      { url: imagenDemo('¿Cómo pedir\nel tuyo?', VINO, 1080, 1080, CREMA), alt: 'Plantilla para explicar cómo pedir', pie: 'Cómo pedir' },
+      { url: imagenDemo('Lo que dicen\nnuestros novios', DORADO), alt: 'Plantilla para compartir la opinión de un cliente', pie: 'Opinión de un cliente' },
+    ] },
+    { tipo: 'texto', texto: 'Cambia la foto y el texto, y deja igual los colores y las letras: así todas tus publicaciones se reconocen como tuyas.' },
+  ],
+  perfiles_redes: [
+    { tipo: 'imagen', titulo: 'Tu foto de perfil', url: imagenDemo('DL', ROSA, 400, 400), alt: 'Foto de perfil con las iniciales de Dulce Lupita', fondo: 'claro' },
+    { tipo: 'campos', titulo: 'Tus perfiles listos para copiar', campos: [
+      { etiqueta: 'Biografía de Instagram', valor: 'Pasteles de boda a tu medida en Puebla 💍 Decorados a mano y con entrega en tu salón. Cotiza por WhatsApp 👇', copiable: true },
+      { etiqueta: 'Descripción de Facebook', valor: 'Pasteles de boda y eventos hechos a tu medida en Puebla. Cotiza por WhatsApp y aparta tu fecha.', copiable: true },
+      { etiqueta: 'Horario', valor: 'Confírmanos tu horario y lo dejamos listo.', copiable: false },
+    ] },
+  ],
+  usuario_sugerido: [
+    { tipo: 'tabla', titulo: 'Un mismo usuario en todas tus redes', columnas: ['Usuario', 'Dónde', 'Cómo está'], filas: [
+      ['@dulcelupita.pasteles', 'Instagram, Facebook y TikTok', 'Parece libre'],
+      ['@dulcelupitapuebla', 'Instagram, Facebook y TikTok', 'Parece libre'],
+    ] },
+    { tipo: 'aviso', tono: 'info', texto: 'Antes de cambiarlo, revisa que siga libre: lo consultamos el 11 dic 2026.' },
+  ],
+  historias_guiones: [
+    { tipo: 'galeria', titulo: 'Portadas para tus historias destacadas', imagenes: [
+      { url: imagenDemo('Sabores', ROSA, 1080, 1920), alt: 'Portada de historias: Sabores', pie: 'Sabores' },
+      { url: imagenDemo('Bodas', VINO, 1080, 1920, CREMA), alt: 'Portada de historias: Bodas', pie: 'Bodas' },
+      { url: imagenDemo('Pedidos', DORADO, 1080, 1920), alt: 'Portada de historias: Pedidos', pie: 'Pedidos' },
+    ] },
+    { tipo: 'guion', titulo: 'Video 1 · Así decoramos con flores naturales', duracion: '30 segundos', escenas: [
+      { momento: 'Del segundo 0 al 3', seVe: 'Tus manos acomodando la primera flor sobre el pastel.', seDice: '¿Sabías que las flores de tu pastel pueden ser naturales?' },
+      { momento: 'Del 3 al 20', seVe: 'El pastel girando mientras agregas flores y hojas.', seDice: 'Las elegimos contigo para que combinen con tu boda.' },
+      { momento: 'Del 20 al 30', seVe: 'El pastel terminado y tu logo.', seDice: 'Aparta tu fecha por WhatsApp.' },
+    ] },
+    { tipo: 'guion', titulo: 'Video 2 · ¿Cuántos pisos necesito?', duracion: '20 segundos', escenas: [
+      { momento: 'Del segundo 0 al 5', seVe: 'Tres pasteles de 1, 2 y 3 pisos, uno junto al otro.', seDice: '¿Cuántos invitados tienes?' },
+      { momento: 'Del 5 al 20', seVe: 'Señalas cada pastel mientras aparece el número de invitados.', seDice: '50 invitados, 2 pisos. 100 invitados, 3 pisos. Cotiza el tuyo por WhatsApp.' },
+    ] },
+  ],
+  texto_asistentes: [
+    { tipo: 'texto', titulo: 'Para que los asistentes de IA te recomienden', texto: 'Pon estas preguntas y respuestas en tu página y en tu ficha de Google: es lo que leen los asistentes cuando alguien pregunta por pasteles de boda en Puebla.' },
+    { tipo: 'campos', titulo: 'Preguntas y respuestas', campos: [
+      { etiqueta: '¿Dónde pido un pastel de boda en Puebla?', valor: 'En Dulce Lupita hacemos pasteles de boda a tu medida en Puebla, decorados a mano y con entrega en tu salón. Cotiza por WhatsApp.', copiable: true },
+      { etiqueta: '¿Con cuánto tiempo lo pido?', valor: 'Aparta tu fecha con dos semanas de anticipación. Para bodas de febrero y marzo, con más tiempo.', copiable: true },
+      { etiqueta: '¿Hacen pruebas de sabor?', valor: 'Confírmanos si haces pruebas de sabor y lo agregamos.', copiable: false },
+    ] },
+  ],
 };
+
+/* ───────────── Archivos de ejemplo (en línea, sin servidor y sin nada de otros sitios) ───────────── */
+
+const SLUG_DEMO = NEGOCIO_DEMO.slug;
+
+function bytesDe(texto: string): number {
+  return new TextEncoder().encode(texto).length;
+}
+
+/** Un archivo propio hecho en código. Su dirección es `data:` (se baja sin red). */
+function archivoDemo(id: string, nombre: string, mime: string, contenido: string): ArchivoRef {
+  const texto = mime.startsWith('text/');
+  return {
+    id,
+    nombre,
+    mime: texto ? `${mime}; charset=utf-8` : mime,
+    peso: bytesDe(contenido),
+    url: `data:${mime};charset=utf-8,${encodeURIComponent(contenido)}`,
+  };
+}
+
+/** El SVG que va dentro de una imagen de ejemplo (`data:image/svg+xml…`), o null si no es una. */
+function svgDeImagen(url: string | undefined | null): string | null {
+  if (!url || !/^data:image\/svg\+xml/i.test(url)) return null;
+  try {
+    return decodeURIComponent(url.slice(url.indexOf(',') + 1));
+  } catch {
+    return null;
+  }
+}
+
+/** "Fondo claro" → "fondo-claro". */
+function aNombre(texto: string): string {
+  return (
+    texto
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'archivo'
+  );
+}
+
+/** Lámina de colores con su nombre y su código. */
+function paletaSvg(colores: { nombre: string; hex: string }[], fuentes: { rol: string; familia: string }[]): string {
+  const ancho = 1200;
+  const alto = 800;
+  const w = ancho / Math.max(1, colores.length);
+  const franjas = colores
+    .map((c, i) => `<rect x="${i * w}" y="0" width="${w}" height="520" fill="${c.hex}"/><text x="${i * w + w / 2}" y="580" text-anchor="middle" font-family="Georgia, serif" font-size="34" font-weight="700" fill="#231F20">${escaparXml(c.nombre)}</text><text x="${i * w + w / 2}" y="625" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" fill="#555555">${c.hex}</text>`)
+    .join('');
+  const letras = fuentes.map((f) => `${f.rol}: ${f.familia}`).join('   ·   ');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}" width="${ancho}" height="${alto}"><rect width="100%" height="100%" fill="#FFFFFF"/>${franjas}<text x="50%" y="730" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" fill="#231F20">${escaparXml(letras)}</text></svg>`;
+}
+
+/** Miniatura de la página: una vista chiquita de cómo se ve. */
+function paginaSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" width="960" height="720"><rect width="960" height="720" fill="${CREMA}"/><rect width="960" height="70" fill="${VINO}"/><circle cx="50" cy="35" r="14" fill="${ROSA}"/><text x="480" y="250" text-anchor="middle" font-family="Georgia, serif" font-size="78" font-weight="700" fill="${VINO}">Dulce Lupita</text><text x="480" y="320" text-anchor="middle" font-family="Georgia, serif" font-size="34" fill="${VINO}">Pasteles que cuentan tu historia</text><rect x="300" y="370" width="360" height="84" rx="42" fill="${ROSA}"/><text x="480" y="424" text-anchor="middle" font-family="Arial, sans-serif" font-size="32" font-weight="700" fill="#FFFFFF">Cotiza por WhatsApp</text><rect x="80" y="510" width="250" height="160" rx="16" fill="${ROSA}" opacity="0.35"/><rect x="355" y="510" width="250" height="160" rx="16" fill="${DORADO}" opacity="0.45"/><rect x="630" y="510" width="250" height="160" rx="16" fill="${VINO}" opacity="0.3"/></svg>`;
+}
+
+const PIE_DEMO = 'Hecho con DeskANT para la demostración: el negocio y sus datos son de ejemplo.';
+
+function paginaHtml(titulo: string, cuerpo: string): string {
+  return `<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${titulo}</title>
+<style>
+body{margin:0;font-family:Georgia,serif;background:${CREMA};color:${VINO}}
+header{padding:56px 20px 40px;text-align:center}
+h1{font-size:44px;margin:0 0 8px}
+h2{font-size:26px;margin:0 0 12px}
+p,li{font-family:Arial,sans-serif;font-size:17px;line-height:1.55}
+.boton{display:inline-block;margin-top:18px;padding:14px 26px;border-radius:999px;background:${ROSA};color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-weight:700}
+section{max-width:640px;margin:0 auto;padding:20px}
+footer{padding:28px 20px;text-align:center;font-family:Arial,sans-serif;font-size:14px;opacity:.8}
+</style>
+</head>
+<body>
+${cuerpo}
+<footer>${PIE_DEMO}</footer>
+</body>
+</html>
+`;
+}
+
+const PAGINA_HTML = paginaHtml(
+  'Dulce Lupita · Pasteles de boda en Puebla',
+  `<header><h1>Dulce Lupita</h1><p>Pasteles que cuentan tu historia</p><a class="boton" href="#cotiza">Cotiza por WhatsApp</a></header>
+<section><h2>Pasteles de boda a tu medida</h2><p>En Dulce Lupita hacemos pasteles de boda y eventos a tu medida, con ingredientes naturales y decoración a mano. Atendemos en Puebla y entregamos en tu salón.</p></section>
+<section id="cotiza"><h2>Cómo pedir el tuyo</h2><ol><li>Cuéntanos cuántos invitados tienes y la fecha.</li><li>Elige sabor y decoración.</li><li>Aparta tu fecha por WhatsApp.</li></ol></section>`,
+);
+
+const LIGA_HTML = paginaHtml(
+  'Dulce Lupita · Todo en un solo lugar',
+  `<header><h1>Dulce Lupita</h1><p>Pasteles de boda en Puebla</p></header>
+<section><p><a class="boton" href="#pagina">Mi página</a></p><p><a class="boton" href="#whatsapp">Escríbeme por WhatsApp</a></p><p><a class="boton" href="#instagram">Instagram</a></p><p><a class="boton" href="#facebook">Facebook</a></p></section>`,
+);
+
+/** Los textos de una solución, en limpio, para llevárselos en un .txt. */
+function textoPlano(titulo: string, vista: BloqueVista[]): string {
+  const l: string[] = [titulo, `${NEGOCIO_DEMO.nombre} · ${PIE_DEMO}`, ''];
+  for (const b of vista) {
+    switch (b.tipo) {
+      case 'texto':
+        if (b.titulo) l.push(b.titulo);
+        l.push(b.texto, '');
+        break;
+      case 'aviso':
+        l.push(b.texto, '');
+        break;
+      case 'campos':
+        if (b.titulo) l.push(b.titulo, '');
+        for (const c of b.campos) l.push(`${c.etiqueta}:`, c.valor, '');
+        break;
+      case 'tabla':
+        if (b.titulo) l.push(b.titulo);
+        for (const f of b.filas) l.push(f.map((celda, i) => `${b.columnas[i] ?? ''}: ${celda}`).join(' · '));
+        l.push('');
+        break;
+      case 'pasos':
+        if (b.titulo) l.push(b.titulo);
+        b.pasos.forEach((p, i) => {
+          l.push(`${i + 1}. ${p.titulo}`);
+          if (p.detalle) l.push(`   ${p.detalle}`);
+          if (p.enlace) l.push(`   ${p.enlace.texto}: ${p.enlace.url}`);
+        });
+        l.push('');
+        break;
+      case 'resenas':
+        if (b.titulo) l.push(b.titulo, '');
+        for (const r of b.resenas) l.push(`${r.autor}${r.estrellas != null ? ` (${r.estrellas} estrellas)` : ''}: "${r.texto}"`, `Tu respuesta: ${r.respuesta}`, '');
+        break;
+      case 'publicaciones':
+        if (b.titulo) l.push(b.titulo, '');
+        for (const p of b.publicaciones) l.push(`${p.dia}${p.hora ? ` · ${p.hora}` : ''} · ${p.red}`, p.texto, p.hashtags.join(' '), '');
+        break;
+      case 'guion':
+        l.push(`${b.titulo}${b.duracion ? ` (${b.duracion})` : ''}`);
+        for (const e of b.escenas) l.push(`- ${e.momento}. Se ve: ${e.seVe} Se dice: "${e.seDice}"`);
+        l.push('');
+        break;
+      case 'paleta':
+        if (b.titulo) l.push(b.titulo);
+        for (const c of b.colores) l.push(`${c.nombre}: ${c.hex}${c.uso ? ` · ${c.uso}` : ''}`);
+        l.push('');
+        break;
+      case 'tipografias':
+        if (b.titulo) l.push(b.titulo);
+        for (const f of b.fuentes) l.push(`${f.rol}: ${f.familia}`);
+        l.push('');
+        break;
+      case 'qr':
+        if (b.mensaje) l.push(b.mensaje);
+        l.push(`El código lleva a: ${b.destino}`, '');
+        break;
+      case 'anuncio':
+        l.push(`${b.plataforma}: ${b.titular}`, b.texto);
+        if (b.boton) l.push(`Botón: ${b.boton}`);
+        if (b.publico) l.push(`A quién: ${b.publico}`);
+        if (b.presupuesto) l.push(`Cuánto: ${b.presupuesto}`);
+        l.push('');
+        break;
+      default:
+        break;
+    }
+  }
+  return `${l.join('\n').trim()}\n`;
+}
+
+/** Nombre del .txt de cada solución (las que solo son imagen o página no llevan). */
+const NOMBRE_TEXTO: Partial<Record<TipoEntregable, string>> = {
+  paleta: 'paleta-y-tipografias',
+  textos_marca: 'textos-de-marca',
+  pasos_registro: `pasos-registro-impi-${SLUG_DEMO}`,
+  recomendacion_redes: 'recomendacion-redes',
+  semana1: 'semana-1-textos',
+  perfiles_redes: 'perfiles-redes',
+  usuario_sugerido: 'usuario-sugerido',
+  historias_guiones: 'historias-y-guiones',
+  ficha_google: 'ficha-google',
+  tabla_correcciones: 'correcciones-datos',
+  respuestas_resenas: 'respuestas-resenas',
+  qr_resenas: 'mensaje-pedir-resenas',
+  busquedas_objetivo: 'busquedas-objetivo',
+  texto_asistentes: 'texto-para-asistentes',
+  dominios: 'dominios',
+  anuncios: 'anuncios-listos',
+};
+
+const PREFIJO_GALERIA: Partial<Record<TipoEntregable, string>> = {
+  logo: 'logo',
+  plantillas: 'plantilla',
+  historias_guiones: 'historia',
+};
+
+/**
+ * Archivos descargables de una solución de ejemplo, sacados de su vista previa: sus imágenes (.svg), su página
+ * (.html) y sus textos (.txt). Nombres como los del servidor real ("propuesta-logo-a-dulce-lupita.svg").
+ */
+export function archivosDemo(tipo: TipoEntregable, vista: BloqueVista[]): ArchivoRef[] {
+  const archivos: ArchivoRef[] = [];
+  const usados = new Set<string>();
+  const agregar = (base: string, extension: string, mime: string, contenido: string) => {
+    let nombre = `${base}.${extension}`;
+    for (let n = 2; usados.has(nombre); n++) nombre = `${base}-${n}.${extension}`;
+    usados.add(nombre);
+    archivos.push(archivoDemo(`arc-${tipo}-${archivos.length + 1}`, nombre, mime, contenido));
+  };
+  const imagen = (base: string, url: string | undefined | null) => {
+    const svg = svgDeImagen(url);
+    if (svg) agregar(base, 'svg', 'image/svg+xml', svg);
+  };
+  const logoElegido = vista.some((b) => b.tipo === 'opciones' && b.elegida != null);
+  let anuncio = 0;
+  for (const b of vista) {
+    if (b.tipo === 'opciones') {
+      if (!b.elegida) b.opciones.forEach((o) => imagen(`propuesta-logo-${o.id}-${SLUG_DEMO}`, o.imagenUrl));
+    } else if (b.tipo === 'galeria') {
+      // Del logo, la galería ("cómo se ve") se lleva hasta que eligió una propuesta.
+      if (tipo === 'logo' && !logoElegido) continue;
+      b.imagenes.forEach((im) => imagen(`${PREFIJO_GALERIA[tipo] ?? 'imagen'}-${aNombre(im.pie ?? im.alt)}`, im.url));
+    } else if (b.tipo === 'imagen') {
+      imagen(tipo === 'manual_marca' ? `manual-de-marca-${SLUG_DEMO}` : tipo === 'perfiles_redes' ? 'foto-perfil-redes' : aNombre(b.titulo ?? b.alt), b.url);
+    } else if (b.tipo === 'publicaciones') {
+      b.publicaciones.forEach((p, i) => imagen(`${String(i + 1).padStart(2, '0')}-${aNombre(p.dia)}`, p.imagenUrl));
+    } else if (b.tipo === 'qr') {
+      imagen('qr-resenas', b.imagenUrl);
+    } else if (b.tipo === 'anuncio') {
+      imagen(`anuncio-${String(++anuncio).padStart(2, '0')}`, b.imagenUrl);
+    }
+  }
+  if (tipo === 'paleta') {
+    const colores = vista.flatMap((b) => (b.tipo === 'paleta' ? b.colores : []));
+    const fuentes = vista.flatMap((b) => (b.tipo === 'tipografias' ? b.fuentes : []));
+    agregar('muestra-de-colores', 'svg', 'image/svg+xml', paletaSvg(colores, fuentes));
+  }
+  if (tipo === 'landing') agregar(`pagina-${SLUG_DEMO}`, 'html', 'text/html', PAGINA_HTML);
+  if (tipo === 'liga_unica') agregar(`liga-unica-${SLUG_DEMO}`, 'html', 'text/html', LIGA_HTML);
+  const texto = NOMBRE_TEXTO[tipo];
+  if (texto) agregar(texto, 'txt', 'text/plain', textoPlano(TITULO_ENTREGABLE[tipo], vista));
+  return archivos;
+}
+
+/** Miniatura para la cámara encendida: lo primero que se ve de la solución (o su título). */
+export function miniaturaDemo(tipo: TipoEntregable, vista: BloqueVista[]): string {
+  if (tipo === 'landing') return datosSvg(paginaSvg());
+  if (tipo === 'paleta') {
+    const colores = vista.flatMap((b) => (b.tipo === 'paleta' ? b.colores : []));
+    if (colores.length) return datosSvg(paletaSvg(colores, []));
+  }
+  for (const b of vista) {
+    if (b.tipo === 'opciones') {
+      const elegida = b.opciones.find((o) => o.id === b.elegida) ?? b.opciones[0];
+      if (elegida?.imagenUrl) return elegida.imagenUrl;
+    }
+    if (b.tipo === 'galeria' && b.imagenes[0]) return b.imagenes[0].url;
+    if (b.tipo === 'imagen') return b.url;
+    if (b.tipo === 'publicaciones' && b.publicaciones[0]?.imagenUrl) return b.publicaciones[0].imagenUrl;
+    if (b.tipo === 'qr') return b.imagenUrl;
+    if (b.tipo === 'anuncio' && b.imagenUrl) return b.imagenUrl;
+  }
+  return imagenDemo(TITULO_ENTREGABLE[tipo].replace('Tu ', '').replace('Tus ', ''), ROSA, 192, 144);
+}
 
 export function entregableDemo(tipo: TipoEntregable, version = 1): Entregable {
   const principal = CATALOGO.find((e) => e.solucion === tipo && !e.principal);
@@ -312,8 +625,8 @@ export function entregableDemo(tipo: TipoEntregable, version = 1): Entregable {
     estado: 'listo',
     version,
     vista,
-    archivos: [],
-    miniaturaUrl: imagenDemo(TITULO_ENTREGABLE[tipo].replace('Tu ', '').replace('Tus ', ''), ROSA, 192, 144),
+    archivos: archivosDemo(tipo, vista),
+    miniaturaUrl: miniaturaDemo(tipo, vista),
     salidas: { descargar: true, conectar: publicable ? 'publicar' : tipo === 'semana1' || tipo === 'ficha_google' ? 'pronto' : 'no' },
     publicadoUrl: null,
     descargado: false,

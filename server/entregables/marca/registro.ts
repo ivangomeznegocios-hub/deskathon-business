@@ -4,7 +4,7 @@
  * sin inventar montos (remite a la tarifa oficial vigente) y claramente omitible.
  */
 import type { Constructora, ResultadoConstruccion } from '../../tipos';
-import { guardarMiniaturaMarca, nombreNegocio, slugificar } from './apoyo';
+import { guardarMiniaturaMarca, nombreReal, slugificar } from './apoyo';
 
 const ENLACES_IMPI = {
   marcia: 'https://marcia.impi.gob.mx/marcas/search/quick',
@@ -87,15 +87,16 @@ function sugerenciaClaseNiza(giro: string | null | undefined): PistaClaseNiza {
 export const construirPasosRegistro: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
   await ctx.avance('Juntando los pasos del IMPI…', 0.35);
 
-  const nombre = nombreNegocio(ctx);
-  const slug = slugificar(nombre);
+  // Sin nombre no se inventa uno: los pasos quedan listos para cuando lo elija.
+  const nombre = nombreReal(ctx);
+  const slug = nombre ? slugificar(nombre) : '';
   const yaRegistrada = ctx.negocio.perfil?.marcaRegistrada === 'si';
   const pistaClase = sugerenciaClaseNiza(ctx.negocio.giro ?? ctx.negocio.frase);
 
   const pasos = [
     {
       titulo: '1. Revisa que tu nombre y logo estén libres',
-      detalle: `Busca "${nombre}" (y variaciones parecidas en sonido o escritura) en MARCia, el buscador oficial del IMPI, para verificar que no exista una marca igual o muy parecida en tu mismo giro.`,
+      detalle: `${nombre ? `Busca "${nombre}"` : 'Cuando elijas el nombre de tu negocio, búscalo'} (y variaciones parecidas en sonido o escritura) en MARCia, el buscador oficial del IMPI, para verificar que no exista una marca igual o muy parecida en tu mismo giro.`,
       enlace: { texto: 'Abrir buscador oficial MARCia', url: ENLACES_IMPI.marcia },
     },
     {
@@ -119,12 +120,15 @@ export const construirPasosRegistro: Constructora = async (ctx): Promise<Resulta
     },
   ];
 
-  const avisoTexto = yaRegistrada
+  const avisoBase = yaRegistrada
     ? 'Nos comentaste que tu marca ya está registrada. Te dejamos esta guía oficial por si necesitas renovar, registrar una clase adicional o revisar el estatus en el IMPI.'
     : 'Este paso es completamente opcional. Si hoy prefieres enfocarte en vender o todavía no es momento de hacer el gasto, puedes dejarlo para después sin problema: aquí se quedan los pasos y enlaces oficiales para cuando decidas darlo.';
+  const avisoTexto = nombre
+    ? avisoBase
+    : `Primero ponle nombre a tu negocio: con el nombre revisas que esté libre antes de registrarlo. ${avisoBase}`;
 
   const guiaTexto = [
-    `CÓMO REGISTRAR TU MARCA EN EL IMPI · ${nombre.toUpperCase()}`,
+    `CÓMO REGISTRAR TU MARCA EN EL IMPI${nombre ? ` · ${nombre.toUpperCase()}` : ''}`,
     '='.repeat(56),
     '',
     avisoTexto,
@@ -138,7 +142,7 @@ export const construirPasosRegistro: Constructora = async (ctx): Promise<Resulta
 
   const [archivoRef, miniatura] = await Promise.all([
     ctx.archivos.guardar({
-      nombre: `pasos-registro-impi-${slug}.txt`,
+      nombre: slug ? `pasos-registro-impi-${slug}.txt` : 'pasos-registro-impi.txt',
       mime: 'text/plain; charset=utf-8',
       bytes: new TextEncoder().encode(guiaTexto),
       origen: 'generado',
@@ -154,7 +158,7 @@ export const construirPasosRegistro: Constructora = async (ctx): Promise<Resulta
   return {
     titulo: 'Cómo registrar tu marca en el IMPI',
     contenido: {
-      nombre,
+      nombre: nombre ?? '',
       opcional: true,
       yaRegistrada,
       claseOrientativa: pistaClase.clases,

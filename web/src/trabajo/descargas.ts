@@ -55,7 +55,7 @@ export async function guardarDesdeUrl(url: string, base: string): Promise<boolea
  * imágenes, todo junto en un ZIP. Cuenta como descargada.
  */
 export async function descargarSolucion(e: Entregable, negocio?: string | null): Promise<boolean> {
-  if (e.archivos.length > 0) return acciones.descargarEntregable(e);
+  if (e.archivos.length > 0) return e.archivos.every((a) => /^data:/i.test(a.url)) ? guardarEnLinea(e) : acciones.descargarEntregable(e);
   try {
     const base = nombreArchivo(e.titulo);
     const texto = textoDeBloques(e.titulo, e.vista, negocio);
@@ -78,6 +78,28 @@ export async function descargarSolucion(e: Entregable, negocio?: string | null):
       }
       const zip = zipSync(contenido, { level: 0 });
       await plataforma.guardarArchivo(new Blob([zip as BlobPart], { type: 'application/zip' }), `${base}.zip`);
+    }
+    await acciones.accionEntregable(e.id, { accion: 'descargado' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Archivos que vienen en línea (`data:`, como los de la demostración): se arman aquí, sin pedirlos por la
+ * red, porque en el panel de Deska la CSP no deja hacer `fetch('data:…')`. Uno se guarda tal cual; varios, en ZIP.
+ */
+async function guardarEnLinea(e: Entregable): Promise<boolean> {
+  try {
+    if (e.archivos.length === 1) {
+      const unico = e.archivos[0];
+      await plataforma.guardarArchivo(datosABlob(unico.url), unico.nombre);
+    } else {
+      const contenido: Record<string, Uint8Array> = {};
+      for (const a of e.archivos) contenido[a.nombre] = new Uint8Array(await datosABlob(a.url).arrayBuffer());
+      const zip = zipSync(contenido, { level: 0 });
+      await plataforma.guardarArchivo(new Blob([zip as BlobPart], { type: 'application/zip' }), `${nombreArchivo(e.titulo)}.zip`);
     }
     await acciones.accionEntregable(e.id, { accion: 'descargado' });
     return true;

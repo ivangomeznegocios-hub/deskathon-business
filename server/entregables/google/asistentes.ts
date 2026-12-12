@@ -199,7 +199,7 @@ export const construirTextoAsistentes: Constructora = async (ctx) => {
 Tu tarea: redactar un párrafo claro de "Quién es este negocio" y 5 a 6 preguntas frecuentes con respuestas concretas para que, cuando alguien le pregunte a un asistente de IA (como ChatGPT, Google o Siri) por este tipo de negocio, encuentre información clara, verificable y exacta.
 
 Datos ya limpios que debes respetar:
-- Nombre: ${base.nombre}
+- Nombre: ${base.tieneNombre ? base.nombre : 'TODAVÍA NO TIENE NOMBRE (no inventes uno ni uses "Tu negocio"; el párrafo empieza "Es un negocio de…" y las preguntas no llevan nombre)'}
 - Qué ofrece: ${base.oferta}${base.ciudad ? `\n- Ciudad: ${base.ciudad}` : ''}
 - Dirección: ${d.direccion ?? 'no la tenemos (no la inventes)'}
 - Horario: ${d.horario ?? 'no lo tenemos (no lo inventes y no hagas pregunta de horario)'}

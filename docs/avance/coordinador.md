@@ -1,5 +1,5 @@
 # Coordinador · avance
-Actualizado: 17:45
+Actualizado: 18:08
 
 ## Ya funciona (probado)
 - **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,
@@ -97,3 +97,12 @@ marca y la semana 1, que son imprescindibles. Ahora (`shared/reglas.ts`):
 - Carriles a las 17:45: C, H (Club) · A3, E2 (Equipo) · B3 (Club, releva a B2) · D2 y F2 siguen en OpenCode con la
   API de Anthropic (T-22 y T-23), porque las cuentas Igv y Claude Code se quedaron sin sesión hasta las 19:10.
   P terminó (ver `docs/pruebas/produccion.md`).
+
+## Segunda publicación (viernes 18:04)
+
+- **Publicado de nuevo a las 18:04** con lo que llevaban los carriles (tipos de todo el proyecto sin errores y `npx vitest run pruebas shared` 12 de 12 justo antes). `/api/salud` en verde. Panel reconstruido y validado contra producción (630 KB).
+- **Arreglo de la columna:** `crearNegocio` ya no repite en el primer mensaje del dueño los enlaces que escribió en su frase (pedido de A3). Prueba nueva en `pruebas/servidor.test.ts`.
+- **Carril P (terminó 17:40):** sus 6 arreglos en `server/trabajos` y `server/db` están publicados. Reporte en `docs/pruebas/produccion.md`. Pendiente conocido: si el dueño cierra la página, sus trabajos esperan a que vuelva (no hay tarea programada).
+- **Base de datos (ojo):** la base instantánea de Neon, mientras no se reclame, tiene tope de **100 MB y 1 GB de transferencia** y caduca el lunes 14 dic ~17:40. Cada negocio completo pesa ~5.5 MB (a las 18:02 iban 13 MB con 1 negocio). Hay que reclamarla con una cuenta gratis de Neon (página de reclamo en `tmp/coordinador/db/.env`, `PUBLIC_POSTGRES_CLAIM_URL`) antes de que el dueño y los jueces prueben en serio. Usa la dirección con pooler (correcto).
+- **Agentes a las 18:03 (7 vivos):** C (T-7), H (T-14), B3 (T-21) en Club · A3 (T-18), E2 (T-16) en Equipo · D3 (T-22), F4 (T-24) en OpenCode con la API. B2, D2, F2 se detuvieron por el límite de 5 horas (cuentas Igv y Claude Code, se rellenan 19:10); F3 se cortó cuando se cerró todo sin querer.
+- **Regla para publicar:** solo el coordinador, y solo después de tipos de todo el proyecto + pruebas en verde (un carril a media edición rompe la compilación del paquete).

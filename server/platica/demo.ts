@@ -44,6 +44,8 @@ async function main() {
     for (const x of m.hilo(id, 'gerenta').slice(vistos)) {
       const extra = [
         x.botones.length ? `[${x.botones.map((b) => b.texto).join(' | ')}]` : '',
+        // Con petición, la pantalla pone su botón y "Dejar para después".
+        x.pide ? `{pide ${x.pide.tipo}: ${x.pide.texto} · Dejar para después}` : '',
         x.tarjetas.length ? `\n${x.tarjetas.map((t) => `      ▸ ${t.tipo}: ${t.titulo} — ${t.url}${t.descripcion ? ` (${t.descripcion})` : ''}`).join('\n')}` : '',
       ].join(' ');
       console.log(`${x.autor === 'dueno' ? '   DUEÑO' : 'GERENTA'}: ${x.texto} ${extra}`);

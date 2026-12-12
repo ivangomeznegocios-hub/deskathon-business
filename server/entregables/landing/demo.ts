@@ -381,7 +381,7 @@ async function correrDemo() {
     );
     console.log(`   título: «${contenidoCaso.heroe.titular}» · botón: «${contenidoCaso.heroe.ctaPrincipal}»`);
 
-    if (caso.clave === 'bici-clinica' || caso.clave === 'textiles-ordaz') {
+    if (caso.clave === 'bici-clinica' || caso.clave === 'textiles-ordaz' || caso.clave === 'sin-nombre') {
       // Liga única de los casos del encargo
       const ctxLigaCaso = arnesCaso.contextoConstruccion('liga_unica', {
         entregableId: `ent-liga-${caso.clave}`,

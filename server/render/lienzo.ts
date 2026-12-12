@@ -298,7 +298,9 @@ export async function prepararContexto(p: PeticionPlantilla): Promise<Contexto> 
   const paleta = prepararPaleta(p.kit);
   const titulos = resolverFuente(p.kit.tipografias?.titulos, 'Plus Jakarta Sans');
   const cuerpo = resolverFuenteCuerpo(p.kit.tipografias?.cuerpo);
-  const nombre = p.kit.nombre?.trim() || 'Tu negocio';
+  // Sin nombre real (vacío o el genérico "Tu negocio") la firma no escribe ningún nombre: nunca se inventa uno.
+  const nombreKit = p.kit.nombre?.trim() ?? '';
+  const nombre = /^tu negocio$/i.test(nombreKit) ? '' : nombreKit;
   const kit = p.kit;
   const hayFoto = p.foto && p.foto.byteLength > 0;
   const conocido = hayFoto ? reconocerArte(p.foto) : null;
@@ -317,7 +319,7 @@ export async function prepararContexto(p: PeticionPlantilla): Promise<Contexto> 
     cuerpo,
     interTitulo: interlineadoTitulo(titulos),
     nombre,
-    titulo: sinComillas(p.titulo?.trim() || kit.eslogan?.trim() || nombre),
+    titulo: sinComillas(p.titulo?.trim() || kit.eslogan?.trim() || nombre || ' '),
     texto: p.texto?.trim() ?? '',
     etiqueta: p.etiqueta?.trim() ?? '',
     llamada: p.llamada?.trim() ?? '',
@@ -483,6 +485,7 @@ export function firma(c: Contexto, sup: Superficie, alto: number, anchoMax: numb
     }
     return { ancho: w, alto: h, nodo: div({ alignSelf: self, flexShrink: 0 }, img(blanco ?? c.logo.color, w, h)) };
   }
+  if (!c.nombre) return { ancho: 0, alto: 0, nodo: div({ alignSelf: self, width: 0, height: 0 }) };
   const color = sup.tono === 'claro' || sup.tono === 'suave' ? asegurarContraste(c.paleta.primarioLegible, sup.fondo, 4.5) : sup.tinta;
   const aj = ajustarTexto(c.nombre, {
     familia: c.titulos.familia,

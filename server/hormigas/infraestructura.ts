@@ -495,10 +495,17 @@ function dictamenDominio(r: Revision, d: DatosInfra): Dictamen | null {
     detalle: ocupados.length ? `Ojo: ${ocupados.map((c) => c.dominio).join(', ')} ya ${ocupados.length > 1 ? 'están registrados' : 'está registrado'} por alguien.` : undefined,
     evidencias: [ev.medicion('Consulta de dominios', cita, d.candidatos.find((c) => c.fuenteUrl)?.fuenteUrl ?? null)],
     firmeza: 'firme',
-    alertas:
-      ocupados.length && libres.length === 0
-        ? [{ tipo: 'dominio_ocupado', titulo: 'Los dominios con tu nombre ya están ocupados', texto: `${ocupados.map((c) => c.dominio).join(', ')} ya están registrados. Te sugerimos otras opciones en tu ficha de dominios.` }]
-        : undefined,
+    alertas: ocupados.length
+      ? [
+          libres.length === 0
+            ? { tipo: 'dominio_ocupado', titulo: 'Los dominios con tu nombre ya están ocupados', texto: `${ocupados.map((c) => c.dominio).join(', ')} ya están registrados. Te sugerimos otras opciones en tu ficha de dominios.` }
+            : {
+                tipo: 'dominio_ocupado',
+                titulo: `${ocupados.map((c) => c.dominio).join(' y ')} ya ${ocupados.length > 1 ? 'tienen' : 'tiene'} dueño`,
+                texto: `Si no ${ocupados.length > 1 ? 'son tuyos' : 'es tuyo'}, quien escriba tu nombre así llega a otro lado: asegura ${libres[0].dominio} cuanto antes. Si sí ${ocupados.length > 1 ? 'son tuyos' : 'es tuyo'}, pásanos el enlace.`,
+              },
+        ]
+      : undefined,
   };
 }
 

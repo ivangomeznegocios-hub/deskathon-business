@@ -1,5 +1,18 @@
 # Carril F · avance
-Actualizado: 15:26
+Actualizado: 18:30 (F2)
+
+## Segunda vuelta (F2) · en curso
+- Lo que quedó a medias (`tieneNombre` en `DatosBase`) ya compila; tipos sin errores y 18/18 pruebas en verde.
+- **H-26 (negocio sin nombre):** las 12 constructoras van envueltas con `conNombreSeguro` en los `index.ts`
+  (mismos nombres exportados). Sin nombre trabajan con el provisional (lo que vende, p. ej. «Tamales ricos») y
+  nunca dicen "Tu negocio" ni "Somos Tu negocio". La semana 1 dice "Mucho gusto", la ficha de Google deja el
+  nombre como pendiente (no copiable) y lo pide, búsquedas no propone buscar el nombre, correcciones no compara un
+  nombre que no existe, a la IA se le dice "todavía no tiene nombre" (`construirResumenDatos`). Aviso suave en
+  semana 1, perfiles, usuario, historias, QR, asistentes y anuncios.
+- `usuario_sugerido` ya no truena si la IA falla (usa `generarConRespaldo`).
+- Semana 1, martes sin foto: `foto_marco` (arte del giro de E2) en vez de `fecha_horario` vacío.
+- Categoría de Google para tamales, heladería, pizzería, mariscos, antojitos.
+- Arnés: `npx tsx server/entregables/redes/demo-negocios.ts --negocio=tamales` (nuevo caso sin nombre).
 
 ## Ya funciona
 

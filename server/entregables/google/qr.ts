@@ -380,8 +380,10 @@ function construirSimulado(ctx: ContextoConstruccion, destino: string, tipoDesti
   const ligaTexto = tipoDestino === 'temporal' ? '[pega aquí el enlace de tu ficha de Google]' : destino;
   return {
     tituloTarjeta: preguntaResena(base),
-    subtituloTarjeta: `Escanea el código y cuéntalo en Google. Tu opinión ayuda muchísimo a ${base.nombre}.`,
-    mensajeWhatsapp: `¡Hola! Gracias por confiar en ${base.nombre}. Si te gustó ${loQueRecibio(base)}, ¿nos ayudas con una reseña en Google? Toma un minuto y nos ayuda mucho a que más gente nos conozca: ${ligaTexto}`,
+    subtituloTarjeta: base.tieneNombre
+      ? `Escanea el código y cuéntalo en Google. Tu opinión ayuda muchísimo a ${base.nombre}.`
+      : 'Escanea el código y cuéntalo en Google. Tu opinión nos ayuda muchísimo.',
+    mensajeWhatsapp: `¡Hola! Gracias por confiar en ${base.tieneNombre ? base.nombre : 'nosotros'}. Si te gustó ${loQueRecibio(base)}, ¿nos ayudas con una reseña en Google? Toma un minuto y nos ayuda mucho a que más gente nos conozca: ${ligaTexto}`,
     consejoCuandoPedir: 'Pídela justo cuando tu cliente te dice que le encantó, mientras lo tiene fresco.',
   };
 }

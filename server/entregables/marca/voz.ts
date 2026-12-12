@@ -75,6 +75,15 @@ const VOCES: Record<string, VozGiro> = {
     si: ['antojo', 'sazón', 'recién hechos', 'para llevar'],
     no: ['barato', 'gourmet', 'los mejores del mundo'],
   },
+  antojitos: {
+    esloganes: ['Antojitos con sabor de barrio', 'Sazón como en casa', 'Comida mexicana como debe ser'],
+    oficio: 'Preparamos antojitos y comida mexicana con sazón de casa para tu desayuno, tu comida o tu antojo.',
+    invitacion: 'Ven con hambre o pide para llevar',
+    tono: 'Alegre, casera y de antojo',
+    comoHabla: 'Habla de tú, alegre y casero, con palabras que abren el apetito. Frases cortas, como quien te atiende en su puesto o su fonda.',
+    si: ['antojo', 'sazón', 'recién hecho', 'para llevar'],
+    no: ['barato', 'gourmet', 'los mejores del mundo'],
+  },
   restaurante: {
     esloganes: ['Comida hecha con calma', 'Ven con hambre, sal contento', 'La mesa está puesta'],
     oficio: 'Cocinamos platillos para compartir en buena compañía, con sazón de casa.',
@@ -260,4 +269,53 @@ const VOZ_GENERAL: VozGiro = {
 
 export function vozDeGiro(giro: Giro | null | undefined): VozGiro {
   return (giro && VOCES[giro.clave]) || VOZ_GENERAL;
+}
+
+/**
+ * Antojitos: lo que de verdad vende, para no decirle "tacos" a quien vende tamales. Plural, si va con "unos/unas"
+ * y género (para "como debe(n) ser" y "recién hecho/a(s)").
+ */
+const PLATILLOS: { patron: RegExp; nombre: string; plural: boolean; femenino: boolean }[] = [
+  { patron: /tamal/, nombre: 'tamales', plural: true, femenino: false },
+  { patron: /torta/, nombre: 'tortas', plural: true, femenino: true },
+  { patron: /pozol/, nombre: 'pozole', plural: false, femenino: false },
+  { patron: /gordit/, nombre: 'gorditas', plural: true, femenino: true },
+  { patron: /quesadill/, nombre: 'quesadillas', plural: true, femenino: true },
+  { patron: /elote|esquite/, nombre: 'elotes', plural: true, femenino: false },
+  { patron: /\bsopes?\b/, nombre: 'sopes', plural: true, femenino: false },
+  { patron: /tlayud/, nombre: 'tlayudas', plural: true, femenino: true },
+  { patron: /pambazo/, nombre: 'pambazos', plural: true, femenino: false },
+  { patron: /chilaquil/, nombre: 'chilaquiles', plural: true, femenino: false },
+  { patron: /enchilad/, nombre: 'enchiladas', plural: true, femenino: true },
+  { patron: /flautas?\b/, nombre: 'flautas', plural: true, femenino: true },
+  { patron: /huarache/, nombre: 'huaraches', plural: true, femenino: false },
+  { patron: /menudo/, nombre: 'menudo', plural: false, femenino: false },
+  { patron: /barbacoa/, nombre: 'barbacoa', plural: false, femenino: true },
+  { patron: /tlacoyo/, nombre: 'tlacoyos', plural: true, femenino: false },
+  { patron: /\bmole\b/, nombre: 'mole', plural: false, femenino: false },
+];
+
+function normal(t: string): string {
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/**
+ * La voz del giro, afinada con lo que el negocio dice que vende (solo con palabras de sus propios datos).
+ * Hoy solo cambia en antojitos; los demás giros devuelven su voz tal cual.
+ */
+export function vozDelNegocio(giro: Giro | null | undefined, ...textos: (string | null | undefined)[]): VozGiro {
+  const voz = vozDeGiro(giro);
+  if (giro?.clave !== 'antojitos') return voz;
+  const todo = normal(textos.filter(Boolean).join(' · '));
+  const p = PLATILLOS.find((x) => x.patron.test(todo));
+  if (!p) return voz;
+  const Nombre = p.nombre[0].toUpperCase() + p.nombre.slice(1);
+  const unos = p.plural ? (p.femenino ? `unas ${p.nombre}` : `unos ${p.nombre}`) : p.nombre;
+  const recien = `recién hech${p.femenino ? 'a' : 'o'}${p.plural ? 's' : ''}`;
+  return {
+    ...voz,
+    esloganes: [`${Nombre} con sabor de barrio`, `Para el antojo, ${unos}`, `${Nombre} como debe${p.plural ? 'n' : ''} ser`],
+    oficio: `Preparamos ${p.nombre} con sazón de casa para tu desayuno, tu comida o tu antojo.`,
+    si: [p.nombre, 'sazón', recien, 'para llevar'],
+  };
 }

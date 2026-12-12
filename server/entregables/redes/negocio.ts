@@ -126,6 +126,14 @@ export function ofertaDesdeFrase(frase: string, nombre: string | null, ciudad: s
     t = t.replace(new RegExp(`\\s+(en|de)\\s+${c}\\b`, 'i'), '');
   }
   t = t.replace(/^(hola[,!.\s]*)?(yo\s+|nosotros\s+)?(soy|somos)\s+(un|una)?\s*/i, '').trim();
+  // "Nos dedicamos a…", "Me dedico a…", "Mi negocio es…", "Tengo/Tenemos un(a)…" (H-02).
+  t = t
+    .replace(/^(yo\s+|nosotros\s+)?(nos\s+dedicamos|me\s+dedico)\s+(a|al)\s+(la\s+|el\s+)?/i, '')
+    .replace(/^(mi|nuestro|nuestra)\s+(negocio|empresa|tienda|marca)\s+(es|son)\s+/i, '')
+    .replace(/^(tengo|tenemos)\s+(un|una)\s+/i, '')
+    .trim();
+  // Lugar al final en minúsculas ("en el centro", "en la colonia…"): no va en la oferta.
+  t = t.replace(/\s+en\s+(el|la|los|las)\s+(centro|colonia|barrio|mercado|zona)\b.*$/i, '').trim();
   // Cualquier "en <Lugar con mayúscula>" al final (la ciudad no va en la oferta).
   t = t.replace(/\s+en\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñü.]*(\s+(de\s+|del\s+)?[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñü.]*)*\s*[.,;!]*$/, '').trim();
   const palabras = t.split(/\s+/);
@@ -142,7 +150,11 @@ export function ofertaDesdeFrase(frase: string, nombre: string | null, ciudad: s
 
 function limpiarOferta(t: string | null | undefined): string | null {
   if (!t) return null;
-  const limpio = t.trim().replace(/\.+$/, '').replace(/\s+/g, ' ');
+  const limpio = t
+    .trim()
+    .replace(/\.+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(nos\s+dedicamos|me\s+dedico)\s+(a|al)\s+(la\s+|el\s+)?/i, '');
   if (limpio.length < 3) return null;
   const palabras = limpio.split(/\s+/);
   const primera = normalizar(palabras[0] ?? '');
@@ -528,6 +540,12 @@ const CATEGORIAS_GOOGLE: [RegExp, string][] = [
   [/bordad/, 'Servicio de bordado'],
   [/imprent|impresi/, 'Imprenta'],
   [/pastel|reposter/, 'Pastelería'],
+  [/tamal/, 'Tienda de tamales'],
+  [/helad|paleter/, 'Heladería'],
+  [/pizz/, 'Pizzería'],
+  [/hamburg/, 'Restaurante de hamburguesas'],
+  [/marisc/, 'Marisquería'],
+  [/birria|pozole|antojit|gordita|quesadill|fonda|elote/, 'Restaurante de comida mexicana'],
   [/panad/, 'Panadería'],
   [/taco|taquer/, 'Taquería'],
   [/cafeter|\bcafe\b/, 'Cafetería'],
@@ -567,6 +585,12 @@ export function categoriaGoogleSugerida(ctx: ContextoConstruccion, base: DatosBa
   for (const [re, cat] of CATEGORIAS_GOOGLE) if (re.test(g)) return { categoria: cat, deSuFicha: false };
   const giro = ctx.negocio.giro?.trim();
   if (giro && giro.length <= 40) return { categoria: capitalizar(giro), deSuFicha: false };
+  // Sin nombre, lo que vende ya es el nombre provisional: la categoría sale del tipo de negocio.
+  const porTipo: Partial<Record<Arquetipo, string>> = {
+    comida: 'Tienda de alimentos', belleza: 'Salón de belleza', salud: 'Consultorio', servicio: 'Servicio de reparación',
+    educacion: 'Escuela', tienda: 'Tienda',
+  };
+  if (!base.tieneNombre && porTipo[base.arquetipo]) return { categoria: porTipo[base.arquetipo] as string, deSuFicha: false };
   return { categoria: ofertaBreve(base, 40), deSuFicha: false };
 }
 

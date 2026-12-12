@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Activo, BotonRapido, ClaveHormiga, MensajeVisible, TarjetaVerificacion } from '../../shared/contrato';
 import type { HerramientaIA, MensajeIA, OpcionesAgente, ParteIA } from '../ia/tipos';
 import type { Nucleo, Orquesta } from '../tipos';
-import { revisarTexto } from './reglas';
+import { avisoTrato, revisarTexto, tratoConNombreDelNegocio } from './reglas';
 
 /** Lo que la plática necesita del coordinador. En pruebas se cambia por uno en memoria. */
 export interface Deps {
@@ -206,6 +206,12 @@ export function herramientaDecir(o: OpcionesDecir): HerramientaIA {
       }
       const problema = revisarTexto(e.texto);
       if (problema) throw new Error(problema);
+      // No sabemos cómo se llama el dueño: no se le dice "Lupita" porque su negocio sea "Dulce Lupita".
+      const negocio = await Promise.resolve()
+        .then(() => o.deps.nucleo.leerNegocio(o.negocioId))
+        .catch(() => null);
+      const trato = tratoConNombreDelNegocio(e.texto, negocio?.nombre);
+      if (trato) throw new Error(avisoTrato(trato));
       let botones: BotonRapido[] = (e.botones ?? []).map((bt) => ({ valor: bt.valor.trim(), texto: bt.texto.trim() }));
       // Sin botones repetidos (la pantalla los usa como llave).
       botones = botones.filter((bt, i) => botones.findIndex((x) => x.valor === bt.valor || x.texto.toLowerCase() === bt.texto.toLowerCase()) === i);

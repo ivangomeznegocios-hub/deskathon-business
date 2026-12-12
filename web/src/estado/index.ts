@@ -329,9 +329,26 @@ async function intentar(hacer: () => Promise<unknown>): Promise<void> {
 }
 
 async function bajar(ruta: string): Promise<Blob> {
+  // Un archivo que ya viene dentro de la página (`data:`, como en la demostración) se convierte aquí mismo:
+  // dentro del panel de Deska no se puede pedir por red.
+  if (ruta.startsWith('data:')) return datosABlob(ruta);
   const respuesta = await fetch(urlPropia(ruta));
   if (!respuesta.ok) throw new Error('No pudimos bajar uno de tus archivos. Vuelve a intentar.');
   return respuesta.blob();
+}
+
+function datosABlob(url: string): Blob {
+  const coma = url.indexOf(',');
+  const cabeza = url.slice(5, coma);
+  const datos = url.slice(coma + 1);
+  const tipo = cabeza.split(';')[0] || 'text/plain';
+  if (/;base64/i.test(cabeza)) {
+    const binario = atob(datos);
+    const bytes = new Uint8Array(binario.length);
+    for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+    return new Blob([bytes], { type: tipo });
+  }
+  return new Blob([decodeURIComponent(datos)], { type: tipo });
 }
 
 function nombreDeArchivo(texto: string): string {

@@ -4,8 +4,9 @@ import { crearArnes } from '../../arnes';
 import { kitNeutro, mezclarKit } from '../../nucleo/kit';
 import { contraste } from '../../render';
 import type { ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
+import { giroDe } from '../../render/giros';
 import { CONSTRUCTORAS_MARCA } from '.';
-import { partesInstruccion } from './apoyo';
+import { partesInstruccion, resumenNegocioConfirmado } from './apoyo';
 import type { ConceptoLogo } from './logo';
 
 function arnesBici() {
@@ -120,4 +121,75 @@ describe('Marca · segunda vuelta (E2)', () => {
     expect(delDueno.kit!.colores!.primario).toBe(neutra.colores.primario);
     expect(delDueno.kit!.tipografias!.titulos).not.toBe(delDueno.kit!.tipografias!.cuerpo);
   }, 60_000);
+
+  it('H-37 y H-26: "Vendo tamales ricos" sin nombre: textos de tamales (no de tacos) y nunca "Tu negocio"', async () => {
+    expect(giroDe('Tamales').clave).toBe('antojitos');
+    expect(giroDe('Tacos al pastor').clave).toBe('taqueria');
+    expect(giroDe('Vendo tortas ahogadas').clave).toBe('antojitos');
+
+    const tamales = crearArnes({
+      carpeta: 'E2/test-tamales',
+      lecturas: {},
+      kit: kitNeutro(null),
+      negocio: { id: 'test-tamales', slug: 'tamales', nombre: null, giro: 'Tamales', frase: 'Vendo tamales ricos', ciudad: null, whatsapp: null, perfil: { queVende: 'tamales ricos' } },
+    });
+    const ctx = (tipo: Parameters<typeof tamales.contextoConstruccion>[0], kit: KitMarca) => ({ ...tamales.contextoConstruccion(tipo, { kit }), hallazgos: [] });
+    let kit: KitMarca = kitNeutro(null);
+    const pal = await CONSTRUCTORAS_MARCA.paleta!(ctx('paleta', kit));
+    kit = mezclarKit(kit, pal.kit);
+    expect(kit.nombre).toBe('Tu negocio'); // el nombre provisional nunca se guarda en la marca
+    const tex = await CONSTRUCTORAS_MARCA.textos_marca!(ctx('textos_marca', kit));
+    kit = mezclarKit(kit, tex.kit);
+    expect(kit.eslogan ?? '').toMatch(/tamal/i);
+    expect(textoDe(tex)).not.toMatch(/\btacos?\b/i);
+    const man = await CONSTRUCTORAS_MARCA.manual_marca!(ctx('manual_marca', kit));
+    const reg = await CONSTRUCTORAS_MARCA.pasos_registro!(ctx('pasos_registro', kit));
+    const pla = await CONSTRUCTORAS_MARCA.plantillas!(ctx('plantillas', kit));
+    expect(man.archivos.length).toBe(0);
+    expect(reg.archivos[0].nombre).toBe('pasos-registro-impi.txt');
+    for (const r of [pal, tex, man, reg, pla]) {
+      expect(textoDe(r)).not.toContain('Tu negocio');
+      expect(r.archivos.map((a) => a.nombre).join(' ')).not.toContain('tu-negocio');
+    }
+    for (const r of [pal, tex, pla]) expect(textoDe(r)).toContain('«Tamales ricos»');
+  }, 90_000);
+
+  it('Ficha de Google ajena (hallada por parecido de nombre): ni su reseña, ni su horario, ni su dirección', async () => {
+    const ajena = {
+      url: 'https://maps.google.com/?cid=999',
+      placeId: 'otro-lugar',
+      nombre: 'dulce lupita',
+      categoria: 'Tienda de alimentación',
+      direccion: 'C. 77 #34, Col. Puebla, Venustiano Carranza, 15020, CDMX',
+      telefono: '55 5555 0000',
+      horario: ['Lunes a sábado de 9:00 a 20:00'],
+      descripcion: null,
+      sitioWeb: null,
+      calificacion: 4.8,
+      totalResenas: 12,
+      fotos: 3,
+      resenas: [{ autor: 'Alguien', estrellas: 5, texto: 'La mejor tienda de la colonia, todo muy rico.', fecha: null, respondida: false, respuesta: null }],
+      comoSeLeyo: 'lector' as const,
+      leidoEn: '2026-12-11T20:00:00.000Z',
+      busqueda: 'Dulce Lupita Puebla',
+    };
+    const arnes = crearArnes({
+      carpeta: 'E2/test-ficha-ajena',
+      lecturas: { google: ajena },
+      kit: kitNeutro('Dulce Lupita'),
+      negocio: {
+        id: 'test-ajena', slug: 'dulce-lupita', nombre: 'Dulce Lupita', giro: 'Pastelería', frase: 'Hago pasteles en Puebla, se llama Dulce Lupita',
+        ciudad: 'Puebla', whatsapp: null,
+        perfil: { atiendeEnZona: true, direccion: ajena.direccion, horario: ajena.horario.join(' ') },
+      },
+    });
+    const ctx = (tipo: Parameters<typeof arnes.contextoConstruccion>[0]) => ({ ...arnes.contextoConstruccion(tipo, { kit: kitNeutro('Dulce Lupita') }), activos: [], hallazgos: [] });
+    const pla = await CONSTRUCTORAS_MARCA.plantillas!(ctx('plantillas'));
+    expect(pla.archivos.some((a) => a.nombre.includes('opinion'))).toBe(false);
+    expect(pla.archivos.some((a) => a.nombre.includes('horario'))).toBe(false);
+    const tex = await CONSTRUCTORAS_MARCA.textos_marca!(ctx('textos_marca'));
+    expect(textoDe(tex)).not.toMatch(/CDMX|C\. 77|Venustiano/);
+    expect(resumenNegocioConfirmado(ctx('textos_marca'))).not.toMatch(/CDMX|Tienda de alimentaci|Horario confirmado/);
+  }, 60_000);
 });
+

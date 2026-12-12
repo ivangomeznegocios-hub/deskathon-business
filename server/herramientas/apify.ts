@@ -131,6 +131,34 @@ function guardarEnDisco(clave: string, actor: string, entrada: Record<string, un
   }
 }
 
+/**
+ * ¿El lector contestó que la corrida se pasó de tiempo (o se cortó)? Y su identificador, para rescatar lo ya leído.
+ * Apify contesta: { error: { type: 'run-failed', message: 'Actor run did not succeed (run ID: X, status: TIMED-OUT)' } }.
+ */
+export function corridaVencida(respuesta: string): { vencida: boolean; corrida: string | null } {
+  const vencida = /TIMED-OUT|ABORTED|timed out/i.test(respuesta);
+  return { vencida, corrida: vencida ? (/run ID:\s*([A-Za-z0-9]+)/i.exec(respuesta)?.[1] ?? null) : null };
+}
+
+/** Lo que dejó guardado una corrida (aunque no haya terminado). null si no se pudo bajar. */
+export async function itemsDeCorrida<T>(corrida: string, token: string, maxItems?: number): Promise<T[] | null> {
+  if (!/^[A-Za-z0-9]+$/.test(corrida)) return null;
+  const params = new URLSearchParams({ clean: '1', format: 'json' });
+  if (maxItems) params.set('limit', String(maxItems));
+  const r = await traer(`https://api.apify.com/v2/actor-runs/${corrida}/dataset/items?${params}`, {
+    tiempoMs: 10_000,
+    maxBytes: 10_000_000,
+    cabeceras: { authorization: `Bearer ${token}`, accept: 'application/json' },
+  });
+  if (!r.ok || r.estado >= 400) return null;
+  try {
+    const dato = JSON.parse(decodificar(r)) as unknown;
+    return Array.isArray(dato) ? (dato as T[]) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function unaCorrida<T>(
   actor: string,
   entrada: Record<string, unknown>,
@@ -160,7 +188,19 @@ async function unaCorrida<T>(
   if (r.estado >= 400 || !Array.isArray(dato)) {
     const err = (dato as { error?: { type?: string; message?: string } } | null)?.error;
     const todo = `${err?.type ?? `estado ${r.estado}`} ${err?.message ?? ''}`;
+    // Para saber la causa después (H-36): qué contestó el lector. Nunca lleva la llave.
+    console.warn(`[apify] ${actor}: ${todo.trim().slice(0, 220)}`);
     if (/memory|concurrent/i.test(todo)) return { ok: false, motivo: 'El lector está ocupado con otras lecturas.', ocupado: true };
+    // Si la corrida se pasó de tiempo, lo que alcanzó a leer sí sirve (p. ej. la ficha que ya había encontrado).
+    const vencida = corridaVencida(todo);
+    if (vencida.vencida) {
+      const parcial = vencida.corrida ? await itemsDeCorrida<T>(vencida.corrida, token, maxItems) : null;
+      if (parcial?.length) {
+        console.warn(`[apify] ${actor}: se rescataron ${parcial.length} resultado(s) de la corrida que se pasó de tiempo.`);
+        return { ok: true, items: parcial };
+      }
+      return { ok: false, motivo: 'El lector tardó demasiado.' };
+    }
     if (err?.type === 'max-total-charge-usd-below-minimum') {
       const minimo = Number(/\$\s*([\d.]+)/.exec(err.message ?? '')?.[1]);
       return { ok: false, motivo: 'El lector no aceptó el tope de cobro.', minimoUsd: Number.isFinite(minimo) && minimo > 0 ? minimo : undefined };
@@ -601,7 +641,9 @@ export async function buscarFichas(
     ACTORES.googleMaps,
     url
       ? { ...base, startUrls: [{ url }], maxCrawledPlacesPerSearch: 1 }
-      : { ...base, searchStringsArray: [busqueda], maxCrawledPlacesPerSearch: cuantas, countryCode: 'mx' },
+      : // Sin countryCode: con él, si hay menos fichas que las pedidas, el lector barre todo el país (90 búsquedas)
+        // hasta pasarse de tiempo (H-36, 11 dic 2026). La ciudad ya va en la búsqueda.
+        { ...base, searchStringsArray: [busqueda], maxCrawledPlacesPerSearch: cuantas },
     { tiempoMs: o.tiempoMs ?? 85_000, maxItems: cuantas },
   );
   if (!r.ok) return { fichas: [], motivo: r.motivo };

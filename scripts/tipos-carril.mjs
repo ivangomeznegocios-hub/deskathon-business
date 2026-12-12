@@ -6,6 +6,8 @@
  * Así el trabajo a medias de otro carril no te estorba.
  */
 import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { tomarTurno } from './turno.mjs';
 
 const carpetas = process.argv.slice(2).map((c) => c.replace(/\\/g, '/').replace(/\/$/, ''));
 if (carpetas.length === 0) {
@@ -13,7 +15,20 @@ if (carpetas.length === 0) {
   process.exit(2);
 }
 
-const r = spawnSync('npx', ['tsc', '--noEmit', '--pretty', 'false'], { encoding: 'utf8', shell: true });
+// Una sola revisión de tipos a la vez en toda la máquina (cada una usa cientos de MB; ver scripts/turno.mjs).
+// Con turno, además, es incremental: solo vuelve a revisar lo que cambió desde la última vez.
+const turno = await tomarTurno('tipos', 1, { esperaMs: 100_000, caducaMs: 4 * 60_000 });
+const incremental = [];
+if (turno.conTurno) {
+  try {
+    mkdirSync('tmp/tipos', { recursive: true });
+    incremental.push('--incremental', '--tsBuildInfoFile', 'tmp/tipos/tsbuildinfo');
+  } catch {
+    /* sin carpeta temporal: revisión completa */
+  }
+}
+const r = spawnSync('npx', ['tsc', '--noEmit', '--pretty', 'false', ...incremental], { encoding: 'utf8', shell: true });
+turno.soltar();
 const lineas = `${r.stdout ?? ''}${r.stderr ?? ''}`.split(/\r?\n/);
 
 const mias = [];

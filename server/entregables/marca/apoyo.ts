@@ -8,6 +8,7 @@ import { normalizarHex, oscurecer, sanearColoresKit, textoSobre } from '../../re
 import { resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
 import { GIRO_GENERAL, giroSeguroDe, type Giro } from '../../render/giros';
 import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
+import { vozDelNegocio, type VozGiro } from './voz';
 
 export const REGLAS_MARCA_COMUNES = [
   'Escribe en español de México, de tú, claro, cercano y sin tecnicismos.',
@@ -27,8 +28,78 @@ export function slugificar(texto: string): string {
   return base || 'mi-negocio';
 }
 
+/**
+ * El nombre para mostrar: el real o, si todavía no tiene, uno provisional con lo que vende ("Tamales ricos"),
+ * igual que Redes y Página. Nunca "Tu negocio" como si fuera su nombre. El provisional NO se guarda en la marca.
+ */
 export function nombreNegocio(ctx: ContextoConstruccion): string {
-  return nombreReal(ctx) || 'Tu negocio';
+  return nombreReal(ctx) ?? nombreProvisional(ctx);
+}
+
+/** Lo que vende, corto (máx. 30 letras y sin cortar palabras), para usarlo mientras no hay nombre. */
+export function nombreProvisional(ctx: ContextoConstruccion): string {
+  const que = queHaceNegocio(ctx);
+  if (!que) return 'Nuestro negocio';
+  if (que.length <= 30) return que;
+  const corte = que.slice(0, 30);
+  const espacio = corte.lastIndexOf(' ');
+  return (espacio > 12 ? corte.slice(0, espacio) : corte).replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por)$/i, '').trim();
+}
+
+/** La marca con el nombre para mostrar (para dibujar; nunca para guardarla). */
+export function kitParaMostrar(ctx: ContextoConstruccion, kit: KitMarca = ctx.kit): KitMarca {
+  return nombreReal(ctx) ? kit : { ...kit, nombre: nombreProvisional(ctx) };
+}
+
+/** Aviso amable cuando se trabajó con un nombre provisional (el mismo que usa Redes). */
+export function avisoSinNombre(ctx: ContextoConstruccion): { tipo: 'aviso'; tono: 'info'; texto: string }[] {
+  if (nombreReal(ctx)) return [];
+  return [
+    {
+      tipo: 'aviso',
+      tono: 'info',
+      texto: `Todavía no le pones nombre a tu negocio, así que mientras usé «${nombreProvisional(ctx)}». En cuanto me digas cómo se llama, toca "Hazlo de nuevo" y lo cambio en todo.`,
+    },
+  ];
+}
+
+/** La pregunta del nombre (la misma del logo): sin nombre no se dibuja logo, manual ni registro. */
+export const PREGUNTA_NOMBRE = {
+  texto: '¿Cómo se llama tu negocio? Con eso te dibujo tu logo y te armo lo que lleva tu nombre. Si todavía no tiene nombre, no pasa nada: lo dejamos para después.',
+  pide: { tipo: 'dato' as const, texto: 'El nombre de tu negocio' },
+};
+
+/**
+ * ¿La ficha de Google que se leyó es de verdad de este negocio? Sí si vino de un enlace de Maps confirmado o de una
+ * captura del dueño. Una ficha hallada solo por parecido de nombre NO cuenta: puede ser de otro negocio y otra ciudad.
+ */
+export function fichaGoogleConfirmada(ctx: ContextoConstruccion): boolean {
+  const g = ctx.lecturas.google as (NonNullable<ContextoConstruccion['lecturas']['google']> & { busqueda?: string | null }) | undefined;
+  if (!g) return false;
+  if (g.comoSeLeyo === 'captura') return true;
+  const confirmados = ctx.activos.filter((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
+  if (confirmados.length === 0) return false;
+  const sinBarra = (u: string) => u.trim().replace(/\/+$/, '');
+  return !g.busqueda || confirmados.some((a) => sinBarra(a.url) === sinBarra(g.url));
+}
+
+const compacto = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/**
+ * Dirección, horario o teléfono del perfil, salvo que se hayan copiado de una ficha de Google que no es suya
+ * (entonces no se usan: nunca se escribe una dirección u horario ajenos).
+ */
+export function datoPropio(ctx: ContextoConstruccion, campo: 'direccion' | 'horario' | 'telefono'): string | null {
+  const valor = ctx.negocio.perfil?.[campo]?.trim();
+  if (!valor) return null;
+  const g = ctx.lecturas.google;
+  if (!g || fichaGoogleConfirmada(ctx)) return valor;
+  const deFicha = campo === 'horario' ? (g.horario ?? []).join(' ') : (g[campo] ?? '');
+  const a = campo === 'telefono' ? valor.replace(/\D/g, '').slice(-10) : compacto(valor);
+  const b = campo === 'telefono' ? deFicha.replace(/\D/g, '').slice(-10) : compacto(deFicha);
+  if (!a || !b) return valor;
+  const igual = a === b || (a.length >= 8 && b.includes(a)) || (b.length >= 8 && a.includes(b));
+  return igual ? null : valor;
 }
 
 /** El nombre que dio el dueño, o null si todavía no tiene (nunca "Tu negocio"). */
@@ -42,9 +113,15 @@ export function giroDelNegocio(ctx: ContextoConstruccion): Giro {
   const n = ctx.negocio;
   return (
     giroSeguroDe(n.giro, n.perfil?.queVende, n.frase, ctx.kit.estiloVisual, n.nombre) ??
-    giroSeguroDe(ctx.lecturas.google?.categoria, ctx.lecturas.instagram?.descripcion, ctx.lecturas.facebook?.descripcion) ??
+    giroSeguroDe(fichaGoogleConfirmada(ctx) ? ctx.lecturas.google?.categoria : null, ctx.lecturas.instagram?.descripcion, ctx.lecturas.facebook?.descripcion) ??
     GIRO_GENERAL
   );
+}
+
+/** La voz del giro afinada con lo que el negocio dice que vende (p. ej. tamales y no tacos). */
+export function vozNegocio(ctx: ContextoConstruccion): VozGiro {
+  const n = ctx.negocio;
+  return vozDelNegocio(giroDelNegocio(ctx), n.perfil?.queVende, n.giro, n.frase, ...(n.perfil?.productos ?? []).map((p) => p.nombre));
 }
 
 /**
@@ -103,8 +180,10 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   if (n.ciudad) lineas.push(`Ciudad: ${n.ciudad}`);
   if (p.queVende) lineas.push(`Qué vende: ${p.queVende}`);
   if (p.publico) lineas.push(`Público: ${p.publico}`);
-  if (p.direccion) lineas.push(`Dirección confirmada: ${p.direccion}`);
-  if (p.horario) lineas.push(`Horario confirmado: ${p.horario}`);
+  const direccion = datoPropio(ctx, 'direccion');
+  const horario = datoPropio(ctx, 'horario');
+  if (direccion) lineas.push(`Dirección confirmada: ${direccion}`);
+  if (horario) lineas.push(`Horario confirmado: ${horario}`);
   if (n.whatsapp) lineas.push(`WhatsApp confirmado: sí`);
   const estiloVisual = p.marca?.estiloVisual || ctx.kit.estiloVisual;
   if (estiloVisual) {
@@ -123,7 +202,7 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   if (ig?.descripcion) lineas.push(`Descripción actual en Instagram: ${ig.descripcion}`);
   const fb = ctx.lecturas.facebook;
   if (fb?.descripcion) lineas.push(`Descripción actual en Facebook: ${fb.descripcion}`);
-  const google = ctx.lecturas.google;
+  const google = fichaGoogleConfirmada(ctx) ? ctx.lecturas.google : undefined;
   if (google?.categoria) lineas.push(`Categoría en Google: ${google.categoria}`);
   if (google?.descripcion) lineas.push(`Descripción en Google: ${google.descripcion}`);
   const sitio = ctx.lecturas.sitio;

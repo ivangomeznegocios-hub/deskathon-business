@@ -585,7 +585,7 @@ export function revisarDecisiones(decisiones: DecisionHormiga[], negocio: FilaNe
 /* ───────────── Tono ───────────── */
 
 /** Palabras que nunca deben verse en pantalla. */
-const PROHIBIDAS = /\b(scraping|prompts?|pipelines?|api|apis|deploy|tokens?|backend|render|renderizar|bugs?|error 500|landing page|seo|engagement|cta)\b/i;
+const PROHIBIDAS = /\b(scraping|prompts?|pipelines?|api|apis|deploy|tokens?|backend|render|renderizar|bugs?|error 500|landing page|seo|engagement|cta|hex|hexadecimal|rgb|cmyk)\b/i;
 
 /** Revisa un texto para el dueño. Devuelve el problema o null. */
 export function revisarTexto(texto: string): string | null {
@@ -596,6 +596,50 @@ export function revisarTexto(texto: string): string | null {
   const preguntas = (t.match(/\?/g) ?? []).length;
   if (preguntas > 1) return 'Haz solo UNA pregunta por mensaje. Deja las demás para después.';
   return null;
+}
+
+/** Palabras del nombre del negocio que no sirven para llamar a alguien. */
+const NO_SON_NOMBRE = new Set(['la', 'el', 'los', 'las', 'lo', 'de', 'del', 'y', 'e', 'en', 'mi', 'tu', 'su', 'al', 'con', 'por', 'para', 'the', 'and', '&']);
+
+const INTERJECCION = '(?:[Hh]ola|[Gg]racias|[Mm]uchas gracias|[Ff]elicidades|[Ll]isto|[Pp]erfecto|[Bb]ienvenid[oa]|[Qq]u[eé] gusto)';
+
+/**
+ * ¿Le habla al dueño por un nombre sacado del de su negocio? ("¡Lupita, qué gusto!" con "Dulce Lupita").
+ * No sabemos cómo se llama el dueño: el nombre del negocio no es el suyo. Devuelve el nombre usado o null.
+ * El nombre completo del negocio sí se vale ("¡Felicidades, Dulce Lupita!": le habla al negocio).
+ */
+export function tratoConNombreDelNegocio(texto: string, nombreNegocio: string | null | undefined): string | null {
+  const palabras = (nombreNegocio ?? '')
+    .replace(/["“”«»'’()]/g, ' ')
+    .split(/\s+/)
+    .map((p) => p.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''))
+    .filter(Boolean);
+  if (palabras.length < 2) return null;
+  const candidatos: string[] = [];
+  for (let i = 0; i < palabras.length; i++) {
+    for (let j = i + 1; j <= palabras.length; j++) {
+      if (i === 0 && j === palabras.length) continue; // el nombre completo sí se vale
+      const trozo = palabras.slice(i, j);
+      if (NO_SON_NOMBRE.has(trozo[0].toLowerCase()) || NO_SON_NOMBRE.has(trozo.at(-1)!.toLowerCase())) continue;
+      const nombre = trozo.join(' ');
+      if (nombre.length >= 3 && /^\p{Lu}/u.test(nombre)) candidatos.push(nombre);
+    }
+  }
+  if (!candidatos.length) return null;
+  const alternativas = candidatos
+    .sort((a, b) => b.length - a.length)
+    .map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'))
+    .join('|');
+  // Al empezar una frase o tras un saludo ("¡Lupita, …", "Hola Lupita, …") o al final tras coma ("Gracias, Lupita.").
+  const inicio = new RegExp(`(?:^|[¡!.?…]\\s*|\\b${INTERJECCION}\\s*,?\\s+)(${alternativas})\\s*[,!]`, 'u');
+  const final = new RegExp(`,\\s*(${alternativas})\\s*(?:[!.?,…]|$)`, 'u');
+  const m = inicio.exec(texto.trim()) ?? final.exec(texto.trim());
+  return m ? m[1].replace(/\s+/g, ' ') : null;
+}
+
+/** El aviso para la IA cuando le habla al dueño por un nombre que no es el suyo. */
+export function avisoTrato(nombre: string): string {
+  return `No sabes cómo se llama el dueño: "${nombre}" es parte del nombre de su negocio, no su nombre. Escríbelo sin llamarlo por un nombre.`;
 }
 
 /** Temas que no tocan las hormiguitas: se anotan para el asesor. */

@@ -26,7 +26,7 @@ import {
   type Deps,
 } from './comun';
 import { enlacesEnTexto, plano, revisarDatos, siNo, textoSospechoso } from './datos';
-import { FUERA_DE_ALCANCE, datosDePaso, esParaDespues, revisarTexto, temaParaAsesor } from './reglas';
+import { FUERA_DE_ALCANCE, datosDePaso, esParaDespues, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
 
 /* ═══════════════════════════ Instrucciones (fijas por rama) ═══════════════════════════ */
 
@@ -66,7 +66,7 @@ Cada turno recibes un bloque <turno> con los datos confirmados del negocio, tus 
 </como_llega_cada_turno>
 
 <tono>
-Español de México, de tú, cálido y breve: 1 a 3 frases, máximo una pregunta por mensaje. Sin regaños, sin presión, sin tecnicismos (nunca: scraping, prompt, pipeline, API, deploy, token, backend, render, bug, landing, SEO). Todo se puede dejar para después. Nada se publica ni se conecta sin que el dueño lo apruebe con su botón: tú no publicas nada.
+Español de México, de tú, cálido y breve: 1 a 3 frases, máximo una pregunta por mensaje. Sin regaños, sin presión, sin tecnicismos (nunca: scraping, prompt, pipeline, API, deploy, token, backend, render, bug, landing, SEO). No sabes cómo se llama el dueño: no le hables por un nombre (el de su negocio no es el suyo). Todo se puede dejar para después. Nada se publica ni se conecta sin que el dueño lo apruebe con su botón: tú no publicas nada.
 </tono>
 
 Cada turno termina con UNA llamada a decirle_al_dueno. No escribas texto fuera de las herramientas: el dueño no lo ve.`;
@@ -437,7 +437,8 @@ export async function turnoHormiga(deps: Deps, trabajo: Trabajo, entorno: Entorn
     entorno.bitacora(`platica:${rama}: ${r.paro} · ${r.uso.modelo} · US$${r.uso.dolares} · ${Math.round(r.uso.ms / 1000)} s`);
     if (dichos.length === 0) {
       const texto = r.texto.trim();
-      await nucleo.decir(id, rama, { texto: texto && !revisarTexto(texto) && r.paro === 'fin' ? texto.slice(0, 700) : '¡Va! Lo tomo en cuenta.' });
+      const sirve = texto && !revisarTexto(texto) && !tratoConNombreDelNegocio(texto, negocio.nombre) && r.paro === 'fin';
+      await nucleo.decir(id, rama, { texto: sirve ? texto.slice(0, 700) : '¡Va! Lo tomo en cuenta.' });
     }
   } catch (e) {
     entorno.bitacora(`platica:${rama}: la IA falló; contesto con el guion`, { error: (e as Error).message });

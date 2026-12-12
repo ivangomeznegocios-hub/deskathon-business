@@ -17,6 +17,6 @@ export const CONSTRUCTORAS_REDES: Partial<Record<TipoEntregable, Constructora>> 
   recomendacion_redes: conNombreSeguro(construirRecomendacionRedes, { aviso: false }),
   semana1: conNombreSeguro(construirSemana1),
   perfiles_redes: conNombreSeguro(construirPerfilesRedes),
-  usuario_sugerido: conNombreSeguro(construirUsuarioSugerido, { aviso: false }),
+  usuario_sugerido: conNombreSeguro(construirUsuarioSugerido),
   historias_guiones: conNombreSeguro(construirHistoriasGuiones),
 };

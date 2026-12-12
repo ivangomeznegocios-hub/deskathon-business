@@ -10,6 +10,7 @@ import type { Constructora, ContextoConstruccion } from '../../tipos';
 import {
   REGLAS_COMUNES_F,
   construirResumenDatos,
+  esContextoSinNombre,
   formatearTelefonoMx,
   guardarArchivoTexto,
   nombreNegocio,
@@ -44,6 +45,11 @@ interface ObservacionReal {
   distinto: boolean;
 }
 
+/** El nombre que dio el dueño, o null si todavía no tiene (el provisional no es un dato que comparar). */
+function nombreConfirmado(ctx: ContextoConstruccion): string | null {
+  return esContextoSinNombre(ctx) ? null : nombreNegocio(ctx);
+}
+
 function normalizarTelefono(t: string): string {
   const d = t.replace(/\D/g, '');
   return d.length > 10 ? d.slice(-10) : d;
@@ -76,7 +82,8 @@ function analizarFuentesReales(ctx: ContextoConstruccion): {
 
   // 1. Nombre
   const nombres: { fuente: string; valor: string }[] = [];
-  if (ctx.negocio.nombre) nombres.push({ fuente: 'Lo que nos dijiste', valor: ctx.negocio.nombre });
+  const propio = nombreConfirmado(ctx);
+  if (propio && ctx.negocio.nombre) nombres.push({ fuente: 'Lo que nos dijiste', valor: ctx.negocio.nombre });
   if (g?.nombre) nombres.push({ fuente: 'Google Maps', valor: g.nombre });
   for (const p of perfiles) {
     if (p.nombre) nombres.push({ fuente: nombreRed(p.red), valor: p.nombre });
@@ -158,7 +165,9 @@ function analizarFuentesReales(ctx: ContextoConstruccion): {
 }
 
 function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): DatoCorrecciones {
-  const nombre = nombreNegocio(ctx);
+  const propio = nombreConfirmado(ctx);
+  const nombre = propio ?? 'el nombre que elijas';
+  const deNombre = propio ? `de ${propio}` : 'de tu negocio';
   const destino = urlPrincipalNegocio(ctx);
   const filas: DatoCorrecciones['filas'] = [];
 
@@ -201,12 +210,14 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
 
   if (filas.length === 0) {
     return {
-      resumen: `Los datos públicos que pudimos leer de ${nombre} coinciden bien entre sí. Mantén siempre los mismos datos cada vez que cambies de horario o teléfono.`,
+      resumen: `Los datos públicos que pudimos leer ${deNombre} coinciden bien entre sí. Mantén siempre los mismos datos cada vez que cambies de horario o teléfono.`,
       filas: [
         {
           dato: 'Nombre y contacto',
           dondeEstaDistinto: 'Sin diferencias encontradas en lo leído',
-          comoDebeQuedar: `Conserva siempre "${nombre}" y tu mismo contacto en Google, redes y página`,
+          comoDebeQuedar: propio
+            ? `Conserva siempre "${propio}" y tu mismo contacto en Google, redes y página`
+            : 'Cuando elijas tu nombre, escríbelo igual en Google, redes y página, con tu mismo contacto',
         },
       ],
       pasos: [
@@ -219,7 +230,7 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
   }
 
   return {
-    resumen: `Encontré ${filas.length === 1 ? 'un dato' : `${filas.length} datos`} de ${nombre} que ${filas.length === 1 ? 'está distinto o incompleto' : 'están distintos o incompletos'} entre tus canales. Dejarlos iguales evita que un cliente marque a un número equivocado o piense que estás cerrado.`,
+    resumen: `Encontré ${filas.length === 1 ? 'un dato' : `${filas.length} datos`} ${deNombre} que ${filas.length === 1 ? 'está distinto o incompleto' : 'están distintos o incompletos'} entre tus canales. Dejarlos iguales evita que un cliente marque a un número equivocado o piense que estás cerrado.`,
     filas,
     pasos: [
       {
@@ -237,7 +248,8 @@ function construirSimulado(ctx: ContextoConstruccion, obs: ObservacionReal[]): D
 export const construirTablaCorrecciones: Constructora = async (ctx) => {
   await ctx.avance('Comparando tus datos en internet…', 0.25);
 
-  const nombre = nombreNegocio(ctx);
+  const propio = nombreConfirmado(ctx);
+  const nombre = propio ?? 'tu negocio';
   const analisis = analizarFuentesReales(ctx);
 
   // Caso sin lecturas públicas ni hallazgos de discrepancia
@@ -246,7 +258,9 @@ export const construirTablaCorrecciones: Constructora = async (ctx) => {
     const tel = formatearTelefonoMx(ctx.negocio.perfil.telefono || ctx.negocio.whatsapp || null);
     const enlace = urlPrincipalNegocio(ctx);
     const filasBase: [string, string, string][] = [
-      ['Nombre del negocio', 'Todavía no hay perfiles que comparar', nombre],
+      propio
+        ? ['Nombre del negocio', 'Todavía no hay perfiles que comparar', propio]
+        : ['Nombre del negocio', 'Falta', 'Pendiente: cuando elijas el nombre, escríbelo igual en todos lados'],
       ['Teléfono / WhatsApp', tel ? 'Confirmado por ti' : 'Falta', tel || 'Pendiente: el número que quieras que vea la gente'],
       [
         'Dirección / zona',
@@ -258,7 +272,7 @@ export const construirTablaCorrecciones: Constructora = async (ctx) => {
     ];
 
     const txt = [
-      `DATOS IGUALES EN TODOS LADOS — ${nombre.toUpperCase()}`,
+      `DATOS IGUALES EN TODOS LADOS${propio ? ` — ${propio.toUpperCase()}` : ''}`,
       '='.repeat(54),
       '',
       'Todavía no pudimos leer perfiles públicos o ficha de Google para comparar.',
@@ -361,7 +375,7 @@ ${REGLAS_COMUNES_F}`;
   await ctx.avance('Armando tu tabla de correcciones…', 0.8);
 
   const txt = [
-    `QUÉ CORREGIR Y DÓNDE — ${nombre.toUpperCase()}`,
+    `QUÉ CORREGIR Y DÓNDE${propio ? ` — ${nombre.toUpperCase()}` : ''}`,
     '='.repeat(54),
     '',
     dato.resumen,

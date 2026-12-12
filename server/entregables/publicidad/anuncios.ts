@@ -59,11 +59,11 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
     {
       plataforma: 'Instagram y Facebook',
       necesitaImagen: true,
-      etiquetaImagen: base.ciudad && base.ciudad.length <= 16 ? base.ciudad : base.nombre,
+      etiquetaImagen: base.ciudad && base.ciudad.length <= 16 ? base.ciudad : base.tieneNombre && base.nombre.length <= 22 ? base.nombre : 'Te atendemos',
       tituloImagen: recortarFrase(estrella ?? oferta, 40),
       subtituloImagen: estrella ? recortarFrase(`${base.ofertaTitulo}${base.enCiudad}.`, 80) : `${contacto} y cuéntanos qué necesitas.`,
       titular: recortarFrase(estrella ? `${estrella}${base.enCiudad}` : `${oferta}${base.enCiudad}`, 40),
-      texto: recortarFrase(`¿Buscas ${(estrella ?? base.oferta).toLowerCase()}${base.enCiudad}? En ${base.nombre} te atendemos directo. ${contacto} y cuéntanos qué necesitas.`, 220),
+      texto: recortarFrase(`¿Buscas ${(estrella ?? base.oferta).toLowerCase()}${base.enCiudad}? ${base.tieneNombre ? `En ${base.nombre} te atendemos directo.` : 'Te atendemos directo.'} ${contacto} y cuéntanos qué necesitas.`, 220),
       boton,
       publico,
       presupuesto: '$70 a $100 MXN al día durante 7 días (entre $490 y $700 en total)',
@@ -74,7 +74,7 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
       etiquetaImagen: 'Así de fácil',
       tituloImagen: recortarFrase(v.comoPedir, 40),
       subtituloImagen: v.pasos.map((p, i) => `${i + 1}. ${p}.`).join(' '),
-      titular: recortarFrase(`${v.comoPedir} en ${base.nombre}`, 40),
+      titular: recortarFrase(base.tieneNombre && `${v.comoPedir} en ${base.nombre}`.length <= 40 ? `${v.comoPedir} en ${base.nombre}` : v.comoPedir, 40),
       texto: recortarFrase(`${v.pasos[1]}. ${v.pasos[2]}. ${contacto} hoy.`, 220),
       boton,
       publico,
@@ -92,7 +92,9 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
       titular: recortarFrase(`${oferta}${base.enCiudad}`, 30),
       texto: recortarFrase(`${base.ofertaTitulo}${base.enCiudad}. ${contacto} y te respondemos.`, 90),
       boton: 'Visitar página',
-      publico: `Quien busque "${oferta.toLowerCase()}${base.enCiudad}" o "${base.nombre}" en Google`,
+      publico: base.tieneNombre
+        ? `Quien busque "${oferta.toLowerCase()}${base.enCiudad}" o "${base.nombre}" en Google`
+        : `Quien busque "${oferta.toLowerCase()}${base.enCiudad}" en Google`,
       presupuesto: '$80 a $120 MXN al día durante 7 días (entre $560 y $840 en total)',
     });
   }

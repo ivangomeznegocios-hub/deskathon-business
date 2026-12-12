@@ -126,6 +126,19 @@ describe('revisoras con el negocio de ejemplo', () => {
 });
 
 describe('redes', () => {
+  it('H-33: sin publicar desde hace años, lo dice en años (no "44 meses" ni "más de dos meses")', async () => {
+    const l = lecturasFrescas();
+    l.instagram = { ...l.instagram!, publicaciones: [{ fecha: haceDias(1321), texto: 'Pastel', url: 'https://www.instagram.com/p/viejo/', imagenId: null, meGusta: 3 }], ultimaPublicacion: haceDias(1321) };
+    l.facebook = { ...l.facebook!, publicaciones: [{ fecha: haceDias(1445), texto: 'Hola', url: 'https://www.facebook.com/dulcelupita.demo/posts/1', imagenId: null, meGusta: 1 }], ultimaPublicacion: haceDias(1445) };
+    const r = await correr('redes', { lecturas: l });
+    expect(r.cierres.get('redes.frecuencia')?.semaforo).toBe('rojo');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-redes.frecuencia')!;
+    expect(h.resumen).toMatch(/hace más de 3 años y medio \(en Instagram\)/);
+    expect(h.detalle).toMatch(/En Facebook tu última publicación fue hace más de 3 años y medio/);
+    expect(`${h.resumen} ${h.detalle}`).not.toMatch(/meses/);
+    comprobarReglas(r);
+  });
+
   it('publica seguido → frecuencia verde', async () => {
     const l = lecturasFrescas();
     l.instagram = {
@@ -289,6 +302,27 @@ describe('infraestructura', () => {
     expect(r.cierres.get('infra.pagina')?.semaforo).toBe('rojo');
     comprobarReglas(r);
   });
+
+  it('H-13: si el .com con su nombre ya tiene dueño (aunque el .com.mx esté libre), sale como alerta', async () => {
+    const { revisarDominio } = await import('../herramientas/dominio');
+    vi.mocked(revisarDominio).mockImplementation(async (dominio: string) => ({
+      dominio,
+      estado: dominio.endsWith('.com') ? ('ocupado' as const) : ('parece_libre' as const),
+      fuenteUrl: null,
+      consultadoEn: new Date().toISOString(),
+      como: 'dns' as const,
+    }));
+    try {
+      const r = await correr('infraestructura');
+      expect(r.cierres.get('infra.dominio')?.semaforo).toBe('rojo');
+      const a = r.alertas.find((x) => x.tipo === 'dominio_ocupado');
+      expect(a?.titulo).toMatch(/dulcelupita\.com ya tiene dueño/);
+      expect(a?.texto).toMatch(/asegura dulcelupita\.com\.mx/);
+      comprobarReglas(r);
+    } finally {
+      vi.mocked(revisarDominio).mockImplementation(async (dominio: string) => ({ dominio, estado: 'parece_libre' as const, fuenteUrl: null, consultadoEn: new Date().toISOString(), como: 'dns' as const }));
+    }
+  });
 });
 
 describe('publicidad', () => {
@@ -306,6 +340,35 @@ describe('publicidad', () => {
     const h = r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.anuncios')!;
     expect(h.evidencias[0].tipo).toBe('dato_del_dueno');
     comprobarReglas(r);
+  });
+
+  it('sin la biblioteca, vale lo que su página de Facebook ya leída dice claro ("no está publicando anuncios"), con la liga exacta a sus anuncios', async () => {
+    const l = lecturasFrescas();
+    l.facebook = { ...l.facebook!, anunciaHoy: false, idBibliotecaAnuncios: '1539556789622457' } as never;
+    const r = await correr('publicidad', { lecturas: l });
+    expect(r.cierres.get('publicidad.anuncios')?.semaforo).toBe('rojo');
+    const e = r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.anuncios')!.evidencias[0];
+    expect(e.tipo).toBe('medicion');
+    expect(e.cita).toMatch(/decía que no está publicando anuncios/);
+    expect(e.url).toMatch(/view_all_page_id=1539556789622457/);
+    comprobarReglas(r);
+  });
+
+  it('si su página de Facebook dice que sí anuncia, no se inventa cuántos: se pregunta', async () => {
+    const l = lecturasFrescas();
+    l.facebook = { ...l.facebook!, anunciaHoy: true } as never;
+    const r = await correr('publicidad', { lecturas: l });
+    expect(r.cierres.get('publicidad.anuncios')?.semaforo).toBe('gris');
+  });
+
+  it('lee el estado de anuncios de la página solo con frases claras, y la liga a la biblioteca usa su identificador', async () => {
+    const { estadoAnuncios, bibliotecaAnunciosUrl } = await import('../herramientas/apify');
+    expect(estadoAnuncios("This Page isn't currently running ads.")).toBe(false);
+    expect(estadoAnuncios('This Page is currently running ads.')).toBe(true);
+    expect(estadoAnuncios('Algo distinto')).toBeNull();
+    expect(estadoAnuncios(undefined)).toBeNull();
+    expect(bibliotecaAnunciosUrl('Pasteleria Ideal', '1539556789622457')).toMatch(/view_all_page_id=1539556789622457/);
+    expect(bibliotecaAnunciosUrl('Pasteleria Ideal')).toMatch(/q=Pasteleria%20Ideal/);
   });
 });
 

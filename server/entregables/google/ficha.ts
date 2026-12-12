@@ -34,7 +34,7 @@ function minusculaInicial(t: string): string {
 function descripcionPorCodigo(ctx: ContextoConstruccion, base: DatosBase): string {
   const productos = base.productos.slice(0, 5).map(minusculaInicial);
   const partes = [
-    base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.` : `Nos dedicamos a ${base.oferta}${base.enCiudad}.`,
+    base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.` : `${base.ofertaTitulo}${base.enCiudad}: a eso nos dedicamos.`,
     productos.length > 1 ? `Entre lo que hacemos: ${unirListaEs(productos)}.` : '',
     base.esEmpresas ? `Trabajamos con ${base.vocab.publico}.` : '',
     base.eslogan ? `${base.eslogan.replace(/\.+$/, '')}.` : '',

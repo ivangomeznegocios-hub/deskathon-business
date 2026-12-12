@@ -49,7 +49,7 @@ const KIT_NEUTRO = (nombre: string): KitMarca => ({
 });
 
 interface CasoNegocio {
-  clave: 'dulce' | 'bici' | 'textiles';
+  clave: 'dulce' | 'bici' | 'textiles' | 'tamales';
   titulo: string;
   opciones: Parameters<typeof crearArnes>[0];
   /** Semáforo de cada cámara (por clave). Lo que no esté queda como en el ejemplo. */
@@ -171,6 +171,30 @@ const CASOS: CasoNegocio[] = [
       { id: 'act-fb-to', tipo: 'facebook', url: 'https://www.facebook.com/textilesordaz.demo', origen: 'dueno', confirmado: 'si', titulo: 'Textiles Ordaz Maquila', descripcion: 'Maquila de playeras para marcas · 312 seguidores', imagenUrl: null },
       { id: 'act-maps-to', tipo: 'google_maps', url: 'https://maps.google.com/?cid=111111111111demo', origen: 'encontrado', confirmado: 'si', titulo: 'Textiles Ordaz', descripcion: 'Fabricante de ropa · León, Gto.', imagenUrl: null },
     ],
+    sinHallazgos: true,
+  },
+  {
+    // H-26: el dueño todavía no le pone nombre (así llega del servidor: sin nombre y marca "Tu negocio").
+    clave: 'tamales',
+    titulo: 'Tamales sin nombre (H-26)',
+    opciones: {
+      carpeta: 'F2/tamales',
+      lecturas: {},
+      kit: KIT_NEUTRO('Tu negocio'),
+      negocio: {
+        id: 'demo-tamales',
+        slug: 'tamales',
+        nombre: null,
+        frase: 'Vendo tamales ricos',
+        giro: null,
+        tipo: null,
+        cliente: null,
+        ciudad: null,
+        whatsapp: null,
+        perfil: { queVende: 'Tamales ricos' },
+      },
+    },
+    sinActivos: true,
     sinHallazgos: true,
   },
 ];

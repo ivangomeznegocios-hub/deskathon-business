@@ -9,6 +9,7 @@ import type { Constructora, ContextoConstruccion } from '../../tipos';
 import {
   REGLAS_COMUNES_F,
   construirResumenDatos,
+  esContextoSinNombre,
   guardarArchivoTexto,
   nombreNegocio,
   nombreRed,
@@ -39,7 +40,8 @@ const EsquemaRecomendacion = z.object({
 type DatoRecomendacion = z.infer<typeof EsquemaRecomendacion>;
 
 function construirSimulado(ctx: ContextoConstruccion): DatoRecomendacion {
-  const nombre = nombreNegocio(ctx);
+  // Sin nombre (H-26) se habla de "tu negocio" en minúscula, nunca como si fuera su nombre.
+  const nombre = esContextoSinNombre(ctx) ? 'tu negocio' : nombreNegocio(ctx);
   const base = redesBasePorPerfil(ctx).slice(0, 4);
   const confirmadas = redesActivasConfirmadas(ctx);
   const leidos = perfilesLeidos(ctx);
@@ -132,7 +134,7 @@ ${REGLAS_COMUNES_F}`;
   await ctx.avance('Armando tu guía de redes…', 0.7);
 
   const textoArchivo = [
-    `LAS REDES QUE TE CONVIENEN — ${nombreNegocio(ctx).toUpperCase()}`,
+    `LAS REDES QUE TE CONVIENEN${esContextoSinNombre(ctx) ? '' : ` — ${nombreNegocio(ctx).toUpperCase()}`}`,
     '='.repeat(54),
     '',
     dato.resumen,

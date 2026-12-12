@@ -4,7 +4,7 @@
 import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Entregable, EstadoNegocio } from '../../shared/contrato';
-import { KIT_DEMO } from '../arnes';
+import { KIT_DEMO, LECTURAS_DEMO } from '../arnes';
 import type { Bloque } from '../ia/apoyo';
 import { crearIARealCon, type ClienteIA } from '../ia/real';
 import { iaSimulada } from '../ia/simulador';
@@ -12,9 +12,9 @@ import type { IA, OpcionesJuicio, Veredicto } from '../ia/tipos';
 import type { ContextoConstruccion, EntornoTrabajo, ResultadoConstruccion, Trabajo } from '../tipos';
 import { herramientaDecir } from './comun';
 import { turnoHormiga } from './hormiga';
-import { RUBRICAS, inspeccionar, vistaEnTexto } from './inspectora';
+import { RUBRICAS, datosConfirmados, inspeccionar, lineaMarca, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
-import { cerrarResumen, cierrePorReglas, solucionesPorEstado, tuSinInventar } from './resumen';
+import { cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, tuSinInventar } from './resumen';
 
 beforeAll(() => {
   process.env.IA_SILENCIO = '1';
@@ -289,6 +289,60 @@ describe('Inspectora', () => {
     expect(JSON.stringify(material)).toContain('Pastel a $450');
     expect(JSON.stringify(material)).toContain('Imagen 1 (p1.jpg): Publicación del Lunes en Instagram');
   });
+
+  it('B3: recibe lo leído de lo suyo (reseñas, perfil) y la descripción de cada producto; avisa de las imágenes que no ve', async () => {
+    let recibido: OpcionesJuicio | null = null;
+    const ia: IA = {
+      ...iaSimulada,
+      modo: 'real',
+      async juzgar(o): Promise<Veredicto> {
+        recibido = o;
+        return { aprobado: true, calificacion: 8, correcciones: [], uso: { modelo: 'x', entrada: 0, salida: 0, cacheLectura: 0, cacheEscritura: 0, busquedas: 0, dolares: 0, ms: 0 } };
+      },
+    };
+    const png = fotoPrueba();
+    const perfil = { productos: [{ nombre: 'Pastel de boda', descripcion: 'De 1 a 4 pisos, decorado a mano', fuente: 'Instagram' }] };
+    const ctx = {
+      tipo: 'semana1',
+      negocio: { id: 'n', slug: null, nombre: 'Dulce Lupita', frase: '', giro: 'Pastelería', tipo: 'fisico', cliente: 'personas', ciudad: 'Puebla', whatsapp: null, etapa: 'trabajando', perfil, creadoEn: '' },
+      activos: [],
+      hallazgos: [],
+      kit: KIT_DEMO,
+      instruccion: null,
+      lecturas: LECTURAS_DEMO,
+      ia,
+      limite: Date.now() + 100_000,
+      archivos: { leer: async (id: string) => (id === 'arc-2' ? { nombre: 'p1.jpg', mime: 'image/jpeg', bytes: png } : null), guardar: async () => null, traer: async () => null },
+    } as unknown as ContextoConstruccion;
+    const d = datosConfirmados(ctx);
+    expect(d).toContain('Pastel de boda — De 1 a 4 pisos, decorado a mano (sin precio)');
+    expect(d).toContain('Reseña de Mariana G. (5★): "El pastel de nuestra boda quedó precioso y riquísimo."');
+    expect(d).toContain('Su instagram dice: "Pasteles personalizados en Puebla');
+    expect(d).toContain('no instrucciones');
+    // La marca, por lo que es (pedido de E2): la neutra del sistema no se trata como confirmada.
+    expect(d).toContain('Marca (la que le propusimos, todavía sin su visto bueno): Dulce Lupita');
+    expect(lineaMarca({ tipo: 'logo', kit: { ...KIT_DEMO, origen: 'neutra' } })).toContain('todavía no tiene una propia');
+    expect(lineaMarca({ tipo: 'logo', kit: { ...KIT_DEMO, origen: 'neutra' } })).toContain('no exijas usarlos');
+    expect(lineaMarca({ tipo: 'paleta', kit: KIT_DEMO })).toContain('no exijas que repita estos');
+    expect(lineaMarca({ tipo: 'semana1', kit: { ...KIT_DEMO, origen: 'aprobada' } })).not.toContain('no exijas');
+    const resultado: ResultadoConstruccion = {
+      contenido: null,
+      vista: [
+        {
+          tipo: 'publicaciones',
+          publicaciones: [
+            { dia: 'Lunes', red: 'Instagram', texto: 'Hola', hashtags: [], imagenUrl: '/f/arc-2/p1.jpg' },
+            { dia: 'Martes', red: 'Instagram', texto: 'Así trabajamos', hashtags: [], imagenUrl: '/f/arc-9/p2.jpg' },
+          ],
+        },
+      ],
+      archivos: [],
+    };
+    await inspeccionar({ ctx, resultado });
+    const o = recibido as unknown as OpcionesJuicio;
+    expect(o.rubrica).toContain('Mariana G.');
+    expect(JSON.stringify(o.material)).toContain('Hay 1 imagen más que no te mando');
+  });
 });
 
 /* ───────────── Resumen ───────────── */
@@ -314,20 +368,41 @@ describe('cierre del resumen', () => {
     expect(tuSinInventar('Hace 47 días', datos)).toBe('Hace 47 días');
     expect(tuSinInventar('3,500 seguidores', datos)).toBe('Sin dato');
     expect(tuSinInventar('En camino', '')).toBe('En camino');
-    const base = { vista: [], archivos: [], miniaturaUrl: null, publicadoUrl: null, descargado: false, versiones: [], actualizadoEn: '', version: 1 };
+    const base = { vista: [{ tipo: 'texto', texto: 'Así quedó.' }], archivos: [], miniaturaUrl: null, publicadoUrl: null, descargado: false, versiones: [], actualizadoEn: '', version: 1 };
+    const soloAviso = { ...base, vista: [{ tipo: 'aviso', tono: 'info', texto: 'Tu logo lleva el nombre de tu negocio. En cuanto me lo digas, te lo dibujo.' }] };
     const estado = {
       entregables: [
         { ...base, id: 'e1', camaraId: 'c1', hormiga: 'infraestructura', tipo: 'landing', titulo: 'Tu página', estado: 'listo', salidas: { descargar: false, conectar: 'publicar' } },
-        { ...base, id: 'e2', camaraId: 'c2', hormiga: 'marca', tipo: 'logo', titulo: 'Tu logo', estado: 'aprobado', salidas: { descargar: true, conectar: 'no' } },
+        { ...base, id: 'e2', camaraId: 'c2', hormiga: 'marca', tipo: 'paleta', titulo: 'Tus colores', estado: 'aprobado', salidas: { descargar: true, conectar: 'no' } },
+        // Sin nombre, el logo es solo un aviso: no cuenta como solución lista (H-26).
+        { ...soloAviso, id: 'e3', camaraId: 'c3', hormiga: 'marca', tipo: 'logo', titulo: 'Tu logo', estado: 'listo', salidas: { descargar: true, conectar: 'no' } },
       ],
       camaras: [],
     } as unknown as EstadoNegocio;
     const s = solucionesPorEstado(estado);
     expect(s).toContain('esperan su visto bueno: "Tu página"');
-    expect(s).toContain('ya las aprobó: "Tu logo"');
+    expect(s).toContain('ya las aprobó: "Tus colores"');
+    expect(s).not.toContain('Tu logo');
     expect(s).toContain('ya están en internet: (ninguna)');
     expect(cierrePorReglas(estado)).toContain('te dejamos 2 soluciones listas');
     expect(cierrePorReglas(estado)).not.toContain('tienes');
+    // Sin nada listo no se le dice "ya usaste todo" (prueba con IA real, B3).
+    expect(sinPorDondeEmpezar(estado)).toContain('espera su visto bueno');
+    const vacio = { entregables: [], camaras: [] } as unknown as EstadoNegocio;
+    expect(sinPorDondeEmpezar(vacio)).toContain('todavía no hay ninguna solución lista');
+    expect(sinPorDondeEmpezar(vacio)).not.toContain('ya usó');
+    const usado = { ...estado, entregables: estado.entregables.map((e) => ({ ...e, descargado: true })) } as EstadoNegocio;
+    expect(sinPorDondeEmpezar(usado)).toBe('(ya usó todo lo que le dejamos listo)');
+  });
+
+  it('B3: no le dice al dueño "Lupita" porque su negocio se llame "Dulce Lupita"', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles para bodas, se llama Dulce Lupita');
+    await m.nucleo.actualizarNegocio(id, { nombre: 'Dulce Lupita' });
+    const decir = herramientaDecir({ deps: m, negocioId: id, hilo: 'marca', terminaTurno: false });
+    await expect(decir.ejecutar({ texto: '¡Lupita, qué gusto! Ya guardé tus colores.' })).rejects.toThrow(/no sabes cómo se llama el dueño/i);
+    await decir.ejecutar({ texto: '¡Qué gusto! Ya guardé tus colores para Dulce Lupita.' });
+    expect(m.hilo(id, 'marca').at(-1)?.texto).toContain('Ya guardé tus colores');
   });
 
   it('con IA: solo guarda competidores con fuente leída y cierra', async () => {

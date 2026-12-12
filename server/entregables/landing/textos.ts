@@ -224,6 +224,8 @@ export interface PistaGiro {
   placeholder: string;
   /** Para frases del tipo "¿Tu ___ necesita ayuda?". */
   invitacion?: string;
+  /** Vende comida: las preguntas frecuentes hablan de pedidos, no de citas. */
+  comida?: boolean;
 }
 
 const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
@@ -268,6 +270,16 @@ const PISTAS: { patron: RegExp; pista: PistaGiro }[] = [
       pregunta: '¿Qué servicio te interesa?',
       corta: 'Servicio',
       placeholder: 'Ej. corte, tinte o arreglo de uñas',
+    },
+  },
+  {
+    patron: /tamal|\btacos?\b|taquer|\btortas?\b|antojit|comida|guisad|pozole|birria|barbacoa|carnitas|\bpan\b|panader|postre|galleta|gordita|quesadill|tlayud|\bmole\b|botana|empanad|pizza|hamburgues|sushi|\bcafe\b|cafeter|agua fresca/,
+    pista: {
+      pregunta: '¿Qué se te antoja y cuánto quieres?',
+      corta: 'Pedido',
+      placeholder: 'Ej. una docena, para el sábado',
+      invitacion: '¿Se te antojó?',
+      comida: true,
     },
   },
   {
@@ -518,7 +530,12 @@ export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizad
       faqs.push({ pregunta: '¿Cuánto tardan?', respuesta: 'Depende del trabajo. Te damos el tiempo estimado junto con tu cotización.' });
       break;
     default:
-      faqs.push({ pregunta: '¿Necesito hacer cita?', respuesta: `${preguntaleles} antes para confirmar cuándo podemos atenderte.` });
+      if (pistaGiro(`${h.giro} ${h.textoConfirmado}`).comida) {
+        faqs.push({ pregunta: '¿Puedo hacer un pedido grande para una reunión?', respuesta: 'Cuéntanos cuánto necesitas y para qué fecha, y te confirmamos si podemos tenerlo listo.' });
+        faqs.push({ pregunta: '¿Hacen entregas?', respuesta: `${preguntaleles} con tu colonia y te decimos si llegamos y cómo.` });
+      } else {
+        faqs.push({ pregunta: '¿Necesito hacer cita?', respuesta: `${preguntaleles} antes para confirmar cuándo podemos atenderte.` });
+      }
       break;
   }
 

@@ -8,7 +8,7 @@ import type { FilaNegocio, Revisora } from '../tipos';
 import { usuarioDeUrl, type LecturaPerfilAmplia, type PublicacionLeida } from '../herramientas/apify';
 import { clasificarRed, type LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope } from '../herramientas/red';
-import { diasDesde, fechaLarga, miles, sinAcentos, usuarioComparable } from '../herramientas/texto';
+import { diasDesde, fechaLarga, haceCuanto, miles, sinAcentos, usuarioComparable } from '../herramientas/texto';
 import { revisarUsuario, usuarioValido, type EstadoUsuario, type RedConUsuario } from '../herramientas/usuario';
 import { capturasParaModelo, leerCapturas, perfilDeCaptura, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
@@ -431,7 +431,7 @@ export function dictamenFrecuencia(r: Revision, d: DatosRedes): Dictamen | null 
       ev.medicion('Lectura de tus perfiles', `Leímos tus publicaciones más recientes (${leidasTexto}) el ${r.fecha}: ${total30}${algunoTodas ? ' o más' : ''} en los últimos 30 días.`),
     );
   }
-  for (const f of abandonadas.slice(0, 1)) {
+  for (const f of abandonadas.slice(0, 2)) {
     evidencias.push(evPerfil(d, f.p, f.vacio ? 'El perfil no tiene publicaciones.' : `Última publicación: ${fechaLarga(f.ultima as string)}.`));
   }
   if (!mejor) {
@@ -446,7 +446,10 @@ export function dictamenFrecuencia(r: Revision, d: DatosRedes): Dictamen | null 
   const dias = mejor.dias as number;
   const red = nombreRed(mejor.p.red);
   const hace = dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`;
-  const detalleAbandonadas = abandonadas.length ? ` En ${lista(abandonadas.map((f) => nombreRed(f.p.red)))} no has publicado en más de dos meses.` : '';
+  // Cada red abandonada con su tiempo real (H-33: no "más de dos meses" cuando son casi 4 años).
+  const detalleAbandonadas = abandonadas.length
+    ? ` ${abandonadas.map((f) => (f.vacio || f.dias == null ? `Tu ${nombreRed(f.p.red)} no tiene publicaciones.` : `En ${nombreRed(f.p.red)} tu última publicación fue ${haceCuanto(f.dias)}.`)).join(' ')}`
+    : '';
   // Con una captura solo se sabe la fecha de la última publicación, no cuántas van en el mes.
   const soloCaptura = filas.every((f) => d.capturaDe.has(f.p));
   if (soloCaptura && dias <= 7) {
@@ -482,11 +485,10 @@ export function dictamenFrecuencia(r: Revision, d: DatosRedes): Dictamen | null 
       firmeza: 'firme',
     };
   }
-  const meses = Math.floor(dias / 30);
   return {
     camara: 'redes.frecuencia',
     semaforo: 'rojo',
-    resumen: `Tu última publicación fue ${meses >= 2 ? `hace más de ${meses} meses` : `hace ${dias} días`} (en ${red}): quien te visita puede pensar que ya no atiendes.`,
+    resumen: `Tu última publicación fue ${haceCuanto(dias)} (en ${red}): quien te visita puede pensar que ya no atiendes.`,
     detalle: detalleAbandonadas || undefined,
     evidencias,
     firmeza: 'firme',

@@ -7,6 +7,9 @@
  *   …/?simulado&auto                           contesta sola la plática de la Gerenta
  *
  * Dueño: coordinador. Carriles A1 y A2: si necesitan otro caso en el guion, pídanlo en docs/pedidos.md.
+ * A3 agregó (como el servidor real): una cámara en gris que pide una captura (`D.GRIS_DEMO`), "Después" que
+ * solo salta esa petición, una nueva revisión cuando llega la captura, archivos en cada solución y el paquete
+ * completo en una carpeta por hormiguita.
  */
 import { CATALOGO, elementoDe } from '../../../shared/catalogo';
 import type {
@@ -168,17 +171,61 @@ function revisar(h: ClaveRama, indice: number): void {
   const actual = suyas[indice];
   if (!actual) {
     ramasRevisadas.add(h);
+    pedirLoQueFalta(h);
     alTerminarRevision();
     return;
   }
   const r = D.REVISION_DEMO[actual.clave];
-  ponerCamara(actual.id, { estado: 'revisando', etiqueta: r.revisando, progreso: 0.4 });
-  emitir('hormiga.estado', { ...hormiga(h), etiqueta: r.revisando });
+  const gris = D.GRIS_DEMO[actual.clave];
+  const revisando = gris?.revisando ?? r.revisando;
+  ponerCamara(actual.id, { estado: 'revisando', etiqueta: revisando, progreso: 0.4 });
+  emitir('hormiga.estado', { ...hormiga(h), etiqueta: revisando });
   luego(1700 + Math.random() * 900, () => {
-    emitir('hallazgo.guardado', D.hallazgoDemo(actual.clave));
-    ponerCamara(actual.id, { estado: 'semaforo', semaforo: r.semaforo, porque: r.porque, etiqueta: null, progreso: null });
+    if (gris) {
+      // No se pudo leer: gris, sin hallazgo (sin fuente no hay hallazgo) y con una petición para el dueño.
+      ponerCamara(actual.id, { estado: 'semaforo', semaforo: 'gris', porque: gris.porque, etiqueta: null, progreso: null, necesita: gris.necesita });
+    } else {
+      emitir('hallazgo.guardado', D.hallazgoDemo(actual.clave));
+      ponerCamara(actual.id, { estado: 'semaforo', semaforo: r.semaforo, porque: r.porque, etiqueta: null, progreso: null });
+    }
     recalcular();
     revisar(h, indice + 1);
+  });
+}
+
+/** Como el servidor: al terminar de revisar, la hormiguita pide en su plática lo que no pudo leer. */
+function pedirLoQueFalta(h: ClaveRama): void {
+  if (!estado) return;
+  for (const c of estado.camaras) {
+    const gris = D.GRIS_DEMO[c.clave];
+    if (c.hormiga !== h || !gris || !c.necesita) continue;
+    decir(h, 'hormiga', gris.mensaje, { pide: c.necesita, camaraId: c.id });
+  }
+  recalcular();
+}
+
+/** El dueño mandó la captura que se le pidió: se vuelve a revisar esa cámara con ella. */
+function revisarConCaptura(c: Camara, captura: ArchivoRef): void {
+  const gris = D.GRIS_DEMO[c.clave];
+  if (!gris) return;
+  emitir('hilo.actividad', { hilo: c.hormiga, texto: 'Mirando tu captura…' });
+  emitir('hormiga.estado', { ...hormiga(c.hormiga), etiqueta: 'Mirando tu captura…' });
+  luego(2200, () => {
+    const { semaforo, porque, cita } = gris.trasCaptura;
+    emitir('hallazgo.guardado', {
+      id: `hal-${c.clave}-captura`,
+      camaraId: c.id,
+      resumen: porque,
+      detalle: null,
+      semaforo,
+      evidencias: [{ id: `evi-${c.clave}-captura`, tipo: 'captura', fuente: 'tu perfil de Instagram', url: null, cita, archivoUrl: captura.url, tomadoEn: ahora() }],
+      creadoEn: ahora(),
+    });
+    const actual = camara(c.id);
+    if (actual) ponerCamara(c.id, { semaforo, porque, necesita: null });
+    emitir('hilo.actividad', { hilo: c.hormiga, texto: null });
+    decir(c.hormiga, 'hormiga', `¡Gracias por tu captura! Con ella ya revisé "${c.titulo}".`, { camaraId: c.id });
+    recalcular();
   });
 }
 
@@ -223,6 +270,9 @@ function construir(clave: string, version: number, comentario: string | null, op
     if (comentario) entregable.versiones[version - 1].comentarioDueno = comentario;
     if (opcion) {
       entregable.vista = entregable.vista.map((b) => (b.tipo === 'opciones' ? { ...b, elegida: opcion } : b));
+      // Con la propuesta elegida, los archivos ya son el logo final (claro, oscuro e ícono).
+      entregable.archivos = D.archivosDemo(tipo, entregable.vista);
+      entregable.miniaturaUrl = D.miniaturaDemo(tipo, entregable.vista);
     }
     emitir('entregable.listo', entregable);
     grupo.forEach((c) => ponerCamara(c.id, { estado: 'esperando_visto_bueno', etiqueta: null, progreso: null, entregableId: entregable.id }));
@@ -285,8 +335,17 @@ export const clienteSimulado: ClienteApi = {
         luego(1400, () => decir('gerenta', 'hormiga', 'Anotado. Si es un tema de ventas, cobros o legal, lo dejo en la lista para tu asesor.'));
       }
     } else {
-      emitir('hilo.actividad', { hilo: m.hilo, texto: 'Leyendo tu mensaje…' });
-      luego(1600, () => decir(m.hilo, 'hormiga', `¡Va! Lo tomo en cuenta. Si quieres que lo rehaga con eso, toca "Hazlo de nuevo" y te lo dejo listo.`, { camaraId: m.camaraId ?? null }));
+      // ¿Es la captura que la hormiguita pidió? (en esa cámara o en su plática)
+      const pedida = estado!.camaras.find((c) => c.hormiga === m.hilo && c.necesita && D.GRIS_DEMO[c.clave] && (m.camaraId == null || m.camaraId === c.id));
+      const imagen = adjuntos.find((a) => a.mime.startsWith('image/')) ?? adjuntos[0];
+      if (pedida && imagen) revisarConCaptura(pedida, imagen);
+      else {
+        emitir('hilo.actividad', { hilo: m.hilo, texto: 'Leyendo tu mensaje…' });
+        luego(1600, () => {
+          emitir('hilo.actividad', { hilo: m.hilo, texto: null });
+          decir(m.hilo, 'hormiga', `¡Va! Lo tomo en cuenta. Si quieres que lo rehaga con eso, toca "Hazlo de nuevo" y te lo dejo listo.`, { camaraId: m.camaraId ?? null });
+        });
+      }
     }
     return { mensaje: copia(mensaje) };
   },
@@ -354,8 +413,21 @@ export const clienteSimulado: ClienteApi = {
   async accionCamara(_id, camaraId, a: AccionCamara) {
     const c = camara(camaraId);
     if (!c) return;
-    if (a.accion === 'omitir') ponerCamara(c.id, { estado: 'omitido', etiqueta: null, progreso: null });
-    else ponerCamara(c.id, { estado: c.entregableId ? 'esperando_visto_bueno' : 'semaforo' });
+    if (a.accion === 'omitir') {
+      // Como el servidor: "Después" sobre algo que la hormiguita pidió solo salta la petición (la cámara sigue
+      // su camino con lo que ya se sabe). Sin petición de por medio, sí deja la cámara para después.
+      const delHilo = estado!.mensajes.filter((x) => x.hilo === c.hormiga);
+      const ultimo = delHilo[delHilo.length - 1];
+      const peticionViva = !!ultimo && ultimo.autor === 'hormiga' && ultimo.pide != null && (ultimo.camaraId === c.id || ultimo.camaraId == null);
+      if (c.necesita || peticionViva) {
+        for (const x of estado!.camaras) if (x.hormiga === c.hormiga && x.necesita) ponerCamara(x.id, { necesita: null });
+        if (ultimo && ultimo.autor === 'hormiga' && (ultimo.pide != null || ultimo.botones.length > 0)) decir(c.hormiga, 'dueno', 'Lo dejo para después.', { camaraId: c.id });
+      } else ponerCamara(c.id, { estado: 'omitido', etiqueta: null, progreso: null });
+    } else if (c.estado === 'omitido') {
+      const e = c.entregableId ? estado!.entregables.find((x) => x.id === c.entregableId) : undefined;
+      if (e && e.version > 0) ponerCamara(c.id, { estado: e.estado === 'aprobado' || e.estado === 'publicado' ? 'listo' : 'esperando_visto_bueno' });
+      else ponerCamara(c.id, { estado: 'semaforo' });
+    }
     recalcular();
   },
 
@@ -369,8 +441,16 @@ export const clienteSimulado: ClienteApi = {
   },
 
   async leerPaquete() {
-    const leeme = `Paquete de demostración de ${ELENCO.gerenta.nombre} · Dulce Lupita\n\nEn el recorrido real aquí vienen tu logo, tu manual, tus publicaciones, tu QR y tu página.`;
-    return { nombre: 'dulce-lupita-deskant', archivos: [{ ruta: 'LEEME.txt', url: `data:text/plain;charset=utf-8,${encodeURIComponent(leeme)}`, peso: leeme.length }] };
+    // Como el servidor: todo lo que ya tiene versión, en una carpeta por hormiguita y otra por solución.
+    const archivos = (estado?.entregables ?? [])
+      .filter((e) => e.version > 0)
+      .flatMap((e) => e.archivos.map((a) => ({ ruta: `${ELENCO[e.hormiga].nombre}/${e.titulo}/${a.nombre}`, url: a.url, peso: a.peso })));
+    if (archivos.length === 0) return { nombre: `${D.NEGOCIO_DEMO.slug}-deskant`, archivos: [] };
+    const leeme = `Paquete de demostración · ${D.NEGOCIO_DEMO.nombre}\n\nEl negocio y sus datos son de ejemplo. En el recorrido real aquí viene lo que tus hormiguitas te dejaron hecho, en una carpeta por hormiguita.\n`;
+    return {
+      nombre: `${D.NEGOCIO_DEMO.slug}-deskant`,
+      archivos: [{ ruta: 'LEEME.txt', url: `data:text/plain;charset=utf-8,${encodeURIComponent(leeme)}`, peso: new TextEncoder().encode(leeme).length }, ...archivos],
+    };
   },
 };
 

@@ -97,7 +97,7 @@ function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
       { donde: 'Título de tu página', texto: base.tieneNombre ? `${base.nombre} · ${base.ofertaTitulo}${en}` : `${base.ofertaTitulo}${en}` },
       {
         donde: 'Primer renglón de tu ficha de Google',
-        texto: base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${en}.` : `Nos dedicamos a ${base.oferta}${en}.`,
+        texto: base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${en}.` : `${base.ofertaTitulo}${en}: a eso nos dedicamos.`,
       },
       { donde: 'Bio de tus redes', texto: `${base.ofertaTitulo}${en}. ${base.contacto.llamada}.` },
     ],

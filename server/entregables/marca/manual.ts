@@ -23,8 +23,7 @@ import { leerFuenteTtf, resolverFuente, resolverFuenteCuerpo } from '../../rende
 import { renderizarArbolSatori, satoriDiv, satoriImg } from '../../render/plantillas';
 import { svgAPng } from '../../render/svg';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, queHaceNegocio, slugificar } from './apoyo';
-import { vozDeGiro } from './voz';
+import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, nombreReal, queHaceNegocio, slugificar, vozNegocio } from './apoyo';
 import { renderizarSvgsLogo, type ConceptoLogo } from './logo';
 
 function recortarPalabra(texto: string, max: number): string {
@@ -192,7 +191,7 @@ function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosMa
   const otroTextos = ctx.otros.find((o) => o.tipo === 'textos_marca')?.contenido as
     | { eslogan?: string; descripcionCorta?: string; voz?: { comoHabla?: string } }
     | undefined;
-  const voz = vozDeGiro(giroDelNegocio(ctx));
+  const voz = vozNegocio(ctx);
 
   const rolesBase: { rol: keyof KitMarca['colores']; etiqueta: string; usoDef: string }[] = [
     { rol: 'primario', etiqueta: 'Primario', usoDef: 'Botones y acentos' },
@@ -972,8 +971,35 @@ async function construirVistaPreviaManualPng(
   return renderizarArbolSatori(arbol, 1200, 1553, [datos.titulos, datos.cuerpo], 'png');
 }
 
+/** Sin nombre no hay logo, y el manual empieza por el logo: se pide el nombre en vez de inventar uno. */
+async function manualSinNombre(ctx: ContextoConstruccion): Promise<ResultadoConstruccion> {
+  const miniatura = await guardarMiniaturaMarca(ctx, {
+    nombreArchivo: 'miniatura-manual-sin-nombre.png',
+    kit: ctx.kit,
+    etiqueta: '1 página',
+    titulo: 'Manual de marca',
+    barrasColores: [ctx.kit.colores.primario, ctx.kit.colores.secundario, ctx.kit.colores.acento],
+  });
+  return {
+    titulo: 'Tu manual, en cuanto tenga nombre',
+    contenido: null,
+    vista: [
+      {
+        tipo: 'aviso',
+        tono: 'info',
+        texto: 'Tu manual junta tu logo, tus colores y tu forma de hablar. En cuanto me digas cómo se llama tu negocio, te dibujo el logo y te armo el manual completo.',
+      },
+    ],
+    archivos: [],
+    miniatura,
+    salidas: { descargar: false, conectar: 'no' },
+    // La pregunta del nombre ya la hace el logo (el manual va después): no se repite en la plática.
+  };
+}
+
 export const construirManualMarca: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
   await ctx.avance('Juntando tu logo y colores…', 0.2);
+  if (!nombreReal(ctx)) return manualSinNombre(ctx);
 
   const nombre = nombreNegocio(ctx);
   const slug = slugificar(nombre);

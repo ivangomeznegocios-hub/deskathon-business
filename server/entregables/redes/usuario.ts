@@ -11,6 +11,7 @@ import type { Constructora, ContextoConstruccion } from '../../tipos';
 import {
   REGLAS_COMUNES_F,
   construirResumenDatos,
+  esContextoSinNombre,
   guardarArchivoTexto,
   nombreNegocio,
   nombreRed,
@@ -19,6 +20,7 @@ import {
   slugLimpio,
 } from './comun';
 import { crearMiniaturaMarca } from './imagenes';
+import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from './seguro';
 
 const EsquemaUsuarios = z.object({
   usuarioPrincipal: z.string().min(3).max(28),
@@ -85,7 +87,9 @@ function construirSimulado(ctx: ContextoConstruccion): DatoUsuarios {
     alternativas: alternativas.length >= 2 ? alternativas : [normalizarHandle(`${principal}.mx`), normalizarHandle(`soy.${principal}`)],
     motivo: usuarioExistente
       ? `Ya usas @${principal} en una de tus redes: conservar el mismo usuario en todas hace que tus clientes te encuentren y te recomienden sin confundirse.`
-      : `Elegimos @${principal} porque es corto, fácil de deletrear por teléfono y suena igual que tu negocio.`,
+      : esContextoSinNombre(ctx)
+        ? `@${principal} dice lo que vendes y es fácil de dictar. Si eliges nombre antes de abrir tus cuentas, mejor usa uno con tu nombre.`
+        : `Elegimos @${principal} porque es corto, fácil de deletrear por teléfono y suena igual que tu negocio.`,
   };
 }
 
@@ -108,15 +112,25 @@ ${REGLAS_COMUNES_F}`;
 
   const entrada = construirResumenDatos(ctx, `Redes donde se revisará disponibilidad: ${redes.map(nombreRed).join(', ')}.`);
 
-  const { dato } = await ctx.ia.generarEstructurado({
+  // Nunca truena: si la IA falla o se tarda, va la propuesta armada por código.
+  const respaldo = construirSimulado(ctx);
+  const ia = await generarConRespaldo(ctx, {
     rol: 'constructora',
     sistema,
     entrada,
     esquema: EsquemaUsuarios,
-    limite: Math.max(Date.now() + 15_000, ctx.limite - 20_000),
+    esfuerzo: 'low',
+    maxTokens: 2000,
     etiqueta: 'construir:usuario_sugerido',
-    simulado: () => construirSimulado(ctx),
+    reservaMs: 45_000,
+    maxMs: 45_000,
+    respaldo: () => respaldo,
   });
+  const dato: DatoUsuarios = {
+    usuarioPrincipal: ia.dato.usuarioPrincipal || respaldo.usuarioPrincipal,
+    alternativas: Array.isArray(ia.dato.alternativas) && ia.dato.alternativas.length >= 2 ? ia.dato.alternativas : respaldo.alternativas,
+    motivo: limpiarTexto(ia.dato.motivo).length >= 15 ? limpiarTexto(ia.dato.motivo) : respaldo.motivo,
+  };
 
   const principal = normalizarHandle(dato.usuarioPrincipal);
   const alternativas = dato.alternativas
@@ -188,7 +202,9 @@ ${REGLAS_COMUNES_F}`;
     crearMiniaturaMarca(ctx, 'miniatura-usuario.png', 'Tu @usuario', `@${principal}`),
   ]);
 
-  const vista: BloqueVista[] = [
+  const vista: BloqueVista[] = [];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push(
     {
       tipo: 'campos',
       titulo: 'Tu usuario sugerido',
@@ -218,7 +234,7 @@ ${REGLAS_COMUNES_F}`;
       texto:
         'Las redes sociales a veces reservan nombres o bloquean consultas automáticas, por eso nunca podemos asegurar al 100% que un usuario esté libre hasta que entres a registrarlo.',
     },
-  ];
+  );
 
   await ctx.avance('Usuario sugerido listo', 1);
 

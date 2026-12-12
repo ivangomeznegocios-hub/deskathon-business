@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilaNegocio } from '../tipos';
-import { ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, normalizarWhatsapp, revisarTexto, temaParaAsesor } from './reglas';
+import { avisoTrato, ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, normalizarWhatsapp, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
 
 describe('reglas de la plática', () => {
   it('lee la ciudad de la frase solo si es una conocida', () => {
@@ -55,8 +55,30 @@ describe('reglas de la plática', () => {
     expect(revisarTexto('Te armo tu landing page')).toContain('landing');
     expect(revisarTexto('¿Tienes página? ¿Y logo?')).toContain('UNA pregunta');
     expect(revisarTexto('¿Tienes página web?')).toBeNull();
+    expect(revisarTexto('Tu rosa es el #D9467A en HEX')).toContain('HEX');
+    expect(revisarTexto('Ya guardé tus colores con sus tonos exactos.')).toBeNull();
     expect(temaParaAsesor('¿Cuánto debería cobrar por un pastel?')).toBe('Cuánto y cómo cobrar');
     expect(temaParaAsesor('¿Cómo le hago con el SAT?')).toBe('Facturación e impuestos');
     expect(temaParaAsesor('Quiero vender más')).toBe('Cómo vender más');
+  });
+
+  it('B3: no se le habla al dueño con un pedazo del nombre de su negocio', () => {
+    const t = tratoConNombreDelNegocio;
+    expect(t('¡Lupita, qué gusto acompañarte! Ya quedó lo principal.', 'Dulce Lupita')).toBe('Lupita');
+    expect(t('¡Hola, Lupita! Ya quedó tu logo.', 'Dulce Lupita')).toBe('Lupita');
+    expect(t('Hola Lupita, ya quedó tu logo.', 'Dulce Lupita')).toBe('Lupita');
+    expect(t('Ya quedó lo principal. Gracias, Lupita.', 'Dulce Lupita')).toBe('Lupita');
+    expect(t('¡Don Pepe, ya quedó tu página!', 'Tacos Don Pepe')).toBe('Don Pepe');
+    expect(t('¡Rosita, qué bonitas flores!', 'Florería Rosita')).toBe('Rosita');
+    // El nombre completo le habla al negocio; como sujeto o en minúsculas tampoco es trato.
+    expect(t('¡Felicidades, Dulce Lupita!', 'Dulce Lupita')).toBeNull();
+    expect(t('Dulce Lupita va por muy buen camino.', 'Dulce Lupita')).toBeNull();
+    expect(t('Tu voz será cercana, dulce y confiable.', 'Dulce Lupita')).toBeNull();
+    expect(t('Tu marca se siente cercana, dulce.', 'Dulce Lupita')).toBeNull();
+    expect(t('¡Qué gusto! Ya quedó todo.', 'Dulce Lupita')).toBeNull();
+    expect(t('¡La Espiga, qué gusto!', 'Panadería La Espiga')).toBeNull();
+    expect(t('¡Lupita, qué gusto!', 'Lupita')).toBeNull();
+    expect(t('¡Hola!', null)).toBeNull();
+    expect(avisoTrato('Lupita')).toContain('no su nombre');
   });
 });

@@ -104,7 +104,9 @@ function planSemana(base: DatosBase, resena: ResenaCitable | null): Ranura[] {
     : base.horario
       ? { clave: 'horario', calendario: 'Cuándo encontrarte', objetivo: `Compartir el horario confirmado (${base.horario}) e invitar a visitar o escribir.`, sinFoto: { plantilla: 'fecha_horario', variante: 0 } }
       : { clave: 'como_pedir', calendario: base.vocab.comoPedir, objetivo: `Explicar en 3 pasos sencillos cómo ${base.vocab.verbo}. textoImagen: "1. … 2. … 3. …" (máx 150 caracteres).`, sinFoto: { plantilla: 'tip', variante: 0 } };
-  const martesSinFoto: Diseno = sabado.clave === 'horario' ? { plantilla: 'tipografia', variante: 1 } : { plantilla: 'fecha_horario', variante: 1 };
+  // Sin foto, `foto_marco` dibuja arte del giro con los colores de la marca (motor de E2): el martes
+  // "Lo que haces" se ve de producto y no de calendario (antes salía `fecha_horario` con renglones vacíos).
+  const martesSinFoto: Diseno = { plantilla: 'foto_marco', variante: 1 };
   return [
     {
       clave: 'presentacion',
@@ -234,7 +236,7 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
           : `¡Hola${base.ciudad ? `, ${base.ciudad}` : ''}! Mucho gusto.`,
         base.tieneNombre
           ? `${base.ofertaTitulo}${base.enCiudad}.${base.eslogan ? ` ${base.eslogan.replace(/\.+$/, '')}.` : ''}`
-          : `Nos dedicamos a ${base.oferta}${base.enCiudad}.`,
+          : `${base.ofertaTitulo}${base.enCiudad}: a eso nos dedicamos.`,
         `Por aquí vas a ver lo que hacemos, cómo trabajamos y consejos que te sirven.`,
         `${contacto}.`,
       ].join('\n\n'),
@@ -557,7 +559,8 @@ ${listaRanuras}${notaResena}`,
     crearMiniaturaPublicaciones(ctx, 'miniatura-semana1.png', fotosPerfil),
     crearVistaPerfil(ctx, 'asi-se-vera-tu-perfil.png', fotosPerfil, {
       red: red.split(' y ')[0],
-      bio: `${base.ofertaTitulo}${base.enCiudad}`,
+      // Sin nombre, el nombre provisional ya es lo que vende: la bio no lo repite.
+      bio: base.tieneNombre ? `${base.ofertaTitulo}${base.enCiudad}` : base.ciudad ? `En ${base.ciudad} · ${base.contacto.corta}` : base.contacto.corta,
       // Fotos reales que no se usaron en la semana: se ven como publicaciones anteriores.
       anteriores: fotosReales.slice(ranurasConFoto.length).map((f) => ({ bytes: f.bytes, mime: f.mime })),
     }).catch((e) => {

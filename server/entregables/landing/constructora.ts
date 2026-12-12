@@ -618,7 +618,9 @@ function construirSimuladoLanding(
       : `En ${datos.nombre} ofrecemos ${minusculaInicial(datos.queVende.replace(/\.+$/, ''))}.`,
   );
   if (datos.publico) intro.push(`Trabajamos para ${minusculaInicial(datos.publico.replace(/\.+$/, ''))}.`);
-  else if (datos.ciudad && !incluyeTexto(intro[0], datos.ciudad)) intro.push(`Estamos en ${datos.ciudad}.`);
+  else if (datos.ciudad && !incluyeTexto(intro[0], datos.ciudad) && !puntos.some((p) => incluyeTexto(`${p.titulo} ${p.descripcion}`, datos.ciudad))) {
+    intro.push(`Estamos en ${datos.ciudad}.`);
+  }
   if (datos.canal === 'whatsapp') intro.push('Escríbenos y te respondemos con tu cotización.');
   else if (datos.canal === 'telefono') intro.push('Llámanos y te damos tu cotización.');
   else if (datos.canal === 'correo') intro.push('Escríbenos por correo y te respondemos con tu cotización.');
@@ -643,7 +645,11 @@ function construirSimuladoLanding(
   return {
     variante,
     seo: {
-      titulo: recortarFrase(`${datos.nombre} · ${giroLegible ?? queVendeSeo}${datos.ciudad && !incluyeTexto(giroLegible ?? queVendeSeo, datos.ciudad) ? ` en ${datos.ciudad}` : ''}`, 72),
+      titulo: (() => {
+        const que = `${giroLegible ?? queVendeSeo}${datos.ciudad && !incluyeTexto(giroLegible ?? queVendeSeo, datos.ciudad) ? ` en ${datos.ciudad}` : ''}`;
+        // "Tamales ricos · Tamales ricos en Toluca" no: si el nombre ya lo dice, va solo lo que vende.
+        return recortarFrase(incluyeTexto(que, datos.nombre) ? que : `${datos.nombre} · ${que}`, 72);
+      })(),
       descripcion: recortarFrase(
         `${queVendeSeo}${datos.ciudad && !incluyeTexto(queVendeSeo, datos.ciudad) ? ` en ${datos.ciudad}` : ''}. ${datos.canal === 'whatsapp' ? 'Cotiza por WhatsApp en un minuto.' : 'Arma tu cotización en un minuto.'}`,
         165,

@@ -108,9 +108,26 @@ export const GIROS: Giro[] = [
   },
   {
     clave: 'taqueria',
-    etiqueta: 'Antojitos y comida mexicana',
-    patron: /taco|taquer|antojit|fonda|pozol|torta|tamal|gordit|quesadill|birria|cocina mexicana|comida mexicana|elote/,
+    etiqueta: 'Taquería',
+    patron: /taco|taquer|birria|al pastor|suadero|carnitas/,
     iconos: ['taco', 'tazon', 'gorro_chef', 'campana'],
+    paleta: {
+      primario: c('Rojo Chile', '#B8321A', 'Color principal: antojo y sabor'),
+      secundario: c('Verde Nopal', '#1F4D3A', 'Fondos, menús y encabezados'),
+      acento: c('Amarillo Maíz', '#F2A93B', 'Promociones, etiquetas y detalles'),
+      fondo: c('Masa', '#FFF7EC', 'Fondo cálido y limpio'),
+      texto: c('Comal', '#2A1A12', 'Textos claros'),
+    },
+    tipografias: { titulos: 'DM Serif Display', cuerpo: 'Nunito' },
+    alternas: ['Bebas Neue', 'Fraunces', 'Poppins'],
+    estiloVisual: 'casero, alegre y con sazón',
+  },
+  {
+    // Tamales, tortas, pozole, quesadillas…: comida mexicana que no son tacos (sin dibujo de taco al frente).
+    clave: 'antojitos',
+    etiqueta: 'Antojitos y comida mexicana',
+    patron: /antojit|fonda|pozol|torta|tamal|gordit|quesadill|cocina mexicana|comida mexicana|elote|esquite|sopes?\b|tlayud|pambazo|chilaquil|enchilad|flautas?\b|huarache|menudo|barbacoa|cocina econ|comida casera|tlacoyo|garnacha|\bmole\b/,
+    iconos: ['tazon', 'gorro_chef', 'campana', 'taza'],
     paleta: {
       primario: c('Rojo Chile', '#B8321A', 'Color principal: antojo y sabor'),
       secundario: c('Verde Nopal', '#1F4D3A', 'Fondos, menús y encabezados'),

@@ -152,6 +152,20 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+/* H-15: un enlace dentro de un texto se toca en 44 px de alto (área invisible; no cambia cómo se ve). */
+.enlace-en-texto {
+  position: relative;
+}
+.enlace-en-texto::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: max(100%, var(--toque));
+  transform: translateY(-50%);
+}
+
 /* ───────────── Chips ───────────── */
 
 .chip {

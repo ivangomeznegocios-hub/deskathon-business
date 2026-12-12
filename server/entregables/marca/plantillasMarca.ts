@@ -7,8 +7,7 @@
 import { imagen } from '../../ia/tipos';
 import { motorPlantillas } from '../../render';
 import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
-import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, nombreReal, queHaceNegocio, slugificar } from './apoyo';
-import { vozDeGiro } from './voz';
+import { avisoSinNombre, datoPropio, fichaGoogleConfirmada, giroDelNegocio, guardarMiniaturaMarca, kitParaMostrar, nombreNegocio, nombreReal, queHaceNegocio, slugificar, vozNegocio } from './apoyo';
 
 interface Pieza {
   archivo: string;
@@ -25,7 +24,8 @@ interface Pieza {
 
 /** La mejor opinión real y pública (Google), corta y de 4 o 5 estrellas. */
 function opinionReal(ctx: ContextoConstruccion): { texto: string; autor: string } | null {
-  const resenas = ctx.lecturas.google?.resenas ?? [];
+  // Solo reseñas de SU ficha (confirmada): nunca la opinión de otro negocio con nombre parecido.
+  const resenas = fichaGoogleConfirmada(ctx) ? ctx.lecturas.google?.resenas ?? [] : [];
   const buenas = resenas
     .filter((r) => (r.estrellas ?? 0) >= 4 && typeof r.texto === 'string' && r.texto.trim().length >= 20 && r.texto.trim().length <= 160)
     .sort((a, b) => (b.estrellas ?? 0) - (a.estrellas ?? 0));
@@ -36,7 +36,7 @@ function opinionReal(ctx: ContextoConstruccion): { texto: string; autor: string 
 
 function canal(ctx: ContextoConstruccion): { llamada: string; paso: string } {
   if (ctx.negocio.whatsapp) return { llamada: 'Escríbenos por WhatsApp', paso: 'Escríbenos por WhatsApp' };
-  if (ctx.negocio.perfil?.direccion && ctx.negocio.tipo !== 'en_linea') return { llamada: 'Visítanos o escríbenos', paso: 'Visítanos o mándanos mensaje' };
+  if (datoPropio(ctx, 'direccion') && ctx.negocio.tipo !== 'en_linea') return { llamada: 'Visítanos o escríbenos', paso: 'Visítanos o mándanos mensaje' };
   return { llamada: 'Mándanos mensaje', paso: 'Mándanos mensaje' };
 }
 
@@ -47,14 +47,14 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
   const real = nombreReal(ctx);
   const slug = slugificar(nombre);
   const giro = giroDelNegocio(ctx);
-  const voz = vozDeGiro(giro);
+  const voz = vozNegocio(ctx);
   const queHace = queHaceNegocio(ctx);
   const ciudad = ctx.negocio.ciudad?.trim();
   const enCiudad = ciudad ? ` en ${ciudad}` : '';
   const eslogan = ctx.kit.eslogan?.trim() || voz.esloganes[0];
   const c = canal(ctx);
   const opinion = opinionReal(ctx);
-  const horario = ctx.negocio.perfil?.horario?.trim() || null;
+  const horario = datoPropio(ctx, 'horario');
   const empresas = ctx.negocio.cliente === 'empresas';
 
   const [arte0, arte1, arte2] = await Promise.all([
@@ -71,7 +71,7 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
       pie: 'Publicación 1 · Preséntate (1080×1080)',
       formato: 'cuadrado',
       plantilla: 'foto_marco',
-      etiqueta: real ? `Somos ${real}` : giro.clave !== 'general' ? giro.etiqueta : 'Mucho gusto',
+      etiqueta: real ? `Somos ${real}` : giro.clave !== 'general' && giro.etiqueta.length <= 18 ? giro.etiqueta : 'Mucho gusto',
       titulo: eslogan,
       texto: queHace ? `${queHace}${enCiudad}.` : voz.oficio,
       llamada: c.llamada,
@@ -161,7 +161,7 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
       motorPlantillas.componer({
         formato: pieza.formato,
         plantilla: pieza.plantilla,
-        kit: ctx.kit,
+        kit: kitParaMostrar(ctx),
         etiqueta: pieza.etiqueta,
         titulo: pieza.titulo,
         texto: pieza.texto,
@@ -201,6 +201,7 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
       pie: p.pie,
     })),
     vista: [
+      ...avisoSinNombre(ctx),
       {
         tipo: 'aviso',
         tono: 'info',
