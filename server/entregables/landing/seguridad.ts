@@ -350,7 +350,10 @@ export function sanitizarSvgLogo(svg: string | null | undefined): string | null 
 export function cabecerasSeguridadHtml(opciones: { borrador: boolean; incrustable?: boolean }): Record<string, string> {
   // CSP estricta: cero recursos de otros sitios, cero eval, solo estilos/scripts propios inline
   // y fuentes/imágenes servidas por nuestro propio servidor ('self' y data: para SVG inline).
-  // Nota: los borradores permiten ser incrustados en la vista previa de la app y del panel de Deska.
+  // Quién puede enmarcarla: la página y su borrador se enseñan dentro de la app y dentro del panel de Deska.
+  // Deska las dibuja en un marco SUYO y pide que la página no lo deje fuera ("no frame-ancestors that leaves
+  // Deska out"), sin decir desde qué dirección las enmarca; y `*` solo cubre direcciones http(s). Por eso no
+  // llevan `frame-ancestors`: son páginas públicas (o de liga privada), sin sesión ni nada delicado que cuidar.
   const csp = [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
@@ -362,11 +365,7 @@ export function cabecerasSeguridadHtml(opciones: { borrador: boolean; incrustabl
     "base-uri 'none'",
     "object-src 'none'",
     // El cotizador publicado se puede insertar en la página propia del dueño (cualquier sitio): solo trae lo público.
-    opciones.incrustable && !opciones.borrador
-      ? 'frame-ancestors *'
-      : opciones.borrador
-        ? "frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*"
-        : "frame-ancestors 'self'",
+    ...(opciones.incrustable && !opciones.borrador ? ['frame-ancestors *'] : []),
   ].join('; ');
 
   const headers: Record<string, string> = {

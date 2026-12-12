@@ -1,5 +1,21 @@
 # Coordinador · avance
-Actualizado: sábado 07:30
+Actualizado: sábado 08:22
+
+## Sábado 08:20 · el panel, listo para enviarse a Deska
+- **Reglas vigentes de Deska leídas** (deska.dev/docs): publicar ya no es por invitación; se envía desde la app
+  (*Submit for review*) y piden de 1 a 5 capturas junto al manifiesto. Capturas nuevas en
+  `web/panel-base/screenshots/` (5, de la interfaz de hoy). Dentro de Deska la barra dice **HormigIA**.
+- **Panel de producción probado en la vista previa con el marco aislado y la CSP de Deska**, abriendo un negocio
+  que ya existía (`tmp/coordinador/panel-produccion.mjs`): 49 llamadas al servidor de verdad, todas 200; imágenes
+  completas; vista dividida; sin bloqueos.
+- **Arreglo publicado a las 08:19:** la página ya publicada no se veía dentro del panel (recuadro gris) porque
+  mandaba `frame-ancestors 'self'`. Ahora la página y su borrador no mandan esa regla (ver `docs/panel.md`).
+  Antes de publicar: `tsc` salida 0, `vitest` de la página y rutas 159/159, `pruebas` 39/39, ningún trabajo
+  corriendo en producción. Después: salud bien, la página publicada sin esa cabecera y visible en el panel.
+- **Publicidad probada en producción** (08:00, activada a mano en el negocio ficticio): se presenta, hace una
+  pregunta con botones y deja listos sus anuncios para Facebook e Instagram y para Google, con dos tareas.
+- **README** reescrito para quien evalúa (capturas, recorrido, qué entrega cada hormiguita, una corrida real).
+- **Sin probar:** el panel dentro de la app de Deska de verdad (solo el dueño puede cargarlo y enviarlo).
 
 ## Sábado 07:30 · publicación de la vuelta del dueño
 - **En producción desde las 07:24** (<https://deskant.vercel.app>, commit `4a04a61`): todo lo que los carriles

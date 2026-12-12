@@ -90,6 +90,11 @@ Todo pasa por `web/src/plataforma`:
 
 - En Deska, la página incrustada (`deska.embed`) se dibuja **encima** del panel en el lugar del contenedor:
   no pongas nada encima mientras está y llama a la función que devuelve `incrustar` al cerrar la ficha.
+- Deska enmarca esa página en un marco suyo y pide que el sitio no lo deje fuera (ni `X-Frame-Options` ni un
+  `frame-ancestors` que lo excluya). Por eso la página y su borrador **no mandan `frame-ancestors`**
+  (`server/entregables/landing/seguridad.ts`). Antes, la página ya publicada mandaba `frame-ancestors 'self'` y
+  en el panel se veía un recuadro gris. Probado el sábado 08:20 con `panel/` de producción en la vista previa:
+  la página publicada se ve dentro de la ficha, 49 llamadas al servidor, todas bien.
 - Un enlace que navega dentro del marco **desconecta el panel**. El adaptador intercepta cualquier clic en
   `<a href>` y lo manda a `deska.openUrl`, pero lo correcto es usar `plataforma.abrirEnlace`.
 - `deska.openUrl`, `clipboard.write` y `files.save` necesitan que el panel tenga el foco: llámalos desde el

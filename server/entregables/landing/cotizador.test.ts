@@ -106,7 +106,9 @@ describe('ruta del cotizador solo', () => {
     expect(await previa.text()).toContain('Pruébalo como si fueras tu cliente');
 
     expect((await app.request('/s/sin-confirmar/cotizador')).status).toBe(404);
-    // La página completa sigue sin poder insertarse en otros sitios.
-    expect((await app.request('/s/publicada')).headers.get('Content-Security-Policy')).toContain("frame-ancestors 'self'");
+    // La página completa y su borrador no ponen regla de marco: así se pueden enseñar dentro del panel de Deska.
+    expect((await app.request('/s/publicada')).headers.get('Content-Security-Policy')).not.toContain('frame-ancestors');
+    expect((await app.request('/s/borrador/ent-1')).headers.get('Content-Security-Policy')).not.toContain('frame-ancestors');
+    expect((await app.request('/s/publicada')).headers.get('X-Frame-Options')).toBeNull();
   });
 });
