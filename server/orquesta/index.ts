@@ -32,7 +32,7 @@ import {
   type TipoEntregable,
 } from '../../shared/contrato';
 import { camaraEsperaConstruccion } from '../../shared/reglas';
-import type { Veredicto } from '../ia/tipos';
+import type { IA, ParteIA, Veredicto } from '../ia/tipos';
 import {
   ErrorNucleo,
   ahora,
@@ -264,6 +264,30 @@ const FRASES_CONSTRUIR: Partial<Record<TipoEntregable, string>> = {
 };
 
 const TIPOS_DE_MARCA: TipoEntregable[] = ['paleta', 'logo', 'textos_marca'];
+
+/**
+ * Al rehacer, lo que pidió el dueño va en TODA llamada a la IA de esa construcción. Había constructoras que no
+ * leían `ctx.instruccion` y entregaban lo mismo ("me da las mismas opciones una y otra vez", dueño, sábado 08:25).
+ * Aquí se garantiza para todas, sin depender de que cada una se acuerde.
+ */
+function iaConPedido(ia: IA, pedido: string, hayAnterior: boolean): IA {
+  const nota = [
+    '',
+    '═══ LO QUE PIDIÓ EL DUEÑO AL REHACER (manda sobre la costumbre del giro y sobre tu propuesta de antes) ═══',
+    `«${pedido}»`,
+    hayAnterior
+      ? 'Ya vio la versión anterior y no le convenció: NO la repitas. Esta versión debe verse claramente distinta y cumplir lo que pide.'
+      : 'Cumple lo que pide.',
+    'Sigue sin inventar datos (precios, teléfonos, horarios, reseñas) y sin salirte de las reglas de arriba.',
+  ].join('\n');
+  const conNota = (entrada: string | ParteIA[]): string | ParteIA[] =>
+    typeof entrada === 'string' ? `${entrada}\n${nota}` : [...entrada, { tipo: 'texto', texto: nota }];
+  return {
+    ...ia,
+    correrAgente: (o) => ia.correrAgente({ ...o, entrada: conNota(o.entrada) }),
+    generarEstructurado: (o) => ia.generarEstructurado({ ...o, entrada: conNota(o.entrada) }),
+  };
+}
 
 function contextoBase(fila: FilaCompleta, entorno: EntornoTrabajo, avance: ContextoBase['avance']): ContextoBase {
   const negocio = filaNegocio(fila.estado, fila.perfil);
@@ -694,6 +718,8 @@ export const manejarConstruir: ManejadorTrabajo = async (trabajo, entorno) => {
     otros,
     tareas: (fila.estado.tareas ?? []).filter((t) => idsGrupo.has(t.camaraId)),
   };
+  // Al rehacer, lo que pidió el dueño acompaña TODA llamada a la IA de esta construcción (ver `iaConPedido`).
+  if (instruccion) ctx.ia = iaConPedido(ctx.ia, instruccion, !!anterior);
 
   let resultado: ResultadoConstruccion;
   let veredicto: Veredicto | null = null;

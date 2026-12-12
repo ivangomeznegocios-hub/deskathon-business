@@ -707,7 +707,7 @@ export class Director {
    * cambia o, si hay algo pulsando, unas 6 veces por segundo; la rápida (hormiguitas y partículas) va
    * encima en cada cuadro. Así el celular no repinta miles de pixeles 30 veces por segundo.
    */
-  pintar(ctx: Ctx, fondo: HTMLCanvasElement, ahora: number): void {
+  pintar(ctx: Ctx, fondo: HTMLCanvasElement, ahora: number, encima?: Ctx | null): void {
     const mapa = this.mapa;
     if (!mapa) return;
     if (!this.capa || this.capa.width !== mapa.ancho || this.capa.height !== mapa.alto) {
@@ -729,6 +729,14 @@ export class Director {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, mapa.ancho, mapa.alto);
     ctx.drawImage(this.capa, 0, 0);
+
+    // Con un segundo lienzo, lo vivo (hormiguitas, flechita, chispas) se pinta ahí: ese lienzo va ENCIMA de las
+    // miniaturas enmarcadas de las habitaciones, para que la hormiguita nunca quede detrás de su cuadro.
+    if (encima) {
+      encima.imageSmoothingEnabled = false;
+      encima.clearRect(0, 0, mapa.ancho, mapa.alto);
+      ctx = encima;
+    }
 
     // Hormiguitas (de atrás hacia adelante).
     const actores = [...this.actores.values()].sort((x, y) => x.y - y.y);

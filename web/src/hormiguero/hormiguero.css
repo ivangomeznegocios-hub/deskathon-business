@@ -214,6 +214,12 @@
   text-shadow: none;
 }
 
+/* Lo vivo (hormiguitas, flechita, chispas) se pinta en su propio lienzo, ENCIMA de las miniaturas enmarcadas
+   y debajo de los botones de las habitaciones (globitos, nombres y barras). No recibe toques. */
+.hg-lienzo--vivo {
+  pointer-events: none;
+}
+
 .hg-miniatura {
   position: absolute;
   display: block;

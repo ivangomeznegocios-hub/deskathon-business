@@ -1,8 +1,8 @@
 /**
- * Ficha de una habitación EN PASOS, no en texto (vuelta del dueño):
+ * Ficha de una habitación EN DOS PASOS, no en texto (vuelta del dueño; el sábado pidió quitar el tercero):
  *   1. Lo que encontré: una o dos frases, con la evidencia a la vista (miniatura, fuente con su ícono y fecha).
- *   2. Mi propuesta: primero lo visual; los textos largos, plegados. Y las tareas que te deja.
- *   3. ¿Qué hacemos?: Me gusta · Hazlo de nuevo · Después, o "Dar por terminada" con su estrella.
+ *   2. Mi propuesta: primero lo visual; los textos largos, plegados; las tareas que te deja; y HASTA ABAJO, qué
+ *      hacemos: Me gusta · Hazlo de nuevo · Después, o "Dar por terminada" con su estrella.
  * Arriba, si la hormiguita te pregunta algo de esta habitación, esa sola tarjeta. Abajo, la caja para pedirle
  * algo (con micrófono) y lo ya platicado, plegado.
  */
@@ -35,16 +35,16 @@ import { direccionDeFuente, fuenteDeEvidencia, pedirMasTrasTerminar, retratoDeHa
 import { Tareas, tareaAbierta, tareasDeCamara } from './Tareas';
 
 const EN_OBRA = new Set<Entregable['estado']>(['pendiente', 'construyendo', 'en_revision']);
-const PASOS = ['Lo que encontré', 'Mi propuesta', '¿Qué hacemos?'] as const;
-/** "Trabajo personalizado": lo que pidió el dueño, lo que hizo la hormiguita y qué hacemos. */
-const PASOS_ENCARGO = ['Tu pedido', 'Lo que hice', '¿Qué hacemos?'] as const;
+const PASOS = ['Lo que encontré', 'Mi propuesta'] as const;
+/** "Trabajo personalizado": lo que pidió el dueño y lo que hizo la hormiguita (con qué hacemos hasta abajo). */
+const PASOS_ENCARGO = ['Tu pedido', 'Lo que hice'] as const;
 
 /** Paso en el que se quedó el dueño en cada habitación (mientras la página esté abierta). */
 const pasoVisto = new Map<string, number>();
 
 function pasoInicial(camara: Camara, estado: EstadoNegocio | null): number {
   const visto = pasoVisto.get(camara.id);
-  if (visto != null) return visto;
+  if (visto != null) return Math.min(visto, PASOS.length - 1);
   // Si lo que espera es una tarea tuya (el "?" del hormiguero), se abre donde está: el paso 2.
   return camara.estado === 'listo' || esAlTerminar(camara.clave) || tareaEsLoPendiente(camara, estado) ? 1 : 0;
 }
@@ -85,8 +85,8 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
     }
   }, [paso, camara.id]);
 
-  // Al pedir "Hazlo de nuevo" la ficha pasa a "Mi propuesta", donde se ve a la hormiguita trabajando; y cuando
-  // termina, ahí mismo aparece la versión nueva (antes se quedaba en "¿Qué hacemos?" sin enseñarla).
+  // Al pedir "Hazlo de nuevo" (los botones están hasta abajo de "Mi propuesta") el panel sube: arriba se ve a la
+  // hormiguita trabajando y, cuando termina, ahí mismo aparece la versión nueva.
   const entregableAhora = estado ? entregableDe(estado, camara) : null;
   const enObra = camara.estado === 'construyendo' || (!!entregableAhora && EN_OBRA.has(entregableAhora.estado));
   const obraAntes = useRef(enObra);
@@ -95,10 +95,9 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
   useEffect(() => {
     if (obraAntes.current === enObra) return;
     obraAntes.current = enObra;
-    if (paso === 2) {
-      enfocarPaso.current = true;
-      setRumbo('atras');
-      setPaso(1);
+    if (paso === 1) {
+      const caja = raiz.current?.closest('.panel__cuerpo');
+      if (caja) caja.scrollTop = 0;
     } else if (paso === 0 && !enObra) {
       setPropuestaNueva(true);
     }
@@ -125,8 +124,10 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
   const elenco = ELENCO[camara.hormiga];
   const companeras = entregable ? estado.camaras.filter((c) => c.entregableId === entregable.id && c.id !== camara.id) : [];
   const tareas = tareasDeCamara(estado, camara.id);
+  // Lo que todavía espera al dueño aquí (lo mismo que pone el "?" en el hormiguero).
+  const faltan = tareasPendientes(camara, estado.tareas ?? []).length;
   // El retrato de arriba se anima con lo que pasa en esta habitación (trabajando, te necesita, lista, terminada).
-  const retrato = retratoDeHabitacion(camara, enObra, tareasPendientes(camara, estado.tareas ?? []).length > 0);
+  const retrato = retratoDeHabitacion(camara, enObra, faltan > 0);
 
   // Si la hormiguita te pregunta algo de esta habitación, va arriba (salvo la captura, que ya está en el paso 1).
   const ultimo = bloqueActual(mensajesDe(estado, camara.hormiga)).at(-1) ?? null;
@@ -140,9 +141,24 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
     setPaso(destino);
   };
 
+  /** Lleva a algo de "Mi propuesta" (tus tareas o las opciones por elegir) sin tener que buscarlo. */
+  const verEnPropuesta = (selector: string) => {
+    if (paso === 1) {
+      raiz.current?.querySelector<HTMLElement>(selector)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    enfocarPaso.current = true;
+    bajarA.current = selector;
+    ir(1);
+  };
+
   // "Trabajo personalizado": mientras no le pidas nada, no hay pasos; solo la invitación y la caja para pedir.
+  // Y nunca se presenta como terminada: cuando un trabajo ya quedó, arriba va la invitación a pedir otro.
   const encargo = esAlTerminar(camara.clave);
   const pasos = encargo ? PASOS_ENCARGO : PASOS;
+  const otroTrabajo = encargo && !!entregable && !enObra && (camara.estado === 'listo' || entregable.estado === 'aprobado' || entregable.estado === 'publicado');
+  // Con algo tuyo pendiente (una tarea o una pregunta) no se dice "¡Terminada!": se dice qué falta y dónde está.
+  const pendienteAqui = faltan > 0 || preguntaAqui;
   if (encargo && !entregable && camara.estado !== 'construyendo') {
     return (
       <Panel
@@ -153,7 +169,7 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
           <CabezaPanel
             clave={camara.hormiga}
             titulo={camara.titulo}
-            subtitulo={<EstadoFicha camara={camara} entregable={entregable} />}
+            subtitulo={<EstadoFicha camara={camara} entregable={entregable} faltan={faltan} />}
             atras={{ texto: elenco.nombre, alTocar: () => vista.abrirHormiga(camara.hormiga) }}
             alCerrar={() => vista.cerrar()}
             textoCerrar={amplio ? 'Cerrar y ver todo el hormiguero' : 'Bajar el cajón'}
@@ -162,7 +178,6 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
         }
       >
         <div className="ficha" ref={raiz}>
-          {camara.estado === 'listo' && <Terminada camara={camara} entregable={entregable} estado={estado} />}
           <PideAlgo camara={camara} />
         </div>
       </Panel>
@@ -178,7 +193,7 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
         <CabezaPanel
           clave={camara.hormiga}
           titulo={camara.titulo}
-          subtitulo={<EstadoFicha camara={camara} entregable={entregable} />}
+          subtitulo={<EstadoFicha camara={camara} entregable={entregable} faltan={faltan} />}
           atras={{ texto: elenco.nombre, alTocar: () => vista.abrirHormiga(camara.hormiga) }}
           alCerrar={() => vista.cerrar()}
           textoCerrar={amplio ? 'Cerrar y ver todo el hormiguero' : 'Bajar el cajón'}
@@ -187,7 +202,17 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
       }
     >
       <div className="ficha" ref={raiz}>
-        {camara.estado === 'listo' && <Terminada camara={camara} entregable={entregable} estado={estado} />}
+        {otroTrabajo ? (
+          <PideAlgo camara={camara} otro anteriores={<TrabajosAnteriores entregable={entregable} />} />
+        ) : (
+          camara.estado === 'listo' &&
+          !encargo &&
+          (pendienteAqui ? (
+            <FaltaAlgo tareas={faltan} pregunta={preguntaAqui} alVer={() => verEnPropuesta('.tareas')} />
+          ) : (
+            <Terminada camara={camara} entregable={entregable} estado={estado} />
+          ))
+        )}
         {preguntaAqui && <TarjetaActual hilo={camara.hormiga} camaraId={camara.id} />}
 
         <ol className="pasos-ficha" aria-label="Pasos de esta habitación">
@@ -216,27 +241,24 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
         <section className={`paso-ficha ${rumbo ? `paso-ficha--${rumbo}` : ''}`} aria-label={pasos[paso]} key={paso} tabIndex={-1}>
           {paso === 0 && (encargo ? <LoQuePediste camara={camara} entregable={entregable} estado={estado} /> : <QueEncontre camara={camara} hallazgos={hallazgos} />)}
           {paso === 1 && (
-            <TuSolucion
-              camara={camara}
-              entregable={entregable}
-              companeras={companeras}
-              negocio={estado.negocio.nombre}
-              tareas={<Tareas tareas={tareas} titulo="Tus tareas aquí" />}
-              tareasPrimero={tareaEsLoPendiente(camara, estado)}
-            />
-          )}
-          {paso === 2 && (
-            <QueHacemos
-              camara={camara}
-              entregable={entregable}
-              negocio={estado.negocio.nombre}
-              tareasAbiertas={tareas.filter(tareaAbierta).length}
-              alIrAPropuesta={(a) => {
-                enfocarPaso.current = true;
-                bajarA.current = a === 'tareas' ? '.tareas' : null;
-                ir(1);
-              }}
-            />
+            <>
+              <TuSolucion
+                camara={camara}
+                entregable={entregable}
+                companeras={companeras}
+                negocio={estado.negocio.nombre}
+                tareas={<Tareas tareas={tareas} titulo="Tus tareas aquí" />}
+                tareasPrimero={tareaEsLoPendiente(camara, estado)}
+              />
+              {/* Hasta abajo de la propuesta: qué hacemos con ella (antes era un tercer paso y ahí se perdía lo pendiente). */}
+              <QueHacemos
+                camara={camara}
+                entregable={entregable}
+                negocio={estado.negocio.nombre}
+                tareasAbiertas={tareas.filter(tareaAbierta).length}
+                alIrAPropuesta={(a) => verEnPropuesta(a === 'tareas' ? '.tareas' : '.bloque-opciones')}
+              />
+            </>
           )}
         </section>
 
@@ -256,8 +278,13 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
         </div>
 
         <section className="ficha__platica" aria-label={`Pídele algo a ${elenco.nombre}`}>
-          <p className="ficha__platica-titulo">¿Quieres pedirle algo a {elenco.nombre} sobre esto?</p>
-          <Redactor hilo={camara.hormiga} camaraId={camara.id} invitacion={`Pídele un ajuste a ${elenco.nombre} o mándale una foto…`} />
+          {/* Con la invitación a pedir otro trabajo arriba, la caja para escribirle ya está ahí: aquí solo lo platicado. */}
+          {!otroTrabajo && (
+            <>
+              <p className="ficha__platica-titulo">¿Quieres pedirle algo a {elenco.nombre} sobre esto?</p>
+              <Redactor hilo={camara.hormiga} camaraId={camara.id} invitacion={`Pídele un ajuste a ${elenco.nombre} o mándale una foto…`} />
+            </>
+          )}
           <Historial hilo={camara.hormiga} camaraId={camara.id} />
         </section>
       </div>
@@ -267,17 +294,18 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
 
 /* ───────────── Encabezado ───────────── */
 
-function EstadoFicha({ camara, entregable }: { camara: Camara; entregable: Entregable | null }) {
+function EstadoFicha({ camara, entregable, faltan = 0 }: { camara: Camara; entregable: Entregable | null; faltan?: number }) {
   const publicado = entregable?.estado === 'publicado';
   // H-19 · Ya resuelta: el semáforo dice lo que había ("Antes: Falta"); el gris (no se pudo medir) ya no se
   // muestra, porque la solución quedó de todos modos.
   const resuelta = camara.estado === 'listo' || publicado || entregable?.estado === 'aprobado';
   const semaforo = camara.semaforo && !(resuelta && camara.semaforo === 'gris') ? camara.semaforo : null;
-  // "Trabajo personalizado" esperando que le pidas algo: lo mismo que dice en el hormiguero.
-  if (esAlTerminar(camara.clave) && camara.estado === 'semaforo' && !entregable) {
+  // "Trabajo personalizado" esperando que le pidas algo: lo mismo que dice en el hormiguero. Y con un trabajo ya
+  // aprobado tampoco dice "Terminada": esta habitación siempre puede con otro.
+  if (esAlTerminar(camara.clave) && ((camara.estado === 'semaforo' && !entregable) || camara.estado === 'listo')) {
     return (
       <span className="ficha__estado">
-        <span className="insignia insignia--chica insignia--pideme">+ Pídeme algo</span>
+        <span className="insignia insignia--chica insignia--pideme">{entregable ? '+ Pídeme otro' : '+ Pídeme algo'}</span>
       </span>
     );
   }
@@ -290,6 +318,9 @@ function EstadoFicha({ camara, entregable }: { camara: Camara; entregable: Entre
             <IconoEstrella tamano={13} />
             Publicado
           </span>
+        ) : camara.estado === 'listo' && faltan > 0 ? (
+          // Aprobada, pero con algo tuyo por hacer: no se anuncia como terminada (en el hormiguero sigue su "?").
+          <span className="insignia insignia--chica insignia--gusta">{faltan === 1 ? 'Te falta una tarea' : `Te faltan ${faltan} tareas`}</span>
         ) : camara.estado === 'listo' ? (
           <span className="insignia insignia--verde insignia--chica">
             <IconoEstrella tamano={13} />
@@ -361,6 +392,37 @@ function Sigue({ camara, estado }: { camara: Camara; estado: EstadoNegocio }) {
   );
 }
 
+/**
+ * En lugar de "¡Terminada!" cuando todavía hay algo tuyo aquí: qué falta, en una frase, y un botón que lleva hasta
+ * ahí (el dueño tenía una habitación "terminada" con su "?" y no encontraba qué le faltaba).
+ */
+function FaltaAlgo({ tareas, pregunta, alVer }: { tareas: number; pregunta: boolean; alVer: () => void }) {
+  const soloPregunta = tareas === 0 && pregunta;
+  return (
+    <div className="falta-algo" role="status">
+      <span className="falta-algo__signo" aria-hidden="true">
+        ?
+      </span>
+      <div>
+        <p className="falta-algo__titulo">{soloPregunta ? 'Falta tu respuesta' : tareas === 1 ? 'Ya casi: te falta una cosa aquí' : `Ya casi: te faltan ${tareas} cosas aquí`}</p>
+        <p className="falta-algo__texto">
+          {soloPregunta
+            ? 'Te hice una pregunta aquí abajo. Contéstala cuando puedas, o déjala para después.'
+            : tareas === 1
+              ? 'Lo demás ya quedó. Solo falta una tarea que te toca a ti: hazla ahora o déjala para después.'
+              : 'Lo demás ya quedó. Solo faltan unas tareas que te tocan a ti: hazlas ahora o déjalas para después.'}
+        </p>
+        {tareas > 0 && (
+          <button type="button" className="boton boton--chico terminada__mas" onClick={alVer}>
+            {tareas === 1 ? 'Ver mi tarea' : 'Ver mis tareas'}
+            <span aria-hidden="true"> ↓</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ───────────── Trabajo personalizado ───────────── */
 
 /** Ideas de lo que se le puede pedir: vienen en su invitación ("Pídeme lo que quieras: un volante, una tarjeta…"). */
@@ -378,8 +440,38 @@ function ideasDe(hormiga: ClaveRama): string[] {
 const enSuVoz = (idea: string) => `Quiero ${idea.replace(/\btus\b/g, 'mis').replace(/\btu\b/g, 'mi')}`;
 const conMayuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Mientras no le pidas nada: la hormiguita te pregunta en qué se pone a trabajar, con ideas que se tocan. */
-function PideAlgo({ camara }: { camara: Camara }) {
+/**
+ * Lo que ya le pediste en esta habitación (cada versión guarda lo que pediste para ella), de lo más nuevo a lo más
+ * viejo. Si no hay nada guardado, no se pinta.
+ */
+function TrabajosAnteriores({ entregable }: { entregable: Entregable | null }) {
+  const pedidos = (entregable?.versiones ?? [])
+    .filter((v) => !!v.comentarioDueno?.trim())
+    .slice()
+    .sort((a, b) => b.numero - a.numero);
+  if (!entregable || pedidos.length === 0) return null;
+  return (
+    <Desplegable titulo={pedidos.length === 1 ? 'Trabajos anteriores (1)' : `Trabajos anteriores (${pedidos.length})`} className="encargo__anteriores">
+      <ol className="encargo__lista">
+        {pedidos.map((v) => (
+          <li key={v.numero}>
+            <span className="encargo__cuando">
+              {fechaCorta(v.creadoEn)}
+              {v.numero === entregable.version ? ' · el que ves abajo' : ''}
+            </span>
+            <span className="encargo__que">«{v.comentarioDueno}»</span>
+          </li>
+        ))}
+      </ol>
+    </Desplegable>
+  );
+}
+
+/**
+ * Mientras no le pidas nada: la hormiguita te pregunta en qué se pone a trabajar, con ideas que se tocan.
+ * Con `otro`: ya te entregó un trabajo y te invita a pedirle el siguiente (esta habitación nunca se termina).
+ */
+function PideAlgo({ camara, otro = false, anteriores = null }: { camara: Camara; otro?: boolean; anteriores?: ReactNode }) {
   const caja = useRef<HTMLDivElement>(null);
   const nombre = ELENCO[camara.hormiga].nombre;
   const ideas = ideasDe(camara.hormiga);
@@ -402,8 +494,10 @@ function PideAlgo({ camara }: { camara: Camara }) {
           <RetratoHormiga clave={camara.hormiga} tamano={64} />
         </span>
         <div>
-          <p className="encargo__titulo">¿En qué me pongo a trabajar?</p>
-          <p className="encargo__texto">Ya terminé lo básico. Pídeme lo que quieras y te lo dejo hecho.</p>
+          <p className="encargo__titulo">{otro ? '¿Te hago otro trabajo?' : '¿En qué me pongo a trabajar?'}</p>
+          <p className="encargo__texto">
+            {otro ? 'El que me pediste ya quedó: lo tienes aquí abajo. Pídeme el siguiente y te lo dejo hecho.' : 'Ya terminé lo básico. Pídeme lo que quieras y te lo dejo hecho.'}
+          </p>
         </div>
       </div>
       {ideas.length > 0 && (
@@ -418,8 +512,10 @@ function PideAlgo({ camara }: { camara: Camara }) {
           ))}
         </div>
       )}
-      <Redactor hilo={camara.hormiga} camaraId={camara.id} invitacion={`Escríbele a ${nombre} lo que quieres…`} />
-      <Historial hilo={camara.hormiga} camaraId={camara.id} />
+      <Redactor hilo={camara.hormiga} camaraId={camara.id} invitacion={otro ? `Escríbele a ${nombre} tu siguiente pedido…` : `Escríbele a ${nombre} lo que quieres…`} />
+      {/* Con `otro`, lo platicado va hasta abajo de la ficha (ahí está el trabajo que ya entregó). */}
+      {anteriores}
+      {!otro && <Historial hilo={camara.hormiga} camaraId={camara.id} />}
     </div>
   );
 }
@@ -638,7 +734,7 @@ function TuSolucion({ camara, entregable, companeras, negocio, tareas, tareasPri
   } else if (camara.estado === 'omitido') {
     contenido = <p className="ficha__nota">Lo dejaste para después. Aquí se queda guardado para cuando quieras.</p>;
   } else {
-    contenido = <p className="ficha__nota">{nombre} no tiene una propuesta para esto. Si así está bien para ti, en el paso 3 la puedes dar por terminada.</p>;
+    contenido = <p className="ficha__nota">{nombre} no tiene una propuesta para esto. Si así está bien para ti, aquí abajo la puedes dar por terminada.</p>;
   }
 
   return tareasPrimero ? (
@@ -689,7 +785,7 @@ function Version({ entregable }: { entregable: Entregable }) {
   );
 }
 
-/* ───────────── 3 · ¿Qué hacemos? ───────────── */
+/* ───────────── 2 (hasta abajo) · ¿Qué hacemos? ───────────── */
 
 /** Acuerdo C: "Dar por terminada". */
 const FINALIZAR: AccionCamara = { accion: 'finalizar' };
@@ -699,7 +795,7 @@ interface PropsDecision {
   entregable: Entregable | null;
   negocio: string | null;
   tareasAbiertas: number;
-  /** Lleva al paso 2 (para elegir una opción o hacer una tarea sin buscarla). */
+  /** Sube hasta las opciones por elegir o hasta tus tareas, para no buscarlas. */
   alIrAPropuesta: (a?: 'tareas') => void;
 }
 
@@ -770,7 +866,7 @@ function QueHacemos({ camara, entregable, negocio, tareasAbiertas, alIrAPropuest
 
   const aviso = tareasAbiertas > 0 && (
     <p className="acciones__ayuda">
-      {tareasAbiertas === 1 ? 'Te queda una tarea en el paso 2. Puedes hacerla cuando quieras.' : `Te quedan ${tareasAbiertas} tareas en el paso 2. Puedes hacerlas cuando quieras.`}{' '}
+      {tareasAbiertas === 1 ? 'Te queda una tarea aquí arriba. Puedes hacerla cuando quieras.' : `Te quedan ${tareasAbiertas} tareas aquí arriba. Puedes hacerlas cuando quieras.`}{' '}
       <button type="button" className="enlace-suave acciones__ir" onClick={() => alIrAPropuesta('tareas')}>
         {tareasAbiertas === 1 ? 'Verla' : 'Verlas'}
       </button>
@@ -812,7 +908,7 @@ function QueHacemos({ camara, entregable, negocio, tareasAbiertas, alIrAPropuest
         </div>
         {bloqueado && (
           <p className="acciones__ayuda" id={`${id}-ayuda`}>
-            Primero elige una de las opciones en el paso 2.{' '}
+            Primero elige una de las opciones de arriba.{' '}
             <button type="button" className="enlace-suave acciones__ir" onClick={() => alIrAPropuesta()}>
               Ir a elegir
             </button>

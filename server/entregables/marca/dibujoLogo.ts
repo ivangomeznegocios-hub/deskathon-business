@@ -18,6 +18,8 @@ export interface DatosLogo {
   subtitulo: string | null;
   disposicion: Disposicion;
   icono: NombreIcono;
+  /** Dibujo hecho a la medida de lo que pidió el dueño (misma retícula de 120×120, colores {A} y {B}); gana sobre `icono`. */
+  iconoPropio?: DefIcono | null;
   fuenteNombre: string;
   fuenteApoyo: string;
   mayusculas: boolean;
@@ -51,8 +53,34 @@ function colocar(t: Trazo, x: number, y: number, fill: string, escala = 1): stri
   return `<path d="${t.d}" fill="${fill}" transform="${tr}"/>`;
 }
 
-function icono(nombre: NombreIcono, x: number, y: number, lado: number, a: string, b: string): string {
-  return `<g transform="translate(${f(x)} ${f(y)}) scale(${(lado / 120).toFixed(4)})">${iconoSvg(nombre, { a, b })}</g>`;
+/** El dibujo del logo: el hecho a la medida si lo hay; si no, el del catálogo. */
+function defDe(d: DatosLogo): DefIcono {
+  return d.iconoPropio ?? ICONOS[d.icono] ?? ICONOS.destello;
+}
+
+let cuentaMascaras = 0;
+
+/** Como `iconoSvg`, pero con el dibujo a la medida cuando existe (los cortes quedan transparentes de verdad). */
+function svgDelDibujo(d: DatosLogo, a: string, b: string): string {
+  if (!d.iconoPropio) return iconoSvg(d.icono, { a, b });
+  const def = d.iconoPropio;
+  const cuerpo = def.dibujo.replace(/\{A\}/g, a).replace(/\{B\}/g, b);
+  if (!def.cortes) return `<g>${cuerpo}</g>`;
+  const id = `mp${++cuentaMascaras}`;
+  return `<g><defs><mask id="${id}" maskUnits="userSpaceOnUse" x="-20" y="-20" width="160" height="160"><rect x="-20" y="-20" width="160" height="160" fill="#fff"/>${def.cortes}</mask></defs><g mask="url(#${id})">${cuerpo}</g></g>`;
+}
+
+/** Como `iconoSilueta`, pero con el dibujo a la medida cuando existe. */
+function siluetaDelDibujo(d: DatosLogo, colorDibujo: string, colorCortes: string): string {
+  if (!d.iconoPropio) return iconoSilueta(d.icono, colorDibujo, colorCortes);
+  const def = d.iconoPropio;
+  const cuerpo = def.dibujo.replace(/\{A\}/g, colorDibujo).replace(/\{B\}/g, colorDibujo);
+  const cortes = (def.cortes ?? '').replace(/#000\b/g, colorCortes);
+  return `<g>${cuerpo}${cortes}</g>`;
+}
+
+function icono(d: DatosLogo, x: number, y: number, lado: number, a: string, b: string): string {
+  return `<g transform="translate(${f(x)} ${f(y)}) scale(${(lado / 120).toFixed(4)})">${svgDelDibujo(d, a, b)}</g>`;
 }
 
 /**
@@ -129,7 +157,7 @@ function emblema(d: DatosLogo, mono: string | null): string {
   let cuerpo = '';
   const cA = mono ?? tc.principal;
   const cB = mono ?? tc.acento;
-  cuerpo += icono(d.icono, (W - S) / 2, y, S, cA, cB);
+  cuerpo += icono(d, (W - S) / 2, y, S, cA, cB);
   y += S + 30 + capArriba;
   trazos.forEach((t, i) => {
     cuerpo += colocar(t, (W - t.ancho) / 2, y + i * alturaLinea, mono ?? tc.nombre);
@@ -195,7 +223,7 @@ function horizontal(d: DatosLogo, modo: 'color' | 'blanco'): string {
     // Ícono blanco sobre la insignia; los cortes se pintan del color de la insignia (sin máscaras).
     // <!--hueco--> marca lo que, en una sola tinta, debe tomar el color del fondo donde vaya el logo.
     cuerpo += `<rect x="${pad}" y="${pad}" width="${f(Q)}" height="${f(Q)}" rx="${f(r)}" fill="${tc.insignia}"/>`;
-    const def: DefIcono = ICONOS[d.icono] ?? ICONOS.destello;
+    const def: DefIcono = defDe(d);
     const dibujo = def.dibujo.replace(/\{A\}/g, '#FFFFFF').replace(/\{B\}/g, '#FFFFFF');
     const cortes = (def.cortes ?? '').replace(/#000\b/g, tc.insignia);
     cuerpo += `<g transform="translate(${f(xi)} ${f(yi)}) scale(${escala})"><!--hueco-->${dibujo}<!--/hueco-->${cortes}</g>`;
@@ -203,7 +231,7 @@ function horizontal(d: DatosLogo, modo: 'color' | 'blanco'): string {
     if (sub) cuerpo += apoyo(colocar(sub, xT + 2, yT0 + capNom + nom.yMax + 24 - sub.yMin, tc.apoyo));
   } else {
     // Blanco: insignia blanca con el ícono calado (transparente de verdad).
-    cuerpo += `<defs><mask id="calado" maskUnits="userSpaceOnUse" x="0" y="0" width="${f(W)}" height="${f(H)}"><rect x="${pad}" y="${pad}" width="${f(Q)}" height="${f(Q)}" rx="${f(r)}" fill="#fff"/><g transform="translate(${f(xi)} ${f(yi)}) scale(${escala})">${iconoSilueta(d.icono, '#000', '#fff')}</g></mask></defs>`;
+    cuerpo += `<defs><mask id="calado" maskUnits="userSpaceOnUse" x="0" y="0" width="${f(W)}" height="${f(H)}"><rect x="${pad}" y="${pad}" width="${f(Q)}" height="${f(Q)}" rx="${f(r)}" fill="#fff"/><g transform="translate(${f(xi)} ${f(yi)}) scale(${escala})">${siluetaDelDibujo(d, '#000', '#fff')}</g></mask></defs>`;
     cuerpo += `<rect x="${pad}" y="${pad}" width="${f(Q)}" height="${f(Q)}" rx="${f(r)}" fill="#FFFFFF" mask="url(#calado)"/>`;
     cuerpo += nombreMovible(ponerNombre(xT, yT0 + capNom, '#FFFFFF'));
     if (sub) cuerpo += apoyo(colocar(sub, xT + 2, yT0 + capNom + nom.yMax + 24 - sub.yMin, '#FFFFFF'));
@@ -303,7 +331,7 @@ function sello(d: DatosLogo, mono: string | null): string {
   }
   cuerpo += '</g>';
   const lado = nombreEnArco ? 230 : 190;
-  cuerpo += icono(d.icono, C - lado / 2, C - lado / 2 - (nombreEnArco ? 0 : 40), lado, mono ?? tc.principal, mono ?? tc.acento);
+  cuerpo += icono(d, C - lado / 2, C - lado / 2 - (nombreEnArco ? 0 : 40), lado, mono ?? tc.principal, mono ?? tc.acento);
   if (!nombreEnArco) {
     // Nombre muy largo: va derecho bajo el ícono, a lo ancho del círculo interior.
     const t = trazo(nombre, d.fuenteNombre, 700, 40, 0.06);
@@ -323,7 +351,7 @@ function iconoApp(d: DatosLogo): string {
   let cuerpo = `<rect x="0" y="0" width="1024" height="1024" rx="232" fill="${fondo}"/>`;
   if (d.disposicion === 'sello') cuerpo += `<circle cx="512" cy="512" r="372" fill="none" stroke="#FFFFFF" stroke-width="20"/>`;
   if (d.disposicion === 'emblema') cuerpo += `<circle cx="512" cy="512" r="392" fill="${mezclarHex(fondo, '#FFFFFF', 0.1)}"/>`;
-  cuerpo += `<g transform="translate(${x} ${x}) scale(${(lado / 120).toFixed(4)})">${iconoSilueta(d.icono, '#FFFFFF', d.disposicion === 'emblema' ? mezclarHex(fondo, '#FFFFFF', 0.1) : fondo)}</g>`;
+  cuerpo += `<g transform="translate(${x} ${x}) scale(${(lado / 120).toFixed(4)})">${siluetaDelDibujo(d, '#FFFFFF', d.disposicion === 'emblema' ? mezclarHex(fondo, '#FFFFFF', 0.1) : fondo)}</g>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">${cuerpo}</svg>`;
 }
 

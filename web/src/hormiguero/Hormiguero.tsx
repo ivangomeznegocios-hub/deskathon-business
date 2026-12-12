@@ -46,6 +46,8 @@ function franjaVisible(el: HTMLElement): number | null {
 function etiquetaCamara(c: Camara): string {
   // Trabajo personalizado que espera: lo mismo que dice su letrero ("+ Pídeme algo"), no "Revisado".
   if (esAlTerminar(c.clave) && c.estado === 'semaforo' && !c.entregableId) return `${c.titulo}. Pídeme lo que quieras y te lo dejo hecho`;
+  // Con un encargo ya entregado sigue abierta: no dice "Terminada", invita a pedir otro.
+  if (esAlTerminar(c.clave) && (c.estado === 'listo' || c.estado === 'semaforo')) return `${c.titulo}. Pídeme otra cosa cuando quieras`;
   const partes = [c.titulo, TEXTO_ESTADO_CAMARA[c.estado]];
   if (c.semaforo && (c.estado === 'semaforo' || c.estado === 'construyendo' || c.estado === 'esperando_visto_bueno')) partes.push(TEXTO_SEMAFORO[c.semaforo]);
   if (c.etiqueta && (c.estado === 'revisando' || c.estado === 'construyendo')) partes.push(c.etiqueta);
@@ -90,6 +92,8 @@ export function Hormiguero({ className }: PropsHormiguero) {
 
   const raiz = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
+  /** Lienzo de lo vivo (hormiguitas y chispas): va encima de las miniaturas de las habitaciones. */
+  const lienzoVivo = useRef<HTMLCanvasElement>(null);
   const botones = useRef(new Map<ClaveHormiga, HTMLButtonElement>());
   const [medida, setMedida] = useState<{ ancho: number; alto: number } | null>(null);
   const [, setPulso] = useState(0);
@@ -191,7 +195,7 @@ export function Hormiguero({ className }: PropsHormiguero) {
         if (director.avanzar(t)) sigue = true;
         if (t - ultimo >= 30 || !sigue) {
           ultimo = t;
-          director.pintar(ctx, fondoRef.current, t);
+          director.pintar(ctx, fondoRef.current, t, lienzoVivo.current?.getContext('2d') ?? null);
           // Los botones de las hormiguitas siguen a su sprite.
           const s = m.escala;
           for (const [clave, b] of botones.current) {
@@ -477,6 +481,31 @@ export function Hormiguero({ className }: PropsHormiguero) {
         <div className="hg-mundo" style={{ width: mapa.ancho * S, height: mapa.alto * S }}>
           <canvas ref={lienzo} className="hg-lienzo" width={mapa.ancho} height={mapa.alto} style={{ width: mapa.ancho * S, height: mapa.alto * S }} aria-hidden="true" />
 
+          {/* Las miniaturas enmarcadas van ENTRE los dos lienzos: encima de la sala pintada y DETRÁS de las
+              hormiguitas (que se pintan en el lienzo de lo vivo). */}
+          {v.bajo &&
+            mapa.ramas.map((r) =>
+              ramaLista(r.clave)
+                ? r.camaras.map((u) => {
+                    const c = camarasPorId.get(u.id);
+                    const mini = c && c.estado === 'listo' && c.entregableId ? (entregables.get(c.entregableId)?.miniaturaUrl ?? null) : null;
+                    if (!mini) return null;
+                    const marco = marcoMiniatura(u);
+                    return (
+                      <img
+                        key={`mini-${u.id}`}
+                        className="hg-miniatura"
+                        src={urlPropia(mini)}
+                        alt=""
+                        draggable={false}
+                        style={{ left: marco.x * S, top: marco.y * S, width: marco.w * S, height: marco.h * S }}
+                      />
+                    );
+                  })
+                : null,
+            )}
+          <canvas ref={lienzoVivo} className="hg-lienzo hg-lienzo--vivo" width={mapa.ancho} height={mapa.alto} style={{ width: mapa.ancho * S, height: mapa.alto * S }} aria-hidden="true" />
+
           {/* Orden de lectura y de tabulación: la Gerenta, quienes siguen arriba, y luego cada ramal
               (su hormiguita y sus cámaras). Las hormiguitas van encima de las cámaras (z-index). */}
           {actores.filter((clave) => clave === 'gerenta' || !(v.bajo && ramaLista(clave))).map(botonHormiga)}
@@ -498,7 +527,6 @@ export function Hormiguero({ className }: PropsHormiguero) {
                         c={c}
                         s={S}
                         seleccionada={v.camaraId === u.id}
-                        miniatura={c.entregableId ? (entregables.get(c.entregableId)?.miniaturaUrl ?? null) : null}
                         pista={u.id === camaraPista}
                         conTarea={!!estado && tareaQueEspera(c, estado)}
                       />
@@ -557,18 +585,17 @@ function tareaQueEspera(c: Camara, estado: EstadoNegocio): boolean {
 
 function marcaDeCamara(c: Camara, conTarea = false): 'pregunta' | 'mira' | 'terminada' | 'pideme' | null {
   if ((c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') || conTarea) return 'pregunta';
-  // Trabajo personalizado esperando que le pidas algo (aparece al terminar lo básico del túnel).
-  if (esAlTerminar(c.clave) && c.estado === 'semaforo' && !c.entregableId) return 'pideme';
   if (c.estado === 'esperando_visto_bueno') return 'mira';
+  // Trabajo personalizado (aparece al terminar lo básico del túnel): esa sala nunca "termina". Si no está
+  // armando nada ni te espera con algo listo, vuelve a decir "+ Pídeme algo", aunque ya te haya entregado encargos.
+  if (esAlTerminar(c.clave)) return c.estado === 'semaforo' || c.estado === 'listo' ? 'pideme' : null;
   if (c.estado === 'listo') return 'terminada';
   return null;
 }
 
-function BotonCamara({ u, c, s, seleccionada, miniatura, pista, conTarea }: { u: CamaraUbicada; c: Camara; s: number; seleccionada: boolean; miniatura: string | null; pista: boolean; conTarea: boolean }) {
+function BotonCamara({ u, c, s, seleccionada, pista, conTarea }: { u: CamaraUbicada; c: Camara; s: number; seleccionada: boolean; pista: boolean; conTarea: boolean }) {
   const caja: Rect = { x: u.sala.x - 1, y: u.sala.y - 2, w: u.sala.w + 2, h: u.texto.y + u.texto.h - (u.sala.y - 2) };
   const { texto, viva } = textoVisible(c);
-  const marco = marcoMiniatura(u);
-  const mostrarMini = c.estado === 'listo' && !!miniatura;
   const marca = marcaDeCamara(c, conTarea);
   const trabajando = c.estado === 'revisando' || c.estado === 'construyendo';
   // Barra de avance dentro de la sala, abajo (en pixeles de pantalla, para que se lea a cualquier tamaño).
@@ -613,15 +640,7 @@ function BotonCamara({ u, c, s, seleccionada, miniatura, pista, conTarea }: { u:
           Tócala
         </span>
       )}
-      {mostrarMini && (
-        <img
-          className="hg-miniatura"
-          src={urlPropia(miniatura)}
-          alt=""
-          draggable={false}
-          style={{ left: (marco.x - caja.x) * s, top: (marco.y - caja.y) * s, width: marco.w * s, height: marco.h * s }}
-        />
-      )}
+      {/* La miniatura enmarcada ya no va aquí: se dibuja entre los dos lienzos, detrás de la hormiguita. */}
       <span className={['hg-camara__texto', viva ? 'hg-camara__texto--viva' : ''].filter(Boolean).join(' ')} style={{ top: (u.texto.y - caja.y) * s, height: u.texto.h * s }} aria-hidden="true">
         {texto}
       </span>
