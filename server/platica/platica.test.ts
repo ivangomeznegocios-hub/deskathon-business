@@ -819,3 +819,33 @@ describe('B3: el enlace de otro negocio en el chat de una hormiguita', () => {
     expect(m.hilo(id, 'infraestructura').at(-1)?.texto).not.toContain('reviso de nuevo');
   });
 });
+
+describe('B3: "No sé cómo se pasa el enlace" en el chat de una hormiguita', () => {
+  it('se le dice cómo copiarlo, y que una captura también sirve si eso pide la cámara', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Pasteles Lupe');
+    const [camara] = m.abrirTunel(id, 'redes');
+    m.emitir(id, { tipo: 'camara.estado', datos: { ...camara, estado: 'semaforo', semaforo: 'gris', necesita: { tipo: 'dato', texto: 'Pásame el enlace de tu perfil de Instagram (o una captura de tu perfil)' } } });
+    m.dueno(id, 'redes', 'No sé cómo se pasa el enlace');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    const texto = m.hilo(id, 'redes').at(-1)!.texto;
+    expect(texto).toContain('Copiar enlace');
+    expect(texto).toContain('una captura de tu perfil también me sirve');
+    expect(m.llamadas.some((l) => l.metodo === 'solicitarRevision')).toBe(false);
+  });
+});
+
+describe('B3: dos mensajes seguidos en el chat de una hormiguita', () => {
+  it('"@cuenta" y luego "gracias": la cuenta igual queda como suya', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Pasteles Lupe');
+    const [camara] = m.abrirTunel(id, 'redes');
+    m.emitir(id, { tipo: 'camara.estado', datos: { ...camara, estado: 'semaforo', semaforo: 'gris', necesita: { tipo: 'dato', texto: 'Pásame el enlace de tu perfil de Instagram (o una captura de tu perfil)' } } });
+    m.dueno(id, 'redes', 'Mi insta es @pasteleslupe');
+    m.dueno(id, 'redes', 'gracias');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect((await m.nucleo.leerActivos(id)).map((a) => a.url)).toEqual(['https://www.instagram.com/pasteleslupe/']);
+    // Y se vuelve a revisar con ella (sin IA también).
+    expect(m.llamadas.some((l) => l.metodo === 'solicitarRevision')).toBe(true);
+  });
+});

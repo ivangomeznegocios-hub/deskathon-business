@@ -324,9 +324,17 @@ export function esRelleno(texto: string): boolean {
 const ABIERTAS: ClavePendiente[] = ['nombre', 'giro', 'ciudad', 'donde_atiende'];
 
 /** ¿Dijo que no entiende, preguntó qué es o no oyó la pregunta? ("No entiendo", "¿Qué es eso?", "¿Mande?") */
+/** "No sé cómo se pasa el enlace", "¿Cómo lo copio?": quiere contestar, pero no sabe cómo. */
+const NO_SABE_COMO =
+  /\bno\s+s[eé]\s+c[oó]mo\b|[¿\s]c[oó]mo\s+(?:se\s+)?(?:pasa|paso|lo\s+paso|copio|lo\s+copio|se\s+copia|saco|lo\s+saco|mando|lo\s+mando|le\s+hago|hago\s+eso)\b|^c[oó]mo\s+(?:se\s+)?(?:pasa|paso|lo\s+paso|copio|lo\s+copio|saco|lo\s+saco|mando|lo\s+mando|le\s+hago)\b/i;
+
+export function noSabeComo(texto: string): boolean {
+  return NO_SABE_COMO.test(texto.trim());
+}
+
 export function noEntiende(texto: string): boolean {
   const t = texto.trim();
-  return NO_SABE_QUE_ES.test(t) || NO_OYO.test(t);
+  return NO_SABE_QUE_ES.test(t) || NO_OYO.test(t) || NO_SABE_COMO.test(t);
 }
 /** Preguntas donde "No sé" es una respuesta que se guarda (no es omitir). */
 const CON_NO_SE: ClavePendiente[] = ['pagina', 'marca_registrada', 'contrasenas'];
@@ -406,7 +414,9 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
     case 'redes': {
       const sinPagina = clave === 'enlaces' && /\bno tengo (?:pagina|sitio|web)\b/.test(p) ? { pagina: 'no' } : undefined;
       if (enlaces.length) return { enlaces, ...(sinPagina ? { perfil: { notas: sinPagina } } : {}) };
-      if (/\b(?:solo|nada mas|nomas|puro)\b.*\bwhats/.test(p)) return { perfil: { redesQueUsa: ['whatsapp'], ...(clave === 'enlaces' ? { notas: { pagina: 'no' } } : {}) } };
+      // "No sé cómo se pasa el enlace": sí tiene algo; no se guarda que no (se le explica cómo).
+      if (NO_SABE_COMO.test(libre)) return null;
+      if (/\b(?:solo|nada mas|nomas|puro|todo por|todo es por|unicamente|solamente)\b.*\bwhats/.test(p)) return { perfil: { redesQueUsa: ['whatsapp'], ...(clave === 'enlaces' ? { notas: { pagina: 'no' } } : {}) } };
       const redes = redesDeTexto(libre);
       if (redes.length && !diceQueNo(p)) return { perfil: { redesQueUsa: redes, ...(sinPagina ? { notas: sinPagina } : {}) } };
       if (diceQueNo(p) || /\b(?:no tengo|no uso|no manejo)\b/.test(p)) return { perfil: { redesQueUsa: [], ...(clave === 'enlaces' ? { notas: { pagina: 'no' } } : {}) } };
@@ -428,7 +438,7 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
     }
     case 'donde_atiende': {
       const linea = /\b(?:en linea|internet|online|virtual|por redes|por whats(?:app)?|por mensaje|por (?:zoom|meet|teams|videollamada|instagram|insta|facebook|face|tiktok)|envios|paqueteria|mercado libre|amazon|a todo el pais|a toda la republica|toda la republica|todo mexico)\b/.test(p);
-      const local = /\b(?:local|tienda|taller|consultorio|oficina|establecimiento|sucursal|puesto|bodega|fonda|restaurante|salon|estetica|mercado(?! libre))\b/.test(p);
+      const local = /\b(?:local|tienda|taller|consultorio|oficina|establecimiento|sucursal|puesto|bodega|fonda|restaurante|salon|estetica|mercado(?! libre)|tianguis|plaza|bazar|feria|cocina|cafeteria|stand|modulo|kiosco|carrito|food truck)\b/.test(p);
       const domicilio = /\b(?:domicilio|a casa|a su casa|a sus casas|voy a|vamos a|llevo|llevamos|entrego|entregamos|a donde me digan)\b/.test(p);
       const casa = /\b(?:mi casa|desde casa|en casa)\b/.test(p);
       const enZona = local || domicilio || casa;
@@ -505,9 +515,15 @@ function publicoDeTexto(libre: string): string | null {
     .replace(/[.!]+$/, '')
     .trim();
   const palabras = t.split(/\s+/).filter(Boolean);
-  if (palabras.length < 3 || t.length > 120 || enlacesEnTexto(t).length || /[?¿@\d]/.test(t) || textoSospechoso(t)) return null;
+  // Edades sí ("señoras de 40 para arriba"); teléfonos, precios o arrobas no.
+  if (!palabras.length || t.length > 120 || enlacesEnTexto(t).length || /[?¿@$]/.test(t) || /\d{5,}/.test(t.replace(/[\s-]/g, '')) || textoSospechoso(t)) return null;
+  // "A novias" o "A restaurantes" dicen a quién; "A personas", "Al público en general" o "Los dos" no dicen más que el botón.
+  if (PUBLICO_GENERICO.test(plano(t))) return null;
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
+
+const PUBLICO_GENERICO =
+  /^(?:(?:la|el|los|las|lo|al|a|todo|toda|todos|todas|cualquier|cualquiera|quien|sea|personas?|gente|publico|general|en|clientes?|empresas?|negocios?|particulares|de|del|y|o|dos|ambos|ambas|un|una|poco|mas|que|nada|tipo)(?:\s+|$))+$/;
 
 /**
  * Lo que el dueño soltó de paso en cualquier respuesta ("En mi local de Puebla, en la colonia La Paz",
@@ -582,16 +598,19 @@ export function decisionesPorReglas(negocio: FilaNegocio, activos: Activo[]): De
     // No sabemos si atiende en un local o solo en línea (lo dejó para después): no se afirma ninguna de las dos (H-25).
     decisiones.push({ hormiga: 'visibilidad', activar: true, motivo: 'Vamos a ver que te encuentren cuando te buscan en Google y en los asistentes de IA.' });
   }
+  // Si dijo que no usa WhatsApp, no se le promete un botón de WhatsApp (la página lleva su teléfono o su correo).
+  const sinWhats = !negocio.whatsapp && perfil.notas?.omitido_whatsapp === 'no_tiene';
+  const contacto = sinWhats ? (perfil.telefono ? 'tu teléfono' : 'tus datos de contacto') : 'WhatsApp';
   decisiones.push({
     hormiga: 'infraestructura',
     activar: true,
     motivo: conPagina
-      ? 'Revisamos cómo se ve tu página en el celular y le sumamos cotizador y botón de WhatsApp.'
+      ? `Revisamos cómo se ve tu página en el celular y le sumamos cotizador y ${sinWhats ? contacto : 'botón de WhatsApp'}.`
       : perfil.notas?.pagina === 'si'
-        ? 'Cuando me pases el enlace de tu página la revisamos; mientras, te dejamos una lista con cotizador y WhatsApp.'
+        ? `Cuando me pases el enlace de tu página la revisamos; mientras, te dejamos una lista con cotizador y ${contacto}.`
         : perfil.notas?.pagina === 'no'
-          ? 'Todavía no tienes página: te armamos una con cotizador y WhatsApp.'
-          : 'Te armamos tu página con cotizador y WhatsApp.',
+          ? `Todavía no tienes página: te armamos una con cotizador y ${contacto}.`
+          : `Te armamos tu página con cotizador y ${contacto}.`,
   });
   decisiones.push(
     tieneDondeRecibir(negocio, activos) && conPagina

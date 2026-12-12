@@ -56,7 +56,8 @@ export function Barra({ amplio }: { amplio: boolean }) {
           title={v.tranquilo ? 'Volver a mover a las hormiguitas' : 'Pausar las animaciones'}
         >
           {v.tranquilo ? <IconoPlay tamano={18} /> : <IconoPausa tamano={18} />}
-          <span className={amplio ? '' : 'solo-lector'}>Modo tranquilo</span>
+          {/* En el celular, con el negocio abierto, no cabe el texto (va solo para lectores); en el inicio sí. */}
+          <span className={amplio || !estado ? '' : 'solo-lector'}>Modo tranquilo</span>
         </button>
         {estado && (
           <button

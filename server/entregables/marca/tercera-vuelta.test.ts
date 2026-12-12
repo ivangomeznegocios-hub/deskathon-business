@@ -5,7 +5,7 @@ import { crearArnes } from '../../arnes';
 import { kitNeutro } from '../../nucleo/kit';
 import { GIROS, giroDe } from '../../render/giros';
 import { logoSinApoyo } from '../../render/lienzo';
-import { rutaCompacta } from '../../render/svg';
+import { rutaCompacta, textoATrazos } from '../../render/svg';
 import type { ContextoConstruccion, FilaNegocio, KitMarca, Lecturas, ResultadoConstruccion } from '../../tipos';
 import { CONSTRUCTORAS_MARCA } from '.';
 import { AFIRMA_COLOR_PROPIO, coloresDetectados } from './apoyo';
@@ -172,6 +172,8 @@ describe('Marca · tercera vuelta (E3)', () => {
     for (const [texto, clave] of casos) expect(giroDe(texto).clave, texto).toBe(clave);
     // Cada etiqueta de la tabla se reconoce a sí misma (las plantillas eligen su dibujo con ella).
     for (const g of GIROS) expect(giroDe(g.etiqueta).clave, g.etiqueta).toBe(g.clave);
+    // El estilo que guarda la paleta lleva el giro al frente y ese manda ("florería · … de boutique" no es ropa).
+    for (const g of GIROS) expect(giroDe(`${g.etiqueta.toLowerCase()} · industrial, digital y de boutique`).clave, g.etiqueta).toBe(g.clave);
   });
 
   it('Un salón de fiestas no habla como fotógrafo y la invitación no dice "Ven a conocernos por WhatsApp"', async () => {
@@ -294,5 +296,7 @@ describe('Marca · tercera vuelta (E3)', () => {
       { type: 'Z' },
     ];
     expect(rutaCompacta(comandos)).toBe('m10 10h10v10zm-9.5-10.2c.5 1.2 1.5 2.2 2.5 .2q.5 .8 0-.2z');
+    // Un emoji en el nombre no deja un cuadrito vacío en el logo: se quita, igual que el espacio que sobra.
+    expect(textoATrazos('Tacos 🌮 El Primo', 'Fraunces', 700, 80).d).toBe(textoATrazos('Tacos El Primo', 'Fraunces', 700, 80).d);
   });
 });

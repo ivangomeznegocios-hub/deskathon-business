@@ -60,6 +60,9 @@ describe('reglas de la plática', () => {
     expect(sinTipo.find((d) => d.hormiga === 'infraestructura')?.motivo).toBe('Te armamos tu página con cotizador y WhatsApp.');
     const sinPagina = decisionesPorReglas({ ...base, tipo: null, cliente: null, perfil: { notas: { pagina: 'no' } } } as unknown as FilaNegocio, []);
     expect(sinPagina.find((d) => d.hormiga === 'infraestructura')?.motivo).toBe('Todavía no tienes página: te armamos una con cotizador y WhatsApp.');
+    // Dijo que no usa WhatsApp: no se le promete un botón de WhatsApp.
+    const sinWhats = decisionesPorReglas({ ...base, tipo: null, cliente: null, whatsapp: null, perfil: { telefono: '222 123 4567', notas: { omitido_whatsapp: 'no_tiene' } } } as unknown as FilaNegocio, []);
+    expect(sinWhats.find((d) => d.hormiga === 'infraestructura')?.motivo).toBe('Te armamos tu página con cotizador y tu teléfono.');
   });
 
   it('WhatsApp, tono y temas para el asesor', () => {
@@ -157,5 +160,39 @@ describe('B3 · el llamado no promete nombres', () => {
     expect(revisarDecisiones(con('Te proponemos nombres y tu logo.'), negocio, [])).toContain('no propone nombres');
     expect(revisarDecisiones(con('Revisamos que tu nombre no choque con marcas conocidas y armamos tu logo.'), negocio, [])).toBeNull();
     expect(revisarDecisiones(con('Cuando tengas nombre, va en tu logo y tu página; mientras, tus colores.'), negocio, [])).toBeNull();
+  });
+});
+
+describe('B3: el número de quien no usa WhatsApp', () => {
+  it('"No uso WhatsApp, solo llamadas al…" se guarda como teléfono y ya no se le pide WhatsApp', () => {
+    expect(interpretar('whatsapp', null, 'No uso WhatsApp, solo llamadas al 222 123 4567')).toEqual({
+      perfil: { telefono: '222 123 4567', notas: { omitido_whatsapp: 'no_tiene' } },
+    });
+    expect(interpretar('whatsapp', null, 'el 222 123 4567 pero solo mensajes')).toEqual({ negocio: { whatsapp: '522221234567' } });
+  });
+
+  it('el tianguis, una plaza, un bazar o un carrito son un lugar donde lo visitan', () => {
+    for (const texto of ['En el tianguis los domingos', 'Rento un espacio en una plaza', 'Tengo un carrito en la esquina', 'En la feria del pueblo']) {
+      expect(interpretar('donde_atiende', null, texto), texto).toEqual({ negocio: { tipo: 'fisico' }, perfil: { atiendeEnZona: true } });
+    }
+    expect(interpretar('donde_atiende', null, 'En mi cocina y lo mando por paquetería')?.negocio?.tipo).toBe('mixto');
+  });
+
+  it('a quién le vende, en sus palabras aunque sea corto o traiga edades; lo genérico no se guarda', () => {
+    expect(interpretar('cliente', null, 'A novias')).toEqual({ negocio: { cliente: 'personas' }, perfil: { publico: 'Novias' } });
+    expect(interpretar('cliente', null, 'A señoras de 40 para arriba')?.perfil?.publico).toBe('Señoras de 40 para arriba');
+    expect(interpretar('cliente', null, 'A gente de 25 a 40 años')?.perfil?.publico).toBe('Gente de 25 a 40 años');
+    expect(interpretar('cliente', null, 'Al público en general')).toEqual({ negocio: { cliente: 'personas' } });
+    expect(interpretar('cliente', null, 'A personas y a empresas')).toEqual({ negocio: { cliente: 'ambos' } });
+    expect(interpretar('cliente', null, 'Los dos')).toEqual({ negocio: { cliente: 'ambos' } });
+  });
+
+  it('"No sé cómo se pasa el enlace" no es "no tengo"; "Nada, todo por WhatsApp" es solo WhatsApp; "Lupita nada más" es Lupita', () => {
+    expect(interpretar('enlaces', null, 'No sé cómo se pasa el enlace')).toBeNull();
+    expect(interpretar('redes', null, '¿Cómo lo copio?')).toBeNull();
+    expect(interpretar('enlaces', null, 'No tengo')).toEqual({ perfil: { redesQueUsa: [], notas: { pagina: 'no' } } });
+    expect(interpretar('enlaces', null, 'Nada, todo por WhatsApp')).toEqual({ perfil: { redesQueUsa: ['whatsapp'], notas: { pagina: 'no' } } });
+    expect(interpretar('nombre', null, 'Pues Lupita nada más')).toEqual({ negocio: { nombre: 'Lupita' } });
+    expect(interpretar('nombre', null, 'Dulce Lupita y ya')).toEqual({ negocio: { nombre: 'Dulce Lupita' } });
   });
 });

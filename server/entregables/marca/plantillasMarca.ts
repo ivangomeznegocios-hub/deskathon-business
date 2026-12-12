@@ -48,7 +48,7 @@ export function cabeEnRenglonDeArriba(texto: string, kit: KitMarca): boolean {
 
 interface AsiDeFacil {
   titulo: string;
-  /** Los pasos 2 y 3 (el 1 siempre es el canal que sí existe). Cortos: hasta ~34 letras se ven más grandes. */
+  /** Los pasos 2 y 3 (el 1 siempre es el canal que sí existe). Hasta ~28 letras: en la historia caben en un renglón. */
   pasos: [string, string];
 }
 
@@ -58,31 +58,31 @@ interface AsiDeFacil {
  * "pedía", y una taquería quedaba "1. Escríbenos · 2. Ven con hambre · 3. Te confirmamos los detalles".
  */
 const ASI_DE_FACIL: Record<string, AsiDeFacil> = {
-  panaderia: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja y para cuántos', 'Te confirmamos los detalles'] },
+  panaderia: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
   cafeteria: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
   taqueria: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
   antojitos: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
   restaurante: { titulo: 'Cómo pedir', pasos: ['Dinos qué se te antoja', 'Te confirmamos los detalles'] },
   floreria: { titulo: 'Cómo pedir', pasos: ['Cuéntanos para quién es', 'Te confirmamos los detalles'] },
   barberia: { titulo: 'Cómo apartar tu lugar', pasos: ['Dinos qué día te queda', 'Te confirmamos tu hora'] },
-  estetica: { titulo: 'Cómo agendar tu cita', pasos: ['Dinos qué servicio te interesa', 'Te confirmamos día y hora'] },
+  estetica: { titulo: 'Cómo agendar tu cita', pasos: ['Dinos qué servicio quieres', 'Te confirmamos día y hora'] },
   dental: { titulo: 'Cómo agendar tu cita', pasos: ['Cuéntanos qué necesitas', 'Te confirmamos día y hora'] },
   salud: { titulo: 'Cómo agendar tu cita', pasos: ['Cuéntanos qué necesitas', 'Te confirmamos día y hora'] },
   mascotas: { titulo: 'Cómo empezar', pasos: ['Cuéntanos de tu mascota', 'Te confirmamos los detalles'] },
-  mecanica: { titulo: 'Cómo agendar', pasos: ['Cuéntanos qué le pasa a tu auto', 'Te explicamos qué necesita'] },
-  bicicletas: { titulo: 'Cómo agendar', pasos: ['Cuéntanos qué le pasa a tu bici', 'Te explicamos qué necesita'] },
-  tecnologia: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué necesitas', 'Te explicamos qué hay que hacer'] },
+  mecanica: { titulo: 'Cómo agendar', pasos: ['Cuéntanos qué tiene tu auto', 'Te explicamos qué necesita'] },
+  bicicletas: { titulo: 'Cómo agendar', pasos: ['Cuéntanos qué tiene tu bici', 'Te explicamos qué necesita'] },
+  tecnologia: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué necesitas', 'Te decimos qué hay que hacer'] },
   taller: { titulo: 'Cómo cotizar', pasos: ['Cuéntanos qué necesitas', 'Te mandamos tu cotización'] },
   textil: { titulo: 'Cómo cotizar', pasos: ['Cuéntanos de tu proyecto', 'Te mandamos tu cotización'] },
-  fotografia: { titulo: 'Cómo agendar tu sesión', pasos: ['Cuéntanos qué tienes en mente', 'Te confirmamos fecha y detalles'] },
+  fotografia: { titulo: 'Cómo agendar tu sesión', pasos: ['Cuéntanos tu idea', 'Te confirmamos la fecha'] },
   eventos: { titulo: 'Cómo apartar tu fecha', pasos: ['Cuéntanos de tu evento', 'Te confirmamos los detalles'] },
-  educacion: { titulo: 'Cómo inscribirte', pasos: ['Te contamos horarios y clases', 'Apartas tu lugar y empiezas'] },
+  educacion: { titulo: 'Cómo inscribirte', pasos: ['Te contamos los horarios', 'Apartas tu lugar y empiezas'] },
   gimnasio: { titulo: 'Cómo inscribirte', pasos: ['Te contamos cómo empezar', 'Ven a conocernos'] },
-  tienda: { titulo: 'Cómo comprar', pasos: ['Pregunta por lo que buscas', 'Te confirmamos disponibilidad'] },
-  ropa: { titulo: 'Cómo comprar', pasos: ['Pregunta por tallas y modelos', 'Te confirmamos disponibilidad'] },
-  joyeria: { titulo: 'Cómo comprar', pasos: ['Pregunta por la pieza que buscas', 'Te confirmamos disponibilidad'] },
+  tienda: { titulo: 'Cómo comprar', pasos: ['Pregunta por lo que buscas', 'Te decimos si lo tenemos'] },
+  ropa: { titulo: 'Cómo comprar', pasos: ['Pregunta por tu talla', 'Te decimos si lo tenemos'] },
+  joyeria: { titulo: 'Cómo comprar', pasos: ['Pregunta por la pieza', 'Te decimos si lo tenemos'] },
   musica: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué buscas', 'Te confirmamos los detalles'] },
-  consultoria: { titulo: 'Cómo empezar', pasos: ['Agenda una plática', 'Te decimos cómo podemos ayudarte'] },
+  consultoria: { titulo: 'Cómo empezar', pasos: ['Agenda una plática', 'Te decimos cómo ayudarte'] },
   inmobiliaria: { titulo: 'Cómo empezar', pasos: ['Cuéntanos qué buscas', 'Te acompañamos en cada paso'] },
   // A un club o comunidad de negocios no se le "pide" ni se le "cotiza": uno se suma.
   comunidad: { titulo: 'Cómo sumarte', pasos: ['Cuéntanos de tu negocio', 'Te contamos cómo participar'] },

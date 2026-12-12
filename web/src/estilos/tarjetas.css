@@ -419,6 +419,7 @@
 }
 .equipo__descartada-quien {
   grid-area: quien;
+  position: relative;
   display: inline-flex;
   padding: 2px;
   border: 0;
@@ -426,6 +427,16 @@
   background: transparent;
   filter: grayscale(0.5);
   opacity: 0.85;
+}
+/* A4 · El retrato se ve chico, pero se toca en 44 × 44 (área invisible, centrada). */
+.equipo__descartada-quien::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--toque);
+  height: var(--toque);
+  transform: translate(-50%, -50%);
 }
 .equipo__descartada-motivo {
   grid-area: motivo;

@@ -145,6 +145,15 @@ export function rutaCompacta(comandos: readonly ComandoRuta[], decimales = 1): s
 }
 
 /**
+ * Quita lo que la letra no sabe dibujar (emojis, símbolos raros): sin esto salía un cuadrito vacío en el logo
+ * ("Tacos ▯ El Primo"). También quita los espacios que queden dobles.
+ */
+export function soloConGlifo(texto: string, fuente: opentype.Font): string {
+  const limpio = [...texto].filter((ch) => /\s/.test(ch) || fuente.charToGlyph(ch).index !== 0).join('');
+  return limpio === texto ? texto : limpio.replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
  * Convierte texto a trazos SVG (`d`) con `opentype.js` usando `charToGlyph` + kerning,
  * evitando errores de tablas GSUB avanzadas en algunas fuentes de Fontsource.
  * El SVG resultante no depende de ninguna fuente instalada en el equipo del dueño.
@@ -157,6 +166,7 @@ export function textoATrazos(
   opciones: { tracking?: number; decimales?: number } = {},
 ): TrazoTexto {
   const fuente = cargarOpentype(familia, peso);
+  texto = soloConGlifo(texto, fuente);
   const escala = tamano / fuente.unitsPerEm;
   const tracking = opciones.tracking ?? 0;
   const decimales = opciones.decimales ?? 1;
@@ -268,6 +278,7 @@ export function textoEnArco(
   opciones: { radio: number; abajo?: boolean; tracking?: number; fill: string; decimales?: number },
 ): { svg: string; grados: number } {
   const fuente = cargarOpentype(familia, peso);
+  texto = soloConGlifo(texto, fuente);
   const escala = tamano / fuente.unitsPerEm;
   const tracking = opciones.tracking ?? 0;
   const glifos: { g: opentype.Glyph; ancho: number; kern: number }[] = [];

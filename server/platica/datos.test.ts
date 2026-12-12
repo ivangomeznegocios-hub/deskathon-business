@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ciudadDeFrase, ciudadDeTexto, coloniaDeTexto, correoDeTexto, direccionDeTexto, enlacesEnTexto, enLineaPorFrase, fraseSinNombre, giroDeFrase, limpiarGiro, limpiarNombre, limpiarRedes, nombreDeFrase, nombreDeRespuesta, redesDeTexto, revisarDatos, siNo, sinRisasNiMuletillas, telefonoDeTexto, tipoYNombre } from './datos';
+import { ciudadDeFrase, ciudadDeTexto, coloniaDeTexto, correoDeTexto, diceQueNoTieneWhatsapp, direccionDeTexto, enlacesEnTexto, enLineaPorFrase, esNumeroDeWhatsapp, fraseSinNombre, giroDeFrase, limpiarGiro, limpiarNombre, limpiarRedes, nombreDeFrase, nombreDeRespuesta, redesDeTexto, revisarDatos, siNo, sinRisasNiMuletillas, telefonoDeTexto, tipoYNombre } from './datos';
 import { interpretar } from './reglas';
 
 describe('ciudad', () => {
@@ -642,5 +642,32 @@ describe('B3: más frases de dueños (23:00)', () => {
     expect(giroDeFrase('Vendo celulares y reparo laptops')?.giro).toBe('Celulares y reparación de laptops');
     expect(giroDeFrase('Vendo seguros y préstamos')?.giro).toBe('Seguros y préstamos');
     expect(giroDeFrase('Vendo flores y ramos')?.giro).toBe('Flores y ramos');
+  });
+});
+
+describe('B3: "No uso WhatsApp, solo llamadas" (23:06)', () => {
+  const dueno = (...textosDueno: string[]) => ({ textosDueno, fuenteEsDueno: true });
+  it('ese número es para llamar: nunca se guarda como WhatsApp, ni por reglas ni si lo propone la IA', () => {
+    expect(diceQueNoTieneWhatsapp('No uso WhatsApp, solo llamadas al 222 123 4567')).toBe(true);
+    expect(diceQueNoTieneWhatsapp('WhatsApp no, pero mi cel es 222 123 4567')).toBe(true);
+    expect(diceQueNoTieneWhatsapp('WhatsApp nomás, 222 123 4567')).toBe(false);
+    expect(esNumeroDeWhatsapp('mi whats es 222 123 4567')).toBe(true);
+    expect(esNumeroDeWhatsapp('Sin whats, llámame al 222 123 4567')).toBe(false);
+    const r = revisarDatos({ whatsapp: '2221234567', fuente: 'dueno' } as never, dueno('No uso WhatsApp, solo llamadas al 222 123 4567'));
+    expect(r.negocio.whatsapp).toBeUndefined();
+    expect(r.rechazos.join(' ')).toContain('no es de WhatsApp');
+    expect(revisarDatos({ telefono: '2221234567', fuente: 'dueno' } as never, dueno('No uso WhatsApp, solo llamadas al 222 123 4567')).perfil.telefono).toBe('222 123 4567');
+  });
+});
+
+describe('B3: dónde nació o dónde vive no es dónde está su negocio (23:18)', () => {
+  it('se queda con el lugar del negocio; dónde vive solo si no dice otro; dónde nació nunca', () => {
+    expect(ciudadDeFrase('Vivo en Tlaxcala y vendo pasteles en Puebla')).toBe('Puebla');
+    expect(ciudadDeFrase('Nací en Oaxaca pero vivo en Puebla y aquí tengo mi local')).toBe('Puebla');
+    expect(ciudadDeFrase('Soy originaria de Veracruz y tengo mi estética en Xalapa')).toBe('Xalapa');
+    expect(ciudadDeFrase('Vendo pasteles, vivo en Tlaxcala')).toBe('Tlaxcala');
+    expect(ciudadDeFrase('Vendo pasteles, nací en Oaxaca')).toBeNull();
+    expect(ciudadDeTexto('Crecí en Puebla')).toBeNull();
+    expect(ciudadDeTexto('Soy de Puebla pero el negocio está en Cholula')).toBe('Cholula');
   });
 });

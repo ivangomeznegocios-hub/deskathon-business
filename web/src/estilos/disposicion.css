@@ -340,7 +340,8 @@
 .puntaje__sube {
   position: absolute;
   right: -8px;
-  top: -12px;
+  /* A4 · Antes iba en -12 px y la barra está pegada arriba: el "+4" salía cortado. */
+  top: -5px;
   padding: 2px 6px;
   border-radius: 8px;
   background: #15803d;
@@ -561,6 +562,19 @@
   margin: 6px 8px 0;
   border-radius: 14px;
   box-shadow: none;
+}
+/* H-21 · Con el cajón arriba, la píldora ocupa a lo más dos renglones para dejarle lugar a la ficha (el botón
+   lleva a lo que pide; el texto completo sigue ahí para los lectores de pantalla). */
+.app--celular[data-cajon='abierto'] .guia {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.app--celular[data-cajon='abierto'] .guia__frase {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .guia__retrato {
   flex: none;

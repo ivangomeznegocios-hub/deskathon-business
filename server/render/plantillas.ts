@@ -613,7 +613,7 @@ function plantillaTip(c: Contexto): NodoSatori {
     const altoPaso = (altoLista - gapPaso * (n - 1)) / n;
     const ajustes = pasos.map((t) => ajustarCuerpo(c, t, colLista - circ - padPaso * 3, Math.max(tamPaso * 1.3, altoPaso - padPaso * 2), tamPaso, { maxLineas: 3, peso: 400 }));
     const tamComun = Math.min(...ajustes.map((a) => a.tamano));
-    const finales = pasos.map((t) => ajustarCuerpo(c, t, colLista - circ - padPaso * 3, Math.max(tamPaso * 1.3, altoPaso - padPaso * 2), tamComun, { maxLineas: 3, tamMin: tamComun * 0.98 }));
+    const finales = pasos.map((t) => ajustarCuerpo(c, t, colLista - circ - padPaso * 3, Math.max(tamPaso * 1.3, altoPaso - padPaso * 2), tamComun, { maxLineas: 3, tamMin: tamComun * 0.98, balancear: true }));
     lista = div(
       { flexDirection: 'column', width: colLista },
       ...finales.map((aj, i) =>

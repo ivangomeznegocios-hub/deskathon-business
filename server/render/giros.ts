@@ -516,7 +516,7 @@ const FRASES_QUE_DECIDEN: { patron: RegExp; clave: string }[] = [
     clave: 'mascotas',
   },
   {
-    patron: /(clinica|taller|reparacion|servicio tecnico|compostura)(es)? (de|para) (celular|telefon|comput|laptop|tablet|consola|impresora)/,
+    patron: /(clinica|hospital|taller|reparacion|servicio tecnico|compostura)(es)? (de |del |de la |de tu |de tus |para (tu |tus )?)(celular|telefon|comput|laptop|tablet|consola|impresora|pc\b)|(doctor|dr\.?) (del? )?(celular|telefon|comput|pc\b)/,
     clave: 'tecnologia',
   },
   {
@@ -557,6 +557,10 @@ export function giroDe(...textos: (string | null | undefined)[]): Giro {
     if (!n.trim()) continue;
     const exacto = GIROS.find((g) => g.clave === n.trim());
     if (exacto) return exacto;
+    // La paleta guarda el estilo con el giro al frente ("florería y plantas · elegante y de boutique"): esa etiqueta
+    // manda, aunque el resto traiga palabras de otro renglón (aquí "boutique" se lo llevaba ropa).
+    const conEtiqueta = GIROS.find((g) => n.startsWith(`${normalizarGiro(g.etiqueta)} · `));
+    if (conEtiqueta) return conEtiqueta;
     const frase = FRASES_QUE_DECIDEN.find((f) => f.patron.test(n));
     const porFrase = frase ? GIROS.find((g) => g.clave === frase.clave) : undefined;
     if (porFrase) return porFrase;

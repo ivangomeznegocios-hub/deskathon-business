@@ -445,6 +445,9 @@ export class Director {
     if (a.especial?.accion === 'aparecer') return true;
     const lejos = Math.abs(a.x - meta.x) >= 0.5 || Math.abs(a.y - meta.y) >= 0.5;
     if (cambioMeta || (lejos && a.ruta.length === 0)) a.ruta = lejos ? this.planear(a, meta) : [];
+    // A4 · Si quedó en su lugar sin terminar de caminar (la pantalla cambió de alto y se le colocó directo),
+    // igual excava: antes se quedaba "bajando" para siempre y su ramal nunca aparecía.
+    if (!lejos && !a.ruta.length && a.clave !== 'gerenta' && this.excavaciones.get(a.clave as ClaveRama)?.fase === 'bajando') this.alLlegar(a, ahora);
 
     if (a.ruta.length) {
       const sig = a.ruta[0];

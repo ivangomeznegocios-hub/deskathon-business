@@ -28,7 +28,7 @@ import {
 } from './comun';
 import { PREGUNTA_FICHA } from '../hormigas/lecturas';
 import { enlaceComparable, enlacesEnTexto, hablaDeOtroNegocio, plano, revisarDatos, siNo, textoSospechoso } from './datos';
-import { FUERA_DE_ALCANCE, SOLO_NO_SE, datosDePaso, esParaDespues, noEntiende, revisarTexto, temaParaAsesor, tipoDeUrl, tratoConNombreDelNegocio } from './reglas';
+import { FUERA_DE_ALCANCE, SOLO_NO_SE, datosDePaso, esParaDespues, noEntiende, noSabeComo, revisarTexto, temaParaAsesor, tipoDeUrl, tratoConNombreDelNegocio } from './reglas';
 
 /** Las cámaras de Visibilidad que comparten la pregunta "¿es tuya esta ficha de Google?" (pedido de C2). */
 const CAMARAS_FICHA = ['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos'];
@@ -480,8 +480,9 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
   const respuesta = respuestaDeRevisora(hilo, ultimo);
   const sobreFicha = rama === 'visibilidad' ? respondioSobreFicha(hilo, ultimo) : null;
   let camara = camaraDelMensaje(camaras, ultimo);
-  // "Quiero una como la de pasteleriamarisol.com" no es el enlace que se le pidió.
-  const enlaces = hablaDeOtroNegocio(ultimo.texto) ? [] : enlacesQueDio(ultimo.texto, camara?.necesita?.texto);
+  // Los enlaces de todos sus mensajes nuevos ("@cuenta" y luego "gracias"), como sus capturas; "Quiero una como la de
+  // pasteleriamarisol.com" no es el enlace que se le pidió.
+  const enlaces = nuevos.filter((m) => m.autor === 'dueno' && !hablaDeOtroNegocio(m.texto)).flatMap((m) => enlacesQueDio(m.texto, camara?.necesita?.texto));
   let texto: string;
   let botones: MensajeVisible['botones'] | undefined;
   const queEsRegistro = rama === 'marca' ? registroSinEntender(hilo, ultimo) : null;
@@ -533,12 +534,16 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
   } else if (NO_LE_GUSTA.test(ultimo.texto.trim()) && camaras.some((c) => c.entregableId)) {
     // "No me gusta", sin decir qué: se le pregunta qué cambiaría (con IA, la IA le ofrece opciones).
     texto = '¿Qué le cambiarías? Toca "Hazlo de nuevo" en su ficha y escríbelo ahí con tus palabras (por ejemplo: los colores, las fotos o los textos).';
+  } else if (noSabeComo(ultimo.texto) && camara?.necesita && /\benlace\b/i.test(camara.necesita.texto)) {
+    // "No sé cómo se pasa el enlace": cómo hacerlo, en una frase; si pide captura, también sirve.
+    const conCaptura = /captura/i.test(camara.necesita.texto);
+    texto = `Es fácil: abre tu perfil, toca "Compartir" (o los tres puntitos), luego "Copiar enlace", y pégalo aquí.${conCaptura ? ' Si se te complica, una captura de tu perfil también me sirve.' : ' Si se te complica, no pasa nada: lo vemos después.'}`;
   } else if (noEntiende(ultimo.texto)) {
     // "¿Mande?", "No entiendo": se le explica qué se le pidió (o qué hace esta hormiguita), sin regañar.
     const pide = camara?.necesita?.texto.trim().replace(/[.]+$/, '');
     texto = pide
       ? `Perdón, me expliqué mal. Lo que me ayudaría es esto: ${pide.charAt(0).toLowerCase()}${pide.slice(1)}. Si hoy no puedes, no pasa nada.`
-      : `Perdón, me expliqué mal. Yo me encargo de ${QUE_HAGO[rama]}: te lo dejo listo para que lo veas. Si tienes una duda, escríbemela con tus palabras.`;
+      : `Perdón, me expliqué mal. Yo me encargo de ${rama === 'infraestructura' && !estado.negocio.whatsapp ? 'tu página y tu cotizador' : QUE_HAGO[rama]}: te lo dejo listo para que lo veas. Si tienes una duda, escríbemela con tus palabras.`;
   } else {
     // Lo que soltó de paso (ciudad, colonia, WhatsApp) se guarda limpio si faltaba.
     const negocio = await deps.nucleo.leerNegocio(negocioId);
@@ -569,7 +574,7 @@ export async function turnoHormiga(deps: Deps, trabajo: Trabajo, entorno: Entorn
   if (nuevos.length === 0) return;
 
   // Lo que escribió sin "https://" queda como suyo antes de contestarle, para que la revisión lo vea (con o sin IA).
-  await anotarEnlacesSinHttps(deps, id, estado, rama, nuevos.at(-1));
+  for (const m of nuevos) await anotarEnlacesSinHttps(deps, id, estado, rama, m);
 
   const dichos: MensajeVisible[] = [];
   const revisadas = new Set<string>();

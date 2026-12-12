@@ -1,5 +1,5 @@
 # Carril E · avance
-Actualizado: 23:00 (E3)
+Actualizado: 23:19 (E3)
 
 ## Ya funciona
 
@@ -210,7 +210,7 @@ La Inspectora (carril B) es lo que más pesa en tiempo y costo, no Marca.
 ---
 
 # E3 (noche)
-Actualizado: 23:00 · Todo compila (`tipos:carril` limpio) y las pruebas de mis carpetas están en verde (44: 26 de Marca y
+Actualizado: 23:19 · Todo compila (`tipos:carril` limpio) y las pruebas de mis carpetas están en verde (45: 27 de Marca y
 18 del motor; se corren archivo por archivo porque la máquina anda con ~1 GB libre). A medias: nada.
 
 ## Ya funciona (antes → después)
@@ -322,6 +322,26 @@ Actualizado: 23:00 · Todo compila (`tipos:carril` limpio) y las pruebas de mis 
   como mecánica. Ahora herrería/herrero, flores o ramos con contexto de flores ("Flores para toda ocasión", "venta de
   flores", "ramos buchones", o el nombre empieza con "Flores"), calzado/zapatos y cabello de verdad ("corte de
   cabello"); el cerrajero va a taller (oficio).
+- **"Así de fácil" según el giro (23:08).** Antes todas las plantillas decían "Cómo pedir" y el paso 2 era la invitación
+  de la voz: un dentista "pedía", una taquería quedaba "1. Escríbenos · 2. Ven con hambre · 3. Te confirmamos los
+  detalles" y un gimnasio "2. Ven a conocernos · 3. Te confirmamos los detalles". Ahora `ASI_DE_FACIL` en
+  `plantillasMarca.ts` usa las palabras de la semana 1 de redes: "Cómo agendar tu cita" (dentista, salud, estética),
+  "Cómo apartar tu lugar" (barbería), "Cómo inscribirte" (escuela, gimnasio), "Cómo comprar" (tienda, ropa, joyería),
+  "Cómo apartar tu fecha" (eventos), "Cómo empezar" (consultoría, inmobiliaria, tecnología, mascotas), "Cómo cotizar"
+  (taller, maquila y todo lo que vende a empresas), "Cómo sumarte" (comunidad) y "Cómo pedir" (comida y florería). Pasos de
+  28 letras o menos (caben en un renglón en la historia) y, si se parten, en renglones parejos ("Te contamos / cómo
+  empezar", no "Te contamos cómo / empezar").
+- **El dibujo de las plantillas sigue al giro, no al nombre (23:06).** "Clínica del Celular" salía con corazón con pulso
+  y hoja (salud) en la tarjeta del eslogan y en "Así de fácil", porque el motor miraba primero el nombre. Ahora mira
+  primero el estilo visual, que la paleta guarda con el giro al frente ("tecnología · …"); y "Clínica/Hospital del
+  celular", "Doctor Celular" o "Dr. PC" ya se reconocen como tecnología. Y si el estilo empieza con la etiqueta del giro
+  ("florería · elegante y de boutique"), esa manda aunque el resto traiga palabras de otro renglón (antes: ropa).
+- **Mascotas sin aire de clínica (23:05)**: corazón liso y destellos en vez del corazón con pulso y la cruz (una estética
+  canina o una tienda de alimento no son veterinaria).
+- **Nombres raros en el logo (23:14).** Con un emoji en el nombre ("Tacos 🌮 El Primo") el logo dibujaba un cuadrito
+  vacío; ahora se quita lo que la letra no sabe dibujar (`soloConGlifo` en `svg.ts`) y queda "Tacos El Primo". Probados
+  también "Café & Pan", "D'Lupita", "100% Natural", `La "Güera"`, `Señor <Tacos>`, "Ñ" y un nombre de 32 letras en las
+  tres formas: SVG válido, se dibuja, la firma sale y la página lo acepta. Las plantillas (satori) ya ignoraban los emojis.
 
 ## Cómo probar
 - `npx tsx tmp/E3/kit.ts` → kit completo de 7 negocios (H-38 con marca previa "propuesta", tamales sin nombre, nombre

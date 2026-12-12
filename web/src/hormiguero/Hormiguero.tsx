@@ -4,7 +4,9 @@
  *   Capa 1: <canvas> con el mundo pixel (1 pixel de arte = `escala` pixeles de pantalla, sin suavizado).
  *   Capa 2: botones HTML reales encima (cámaras, hormiguitas, "Bajar al hormiguero ↓"), etiquetas vivas,
  *           globitos y miniaturas. Así todo es accesible y nítido.
- *   Un solo requestAnimationFrame mueve y pinta todo; se detiene en modo tranquilo y al ocultarse.
+ *   Un solo requestAnimationFrame mueve y pinta todo; solo se detiene cuando el hormiguero no está a la vista.
+ *   A4 · El dueño quiere las animaciones SIEMPRE: ya no hay "Modo tranquilo" y no se apagan con la preferencia
+ *   del sistema de "reducir movimiento" (en Windows suele venir encendida y en computadora no se veía nada).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -19,18 +21,6 @@ import './hormiguero.css';
 
 export interface PropsHormiguero {
   className?: string;
-}
-
-function usePrefiereMenosMovimiento(): boolean {
-  const [menos, setMenos] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const mq = matchMedia('(prefers-reduced-motion: reduce)');
-    const cambio = () => setMenos(mq.matches);
-    mq.addEventListener?.('change', cambio);
-    return () => mq.removeEventListener?.('change', cambio);
-  }, []);
-  return menos;
 }
 
 const posicion = (r: Rect, s: number): CSSProperties => ({ left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
@@ -74,8 +64,8 @@ interface Paneo {
 export function Hormiguero({ className }: PropsHormiguero) {
   const estado = useEstado();
   const v = useVista();
-  const menosMovimiento = usePrefiereMenosMovimiento();
-  const tranquilo = v.tranquilo || menosMovimiento;
+  // Siempre en movimiento (ver arriba). El director conserva su modo quieto solo para sus pruebas.
+  const tranquilo = false;
 
   const raiz = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -290,7 +280,6 @@ export function Hormiguero({ className }: PropsHormiguero) {
   const actores = [...director.actores.keys()];
   const globos = director.globos();
   const mostrarBajar = !!estado && estado.negocio.etapa !== 'platica' && !v.bajo;
-  const puntaje = estado?.puntaje.ahora ?? null;
 
   const ramaLista = (clave: string) => director.excavaciones.get(clave as never)?.fase === 'lista';
 
@@ -317,22 +306,13 @@ export function Hormiguero({ className }: PropsHormiguero) {
   return (
     <div
       ref={raiz}
-      className={['hg-raiz', tranquilo ? 'hg-raiz--tranquilo' : '', className ?? ''].filter(Boolean).join(' ')}
+      className={['hg-raiz', className ?? ''].filter(Boolean).join(' ')}
       data-escena={escenaDe(estado, v)}
       style={{ '--hg-letra': `${Math.round(5 + 3.5 * S)}px` } as CSSProperties}
     >
       {mapa && (
         <div className="hg-mundo" style={{ width: mapa.ancho * S, height: mapa.alto * S }}>
           <canvas ref={lienzo} className="hg-lienzo" width={mapa.ancho} height={mapa.alto} style={{ width: mapa.ancho * S, height: mapa.alto * S }} aria-hidden="true" />
-
-          {estado && (
-            <div className="hg-tablero" style={{ ...posicion(mapa.superficie.tablero, S), fontSize: Math.round(mapa.superficie.tablero.h * S * 0.78) }} aria-hidden="true">
-              {/* La llave cambia con el número: el destello se repite cada vez que sube. */}
-              <span key={puntaje ?? 'nada'} className={puntaje != null ? 'hg-tablero__numero' : undefined}>
-                {puntaje ?? '–'}
-              </span>
-            </div>
-          )}
 
           {/* Orden de lectura y de tabulación: la Gerenta, quienes siguen arriba, y luego cada ramal
               (su hormiguita y sus cámaras). Las hormiguitas van encima de las cámaras (z-index). */}

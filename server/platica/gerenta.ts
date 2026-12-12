@@ -57,6 +57,7 @@ import {
   interpretar,
   leerBoton,
   noEntiende,
+  noSabeComo,
   pendientes,
   revisarDecisiones,
   revisarTexto,
@@ -114,9 +115,9 @@ Cada turno recibes un bloque <turno> con: los datos ya confirmados del negocio, 
 - Marca entra SIEMPRE.
 - Redes entra casi siempre; en el motivo di cuáles de 1 a 4 redes le convienen y por qué, nunca "todas". Guía: local que vende a personas (pastelería, estética) → Instagram, Facebook, TikTok, WhatsApp Business · producto en línea → Instagram, TikTok, YouTube, Facebook · servicio a empresas → LinkedIn, YouTube, WhatsApp Business · maquila o manufactura → LinkedIn, Facebook, WhatsApp Business · hecho a pedido → Instagram, TikTok, Pinterest · medio o noticias → X, Facebook, YouTube.
 - Visibilidad: sí si tiene local o atiende una zona (completa); si vende en línea a personas, sí pero reducida (que aparezca en Google y en asistentes de IA); si atiende a empresas sin zona o es un medio, no.
-- Infraestructura entra casi siempre: si no tiene página, se la armamos (con cotizador y WhatsApp); si tiene, la revisamos y la mejoramos.
+- Infraestructura entra casi siempre: si no tiene página, se la armamos (con cotizador y WhatsApp; si dijo que no usa WhatsApp, con su teléfono o su correo: no le prometas WhatsApp); si tiene, la revisamos y la mejoramos.
 - Publicidad entra SOLO si ya hay dónde recibir clientes (página o red activa confirmadas); si no, el motivo es "primero los cimientos".
-Cada motivo es una frase cálida para el dueño, concreta para SU negocio (ej. "Los pasteles se venden por los ojos: Instagram y TikTok son tu vitrina."). En los motivos no afirmes nada que el dueño no dijo ni elogies lo que nadie ha visto (sus productos, su local): si no sabes si atiende en un local o solo en línea, o a quién le vende, no lo digas.
+Cada motivo es una frase cálida para el dueño, concreta para SU negocio (ej. "Los pasteles se venden por los ojos: Instagram y TikTok son tu vitrina."). En los motivos no afirmes nada que el dueño no dijo ni elogies lo que nadie ha visto (sus productos, su local), ni digas cómo está una red suya que nadie ha revisado (que está activa, que tiene seguidores): si no sabes si atiende en un local o solo en línea, o a quién le vende, no lo digas.
 </a_quien_llamar>
 
 <tono>
@@ -614,6 +615,16 @@ const QUE_ES: Partial<Record<ClavePendiente, string>> = {
   marca_registrada: 'No te preocupes: registrar tu marca es apartar su nombre para que nadie más lo use. ',
 };
 
+/** "No sé cómo se pasa el enlace": cómo hacerlo, en una frase, antes de volver a preguntar. */
+const COMO_PASAR_ENLACE =
+  'Es fácil: abre tu perfil, toca "Compartir" (o los tres puntitos), luego "Copiar enlace", y pégalo aquí. Si se te complica, no pasa nada: lo vemos después. ';
+const COMO: Partial<Record<ClavePendiente, string>> = {
+  enlaces: COMO_PASAR_ENLACE,
+  redes: COMO_PASAR_ENLACE,
+  enlace_pagina:
+    'Es fácil: ábrela en tu celular, toca la barra de arriba donde está la dirección, cópiala y pégala aquí. Si se te complica, no pasa nada: lo vemos después. ',
+};
+
 /** "¿Para qué quieres saber eso?", "¿por qué?", "¿y eso?" (sin \b: no funciona después de una "é"). */
 const PREGUNTA_PARA_QUE = /^[\s¿¡]*(?:y\s+)?(?:para\s+qu[eé]|por\s*qu[eé]|y\s+eso|eso\s+para\s+qu[eé])(?![a-záéíóúñ])/i;
 
@@ -656,6 +667,7 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
   const sinEntender = new Set<ClavePendiente>();
   const preguntoParaQue = new Set<ClavePendiente>();
   const noEntendio = new Set<ClavePendiente>();
+  const sinSaberComo = new Set<ClavePendiente>();
   for (const m of e.nuevos) {
     const boton = leerBoton(botonDe(m, e.hilo));
     const clave = boton?.clave ?? preguntaDe(m, e.hilo);
@@ -675,7 +687,10 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
     }
     if (clave && !parche && !enlaces.length && !imagenes.length && !fuera && !(e.primerTurno && m === e.nuevos[0])) {
       if (PREGUNTA_PARA_QUE.test(m.texto)) preguntoParaQue.add(clave);
-      else if (noEntiende(m.texto)) noEntendio.add(clave);
+      else if (noEntiende(m.texto)) {
+        noEntendio.add(clave);
+        if (noSabeComo(m.texto)) sinSaberComo.add(clave);
+      }
       else sinEntender.add(clave);
     }
   }
@@ -723,6 +738,10 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
       await aplicarParche(deps, id, { perfil: { notas: { [`omitido_${dudosa.clave}`]: 'despues' } } });
       lista = lista.slice(1);
       prefijo = 'No te preocupes, eso lo vemos después. ';
+    } else if (sinSaberComo.has(dudosa.clave) && COMO[dudosa.clave]) {
+      // "No sé cómo se pasa el enlace": se le dice cómo y se le vuelve a preguntar.
+      prefijo = COMO[dudosa.clave]!;
+      texto = OTRA_VEZ[dudosa.clave];
     } else if (noEntendio.has(dudosa.clave)) {
       // Dijo que no entiende o preguntó qué es: se le explica (o se le pregunta de otra forma), sin decirle que no se le entendió.
       prefijo = QUE_ES[dudosa.clave] ?? 'Te lo pregunto de otra forma: ';

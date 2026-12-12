@@ -416,6 +416,15 @@ export interface OpcionesCamara {
   miniatura?: boolean;
 }
 
+/** Tono de la sala según lo que se encontró (semáforo). */
+function tonoSemaforo(c: Camara): string {
+  if (c.semaforo === 'verde') return '#FCEBD2';
+  if (c.semaforo === 'amarillo') return MUNDO.arena;
+  if (c.semaforo === 'rojo') return '#6B3324';
+  if (c.semaforo === 'gris') return '#7A6D66';
+  return MUNDO.arena;
+}
+
 function colorSala(c: Camara, t: number, tranquilo: boolean): string {
   switch (c.estado) {
     case 'por_revisar':
@@ -425,14 +434,14 @@ function colorSala(c: Camara, t: number, tranquilo: boolean): string {
       return mezclar(MUNDO.camaraApagada, MUNDO.camaraIluminada, 0.3 + 0.18 * parpadeo);
     }
     case 'semaforo':
-      if (c.semaforo === 'verde') return '#FCEBD2';
-      if (c.semaforo === 'amarillo') return MUNDO.arena;
-      if (c.semaforo === 'rojo') return '#6B3324';
-      return '#7A6D66';
+      return tonoSemaforo(c);
+    // A4 · Efecto de progreso del documento visual (§4): mientras se construye o espera tu visto bueno, la sala
+    // conserva el tono de lo que se encontró con una lucecita prendida (y el marco que pulsa); se enciende
+    // completa hasta que la apruebas. Antes se veía casi igual de encendida que una aprobada.
     case 'construyendo':
-      return '#FFF0D9';
+      return mezclar(tonoSemaforo(c), MUNDO.camaraIluminada, 0.25);
     case 'esperando_visto_bueno':
-      return '#FFF6E6';
+      return mezclar(tonoSemaforo(c), MUNDO.camaraIluminada, 0.3);
     case 'listo':
       return MUNDO.camaraIluminada;
     case 'omitido':
@@ -440,9 +449,11 @@ function colorSala(c: Camara, t: number, tranquilo: boolean): string {
   }
 }
 
-/** ¿La cámara está "encendida" (deja salir luz cálida)? */
+/** ¿La cámara está "encendida" (deja salir luz cálida)? Solo lo que ya está bien o ya aprobaste. */
 export function camaraEncendida(c: Camara): boolean {
-  return c.estado === 'listo' || c.estado === 'esperando_visto_bueno' || c.estado === 'construyendo' || (c.estado === 'semaforo' && c.semaforo === 'verde');
+  if (c.estado === 'listo') return true;
+  const bien = c.semaforo === 'verde';
+  return bien && (c.estado === 'semaforo' || c.estado === 'esperando_visto_bueno' || c.estado === 'construyendo');
 }
 
 export function pintarCamara(ctx: Ctx, mapa: Mapa, u: CamaraUbicada, c: Camara, o: OpcionesCamara): void {

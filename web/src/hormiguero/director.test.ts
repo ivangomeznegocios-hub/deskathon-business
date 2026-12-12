@@ -80,6 +80,24 @@ describe('director del hormiguero', () => {
     expect(vioPum).toBe(true);
   });
 
+  it('si la pantalla cambia de alto mientras bajan, igual excavan su ramal (A4: Infraestructura se quedaba atorada)', () => {
+    const d = new Director();
+    const platica = estadoCon('platica', [], false);
+    d.sincronizar(platica, vista(), mapaDe(platica), false, 0);
+    const llamado = estadoCon('llamado', ['marca', 'redes', 'visibilidad', 'infraestructura']);
+    d.sincronizar(llamado, vista(), mapaDe(llamado), false, 100);
+    let t = correr(d, 100, 3000);
+    d.sincronizar(llamado, vista({ bajo: true }), mapaDe(llamado), false, t);
+    // Hasta que alguna vaya bajando por el pozo…
+    for (let i = 0; i < 200 && !Object.values(d.resumen().excavaciones as Record<string, string>).includes('bajando'); i++) d.avanzar((t += 33));
+    expect(Object.values(d.resumen().excavaciones as Record<string, string>)).toContain('bajando');
+    // …y entonces cambia el alto del hormiguero (en el celular, la píldora de abajo cambió de renglones).
+    const otroAlto = calcularMapa({ anchoCss: 605, altoCss: 610, inicio: false, ramas: ramasDelEstado(llamado) });
+    d.sincronizar(llamado, vista({ bajo: true }), otroAlto, false, t);
+    for (let i = 0; i < 400 && !Object.values(d.resumen().excavaciones as Record<string, string>).every((f) => f === 'lista'); i++) d.avanzar((t += 33));
+    expect(d.resumen().excavaciones).toEqual({ marca: 'lista', redes: 'lista', visibilidad: 'lista', infraestructura: 'lista' });
+  });
+
   it('cada hormiguita va a donde trabaja; si te necesita, eso va primero', () => {
     const d = new Director();
     const e = estadoCon('trabajando', ['marca'], true, (c) =>

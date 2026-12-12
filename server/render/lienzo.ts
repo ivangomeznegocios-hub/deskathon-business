@@ -326,7 +326,9 @@ export async function prepararContexto(p: PeticionPlantilla): Promise<Contexto> 
   const kit = p.kit;
   const hayFoto = p.foto && p.foto.byteLength > 0;
   const conocido = hayFoto ? reconocerArte(p.foto) : null;
-  const giro = giroSeguroDe(kit.nombre, kit.eslogan, kit.estiloVisual, p.titulo, p.texto, p.etiqueta);
+  // El estilo visual va primero: la paleta le pone el giro al frente ("tecnología · …"), y el nombre puede engañar
+  // ("Clínica del Celular" no es salud).
+  const giro = giroSeguroDe(kit.estiloVisual, kit.nombre, kit.eslogan, p.titulo, p.texto, p.etiqueta);
   const foto = hayFoto && !conocido ? bytesADataUri(p.foto as Uint8Array, mimeDe(p.foto as Uint8Array, p.fotoMime)) : null;
   return {
     formato: p.formato,

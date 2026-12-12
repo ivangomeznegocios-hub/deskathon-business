@@ -3,7 +3,7 @@
  * El carril A1 dibuja la escena pixel (cielo, nubes, pasto, montículo y la Gerenta saludando);
  * aquí va el título pixel, el subtítulo y la tarjeta de inicio.
  */
-import { useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { acciones, useSesion } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 import { urlCorta } from '../ui/formato';
@@ -12,12 +12,29 @@ import { detectarEnlaces } from './enlaces';
 
 export const EJEMPLOS = ['Vendo pasteles para bodas', 'Vendo guitarras en línea', 'Hago consultoría', 'Impresión 3D'];
 
+/**
+ * A4 · En el celular "Empezar" queda abajo de los ejemplos, fuera de la pantalla: al tocar un ejemplo, la
+ * tarjeta se desplaza lo justo para que se vea. Solo mueve la caja que se desplaza (no la página de afuera,
+ * que dentro del panel de Deska es otra).
+ */
+function mostrarSiNoSeVe(el: HTMLElement | null): void {
+  if (!el) return;
+  let caja = el.parentElement;
+  while (caja && !(caja.scrollHeight > caja.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(caja).overflowY))) caja = caja.parentElement;
+  if (!caja) return;
+  const falta = el.getBoundingClientRect().bottom - caja.getBoundingClientRect().bottom + 16;
+  if (falta <= 0) return;
+  const quieto = document.documentElement.classList.contains('modo-tranquilo') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  caja.scrollBy({ top: falta, behavior: quieto ? 'auto' : 'smooth' });
+}
+
 export function Inicio() {
   const sesion = useSesion();
   const [texto, setTexto] = useState('');
   const [empece, setEmpece] = useState(false);
   const [falta, setFalta] = useState(false);
   const id = useId();
+  const botonEmpezar = useRef<HTMLButtonElement>(null);
   const enlaces = useMemo(() => detectarEnlaces(texto), [texto]);
 
   const abriendo = sesion.fase === 'cargando' && !empece;
@@ -110,6 +127,7 @@ export function Inicio() {
                     onClick={() => {
                       setTexto(ej);
                       setFalta(false);
+                      requestAnimationFrame(() => mostrarSiNoSeVe(botonEmpezar.current));
                     }}
                   >
                     {ej}
@@ -118,7 +136,7 @@ export function Inicio() {
               </div>
             </div>
 
-            <button type="submit" className="boton boton--principal boton--grande inicio__empezar" disabled={llamando}>
+            <button ref={botonEmpezar} type="submit" className="boton boton--principal boton--grande inicio__empezar" disabled={llamando}>
               {llamando ? 'Llamando a la Gerenta…' : 'Empezar'}
             </button>
             {sesion.error && !llamando && (

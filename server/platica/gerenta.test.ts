@@ -645,4 +645,41 @@ describe('B3: la cuenta que el dueño escribe como "@usuario"', () => {
     await turnoGerenta(m, trabajo(id), entorno(iaSimulada));
     expect(await m.nucleo.leerActivos(id)).toHaveLength(0);
   });
+
+  it('"No uso WhatsApp, solo llamadas al…" en la frase: se guarda como teléfono, nunca como WhatsApp, y no se le pregunta', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Hago pasteles en Puebla, se llama Pasteles Lupe. No uso WhatsApp, solo llamadas al 222 123 4567');
+    const ent = entorno(iaSimulada);
+    await turnoGerenta(m, trabajo(id), ent);
+    expect((await m.nucleo.leerNegocio(id))?.whatsapp ?? null).toBeNull();
+    expect(m.perfil(id).telefono).toBe('222 123 4567');
+    expect(m.perfil(id).notas?.omitido_whatsapp).toBe('no_tiene');
+    for (let i = 0; i < 12 && (await m.nucleo.leerNegocio(id))?.etapa === 'platica'; i++) {
+      const ultimo = m.hilo(id, 'gerenta').at(-1)!;
+      expect(ultimo.texto).not.toMatch(/WhatsApp/);
+      if (ultimo.botones.length) tocarBoton(m, id);
+      else m.dueno(id, 'gerenta', DEJAR_PARA_DESPUES);
+      await turnoGerenta(m, trabajo(id), ent);
+    }
+    expect((await m.nucleo.leerNegocio(id))?.whatsapp ?? null).toBeNull();
+  });
+});
+
+describe('B3: "No sé cómo se pasa el enlace"', () => {
+  it('no se guarda que no tiene redes ni página: se le dice cómo y se le vuelve a preguntar', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Hago pasteles en Puebla, se llama Pasteles Lupe');
+    const ent = entorno(iaSimulada);
+    await turnoGerenta(m, trabajo(id), ent);
+    expect(m.hilo(id, 'gerenta').at(-1)?.texto).toMatch(/algo en internet/);
+    m.dueno(id, 'gerenta', 'No sé cómo se pasa el enlace');
+    await turnoGerenta(m, trabajo(id), ent);
+    const perfil = m.perfil(id);
+    expect(perfil.redesQueUsa).toBeUndefined();
+    expect(perfil.notas?.pagina).toBeUndefined();
+    const texto = m.hilo(id, 'gerenta').at(-1)!.texto;
+    expect(texto).toContain('Copiar enlace');
+    expect(texto).toContain('¿Tienes redes, página o ficha de Google?');
+    expect((texto.match(/\?/g) ?? []).length).toBe(1);
+  });
 });
