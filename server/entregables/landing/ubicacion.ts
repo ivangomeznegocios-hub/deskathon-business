@@ -423,7 +423,17 @@ export interface FichaRevisada {
   ficha: LecturaFichaGoogle | null;
   /** Una ficha que se leyó pero NO se pudo confirmar como suya (lo que se copió de ella tampoco se usa). */
   ajena: LecturaFichaGoogle | null;
-  por: 'activo' | 'captura' | 'telefono' | 'pagina' | 'enlace_de_su_pagina' | null;
+  por: 'activo' | 'captura' | 'revision' | 'telefono' | 'pagina' | 'enlace_de_su_pagina' | null;
+}
+
+/**
+ * Por qué la revisión (carril C) ya la confirmó como suya: "enlace del dueño", "su página la enlaza", "teléfono",
+ * "página", "tu captura"… Un parecido de nombre nunca cuenta.
+ */
+function confirmadaPorRevision(g: LecturaFichaGoogle): boolean {
+  const por = (g as { confirmadaPor?: unknown }).confirmadaPor;
+  if (!Array.isArray(por)) return false;
+  return por.some((x) => typeof x === 'string' && x.trim().length > 0 && !/^nombre/i.test(x.trim()));
 }
 
 function mismaFicha(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -461,6 +471,8 @@ export function revisarFichaGoogle(ctx: {
   if (activosMaps.length > 0 && (!salioDeBusqueda || activosMaps.some((a) => mismaFicha(a.url, g.url)))) {
     return { ficha: g, ajena: null, por: 'activo' };
   }
+  // La revisión ya la confirmó (por su enlace, su página, su teléfono o su captura): mismo criterio que Redes y Google.
+  if (confirmadaPorRevision(g)) return { ficha: g, ajena: null, por: 'revision' };
 
   const sitio = ctx.lecturas.sitio as (Lecturas['sitio'] & { urlFinal?: string | null; mapas?: unknown }) | undefined;
   const telFicha = diezDigitos(g.telefono);
@@ -499,6 +511,31 @@ export function copiadoDeFichaAjena(campo: 'direccion' | 'telefono' | 'horario',
   }
   const d = normalizarLugar(ajena.direccion);
   return Boolean(d) && normalizarLugar(valor) === d;
+}
+
+/** De dónde dice la revisión que salió un dato del perfil ("ficha", "sitio", "facebook"); null si no lo anotó. */
+export function origenDelPerfil(lecturas: Lecturas, campo: 'direccion' | 'telefono' | 'horario'): string | null {
+  const o = lecturas.origenPerfil;
+  if (!o || typeof o !== 'object') return null;
+  const v = (o as Record<string, unknown>)[campo];
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+/**
+ * El dato del perfil, solo si se puede usar como del negocio: no si se copió de una ficha ajena (igual al de
+ * ella) ni si la revisión anotó que salió de una ficha que hoy no está confirmada como suya.
+ */
+export function datoDelPerfil(
+  campo: 'direccion' | 'telefono' | 'horario',
+  valor: string | null | undefined,
+  revisada: FichaRevisada,
+  lecturas: Lecturas,
+): string | null {
+  const v = valor?.trim();
+  if (!v) return null;
+  if (copiadoDeFichaAjena(campo, v, revisada.ajena)) return null;
+  if (origenDelPerfil(lecturas, campo) === 'ficha' && !revisada.ficha) return null;
+  return v;
 }
 
 /* ═══════════════════════════ Candado para los textos ═══════════════════════════ */

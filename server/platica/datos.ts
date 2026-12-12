@@ -143,7 +143,8 @@ interface Lugar {
  * (Progreso, Delicias, Victoria, Guadalupe, Juárez, Tecate…): con ellas habría más errores que aciertos.
  */
 const CIUDADES: (string | string[])[] = [
-  ['Ciudad de México', 'cdmx', 'df', 'd f', 'cd de mexico', 'cd mx', 'mexico df', 'mexico d f', 'ciudad de mexico'],
+  // Con sus alcaldías que no se confunden con calles ni con otras ciudades (Coyoacán sí; Benito Juárez o Cuauhtémoc no).
+  ['Ciudad de México', 'cdmx', 'df', 'd f', 'cd de mexico', 'cd mx', 'mexico df', 'mexico d f', 'ciudad de mexico', 'coyoacan', 'tlalpan', 'iztapalapa', 'azcapotzalco', 'xochimilco', 'tlahuac', 'iztacalco', 'cuajimalpa', 'milpa alta'],
   ['Guadalajara', 'gdl'], 'Zapopan', 'Tlaquepaque', 'San Pedro Tlaquepaque', 'Tonalá', 'Tlajomulco', 'Tlajomulco de Zúñiga',
   ['Monterrey', 'mty'], 'San Pedro Garza García', 'San Nicolás de los Garza', 'Apodaca', 'Santa Catarina', 'Escobedo',
   'Puebla', 'Cholula', 'San Andrés Cholula', 'San Pedro Cholula', 'Atlixco', 'Tehuacán', 'San Martín Texmelucan', 'Texmelucan', 'Teziutlán', 'Huauchinango', 'Zacatlán',
@@ -372,8 +373,14 @@ export function direccionDeTexto(texto: string, ciudad: string | null): string |
     if (limpio && !traeEnlaceOCorreo(limpio)) return conCiudad(mayusculaInicial(limpio));
   }
   const colonia = coloniaDeTexto(texto);
-  return colonia ? conCiudad(`Colonia ${colonia}`) : null;
+  if (colonia) return conCiudad(`Colonia ${colonia}`);
+  // "Tenemos local en el centro de Puebla" → "Centro, Puebla" (no "en el centro comercial…").
+  const centro = RE_EN_EL_CENTRO.exec(texto);
+  return centro ? conCiudad(centro[1] ? 'Centro Histórico' : 'Centro') : null;
 }
+
+const RE_EN_EL_CENTRO =
+  /(?:^|[^\p{L}])en\s+el\s+centro(\s+hist[oó]rico)?(?![\p{L}])(?!\s+(?:comercial|de\s+salud|deportivo|cultural|de\s+convenciones|m[eé]dico|de\s+(?:atenci[oó]n|distribuci[oó]n|servicio|acopio)))/iu;
 
 /* ═══════════════════════════ Nombre ═══════════════════════════ */
 
@@ -533,6 +540,30 @@ const NO_NOMBRE_AL_FINAL = new Set([
   'telefono', 'cel', 'celular', 'mexico', 'municipio', 'estado', 'cerca', 'frente', 'junto', 'atras', 'entre',
 ]);
 
+/** Palabras comunes que, juntas, describen y no nombran ("XV Años y Bodas", "Envíos A Todo México"). */
+const COMUNES_AL_FINAL = new Set([
+  'xv', 'quince', 'anos', 'boda', 'bodas', 'bautizo', 'bautizos', 'comunion', 'comuniones', 'fiesta', 'fiestas', 'evento', 'eventos',
+  'cumpleanos', 'graduacion', 'graduaciones', 'despedida', 'despedidas', 'baby', 'shower', 'todo', 'toda', 'todos', 'todas', 'tipo',
+  'ocasion', 'ocasiones', 'pedido', 'pedidos', 'mayoreo', 'menudeo', 'entrega', 'entregas', 'envio', 'envios', 'domicilio', 'servicio',
+  'servicios', 'republica', 'mexicana', 'pais', 'ciudad', 'zona', 'metropolitana', 'area', 'alrededores', 'whatsapp', 'facebook',
+  'instagram', 'tiktok', 'internet', 'linea', 'online', 'precio', 'precios', 'calidad', 'garantia', 'a', 'al', 'por', 'para', 'con', 'en',
+  'de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'o', 'mexico', 'dia', 'dias', 'hora', 'horas', 'abierto', 'cotiza', 'cotizaciones',
+  'informes', 'info', 'pide', 'pidenos', 'llamanos', 'escribenos', 'mejor', 'mejores', 'gran', 'buen', 'buena', 'nuevo', 'nueva',
+]);
+
+/** Nombres de pila comunes: "Lupita Gómez" al final es una persona, no el negocio. */
+const NOMBRES_DE_PILA = new Set([
+  'lupita', 'lupe', 'guadalupe', 'maria', 'jose', 'juan', 'ana', 'luis', 'carlos', 'jorge', 'rosa', 'laura', 'patricia', 'paty',
+  'fernanda', 'alejandra', 'alejandro', 'daniel', 'daniela', 'miguel', 'pedro', 'javier', 'francisco', 'antonio', 'martha', 'marta',
+  'silvia', 'veronica', 'claudia', 'gabriela', 'gaby', 'monica', 'adriana', 'elena', 'sofia', 'valeria', 'diana', 'paola', 'andrea',
+  'karla', 'mariana', 'ricardo', 'fernando', 'roberto', 'eduardo', 'sergio', 'raul', 'arturo', 'manuel', 'hector', 'alberto', 'jesus',
+  'chuy', 'lalo', 'paco', 'memo', 'tono', 'mary', 'juanita', 'carmen', 'teresa', 'leticia', 'lety', 'gloria', 'alicia', 'beatriz',
+  'irma', 'norma', 'sandra', 'susana', 'yolanda', 'angelica', 'araceli', 'brenda', 'cecilia', 'cristina', 'erika', 'esther', 'eva',
+  'isabel', 'jessica', 'julia', 'liliana', 'lourdes', 'lucia', 'margarita', 'mercedes', 'miriam', 'nancy', 'olga', 'pilar', 'raquel',
+  'rocio', 'ruth', 'sara', 'victoria', 'ximena', 'david', 'diego', 'enrique', 'gerardo', 'guillermo', 'ivan', 'jaime', 'joel', 'julio',
+  'mario', 'martin', 'oscar', 'pablo', 'rafael', 'ramon', 'ruben', 'salvador', 'santiago', 'victor', 'emilio', 'hugo', 'omar', 'rodrigo',
+]);
+
 /**
  * "Somos una taquería en Monterrey, Tacos El Güero" → "Tacos El Güero": un nombre propio solo, al final, justo
  * después de la ciudad ("…en León, Muebles Ortega", "…en Chihuahua: Viajes Sol"). Sin la ciudad antes no se
@@ -552,8 +583,13 @@ function nombreAlFinal(frase: string): string | null {
   const conMayuscula = palabras.every((p, i) => /^[\p{Lu}\d"“'‘«]/u.test(p) || (i > 0 && /^(?:de|del|la|las|los|el|y|e)$/.test(p)));
   if (!conMayuscula || RE_TIPO_CABEZA.test(parte.trim())) return null;
   if (NO_NOMBRE.has(plano(palabras[0])) || NO_NOMBRE_AL_FINAL.has(plano(palabras[0])) || RE_TITULO_PERSONA.test(parte.trim())) return null;
+  // "…, XV Años y Bodas", "…, Servicio A Domicilio": puras palabras comunes no son un nombre.
+  if (palabras.every((p) => COMUNES_AL_FINAL.has(plano(p)))) return null;
+  // "…, Lupita Gómez": nombre y apellido de una persona (quizá el dueño firmando), no el del negocio.
+  if (NOMBRES_DE_PILA.has(plano(palabras[0]))) return null;
   const limpio = limpiarNombre(parte);
-  if (!limpio || lugarConocido(limpio) || ciudadDeTexto(parte)) return null;
+  // Con un lugar conocido adentro ("Nuevo León", "San Pedro Garza García") no es un nombre.
+  if (!limpio || lugarConocido(limpio) || hallarLugares(palabrasDe(parte)).some((h) => !h.esCalle)) return null;
   return limpio;
 }
 
@@ -659,6 +695,8 @@ const CORTE_GIRO = [
   /,?\s+(?:y\s+)?(?:estamos|estoy|somos|soy|tenemos|tengo|atendemos|atiendo|trabajamos|trabajo|vivimos|vivo|nos\s+ubicamos|ubicad[oa]s?|me\s+llamo|mi\s+nombre|mi\s+negocio|el\s+negocio)\b/i,
   /,\s+(?:en|desde|por|con|para|pero|aunque|porque|ya\s+que|y|e|o|tambi[eé]n|cerca|junto|todo|todos|todas|aqu[ií]|ac[aá]|all[aá]|me|nos|mi|su|el|la)(?![a-záéíóúñü])/i,
   /[.!?;:\n()]|\s[-–—]\s/,
+  // "Estética canina, bañamos y cortamos perritos": tras la coma viene lo que hacen, ya no el tipo.
+  /,\s+(?!(?:ramos|gramos|pr[eé]stamos|reclamos|primos|m[ií]nimos|[uú]ltimos|racimos|extremos)(?![\p{L}]))[\p{L}]+(?:amos|emos|imos)(?![\p{L}])/iu,
   /\s+(?:en|desde)\s+(?:la\s+ciudad|el\s+estado|el\s+municipio|el\s+centro|mi\s+casa|casa)\b/i,
   // "Consultorio de nutrición de la Dra. Pérez", "Pasteles de doña Lupe": de quién es no va en el giro.
   /\s+(?:de|del)\s+(?:la\s+|el\s+)?(?:dra|dr|lic|licda|ing|arq|sra|srta|sr|mtra|mtro|profa|prof|doctora?|licenciad[oa]|ingenier[oa]|maestr[oa]|se[ñn]ora?|don|do[ñn]a)(?![\p{L}])/iu,
@@ -668,22 +706,23 @@ const ARTICULO_INICIAL = /^(?:unos|unas|un|una|los|las|el|la|mis|nuestros|nuestr
 const NO_GIRO_INICIO = new Set(['de', 'a', 'que', 'lo', 'todo', 'nada', 'algo', 'eso', 'esto', 'mas', 'mucho', 'muchos', 'bien', 'mal', 'como', 'en', 'con', 'por', 'para', 'muy', 'ahi', 'aqui', 'se', 'me', 'te', 'le', 'nos', 'mi', 'tu', 'su']);
 const GENERICOS = new Set(['cosas', 'productos', 'servicios', 'de todo', 'varias cosas', 'muchas cosas', 'lo que sea', 'todo']);
 
-function recortarGiro(x: string): string {
+/** `producto`: lo que sigue a "vendo", "hago"… (ahí "de Chiapas" es su origen, no dónde está). */
+function recortarGiro(x: string, producto = false): string {
   let corte = x.length;
   for (const re of CORTE_GIRO) {
     const m = re.exec(x);
     if (m && m.index < corte) corte = m.index;
   }
-  return cortarEnLugarGiro(x.slice(0, corte)).replace(/[\s,]+$/, '').trim();
+  return cortarEnLugarGiro(x.slice(0, corte), producto).replace(/[\s,]+$/, '').trim();
 }
 
 /**
  * Como `cortarEnLugar`, pero "de <lugar>" solo se corta tras un tipo de local ("Pastelería de Puebla" → "Pastelería"):
  * en un producto es su origen y se queda ("Café de Chiapas", "Mole de Puebla").
  */
-function cortarEnLugarGiro(texto: string): string {
+function cortarEnLugarGiro(texto: string, producto = false): string {
   const ps = palabrasDe(texto);
-  const deEsDonde = RE_TIPO_CABEZA.test(texto.trim().replace(ARTICULO_INICIAL, ''));
+  const deEsDonde = !producto && RE_TIPO_CABEZA.test(texto.trim().replace(ARTICULO_INICIAL, ''));
   const h = hallarLugares(ps).find(
     (x) => !x.esCalle && x.desde > 0 && (['en', 'desde'].includes(ps[x.desde - 1].plano) || (deEsDonde && ps[x.desde - 1].plano === 'de')),
   );
@@ -748,7 +787,7 @@ export interface GiroDeFrase {
 function giroDeVerbo(verbo: string, resto: string): GiroDeFrase | null {
   const tipo = GIRO_DE_VERBO.get(verbo.toLowerCase());
   if (!tipo) return null;
-  const x = giroValido(recortarGiro(resto));
+  const x = giroValido(recortarGiro(resto, true));
   if (!x) return null;
   const vende = mayusculaInicial(tipo === 'objeto' ? x : `${tipo} ${x.replace(ARTICULO_INICIAL, '')}`);
   return { giro: giroCorto(sinCanal(vende)), queVende: vende.length <= 160 ? vende : giroCorto(vende) };
@@ -792,7 +831,54 @@ const PERSONA_NO_GIRO = new Set([
 ]);
 const RE_Y_VERBO = new RegExp(`\\s+(?:y|e)\\s+(?:${[...GIRO_DE_VERBO.keys()].join('|')})\\b.*$`, 'is');
 
+/** "Pasteles para bodas de Puebla" si su ciudad es Puebla → "Pasteles para bodas": ahí "de Puebla" es dónde está. */
+function sinSuCiudad(texto: string, ciudad: string | null): string {
+  if (!ciudad) return texto;
+  const ps = palabrasDe(texto);
+  const h = hallarLugares(ps).find((x) => x.hasta === ps.length && x.desde > 0 && x.lugar.nombre === ciudad);
+  if (!h) return texto;
+  const previa = ps[h.desde - 1].plano;
+  const corte = previa === 'de' ? h.desde - 1 : previa === 'la' && ps[h.desde - 2]?.plano === 'de' ? h.desde - 2 : -1;
+  const x = corte > 0 ? texto.slice(0, ps[corte].inicio).trim() : '';
+  return x.length >= 3 ? x : texto;
+}
+
 export function giroDeFrase(frase: string): GiroDeFrase | null {
+  const r = giroDeFraseBase(frase);
+  if (!r) return null;
+  const ciudad = ciudadDeFrase(frase);
+  return { giro: sinSuCiudad(r.giro, ciudad), queVende: r.queVende ? sinSuCiudad(r.queVende, ciudad) : null };
+}
+
+/** Tipos que solos no dicen a qué se dedica ("Tengo una tienda, vendo ropa": el giro es la ropa). */
+const CABEZA_GENERICA = /^(?:tienda|cocina|estudio|agencia|despacho|taller|consultorio|cl[ií]nica|academia|escuela|sal[oó]n|abarrotes)$/i;
+
+/**
+ * "Tengo una pastelería", "Somos una agencia de viajes", "Es una cocina económica": el tipo de negocio que dijo el
+ * dueño, solo si dice algo por sí mismo. null si no lo dijo o si es genérico ("una tienda", "un taller").
+ */
+function tipoDicho(texto: string): string | null {
+  const ser = RE_SER.exec(texto);
+  if (!ser) return null;
+  const resto = ser[1].trim();
+  const cabeza = RE_TIPO_CABEZA.exec(resto);
+  if (!cabeza) return null;
+  let tipo = cabeza[0];
+  let sigue = resto.slice(cabeza[0].length);
+  let conModificador = false;
+  for (let i = 0; i < 3; i++) {
+    const mod = RE_MODIFICADOR.exec(sigue) ?? RE_MODIFICADOR_PALABRA.exec(sigue);
+    if (!mod) break;
+    tipo += mod[0];
+    sigue = sigue.slice(mod[0].length);
+    conModificador = true;
+  }
+  if (!conModificador && CABEZA_GENERICA.test(cabeza[0])) return null;
+  const x = cortarEnLugarGiro(tipo.replace(/\s+/g, ' ').trim(), false).trim();
+  return x.length >= 3 ? mayusculaInicial(x.toLowerCase()) : null;
+}
+
+function giroDeFraseBase(frase: string): GiroDeFrase | null {
   const texto = sinPuntoDeTitulo(sinRisas(sinEmojis(frase)))
     .replace(new RegExp(RE_URL.source, 'gi'), ' ')
     .replace(new RegExp(RE_CORREO.source, 'gi'), ' ');
@@ -800,7 +886,11 @@ export function giroDeFrase(frase: string): GiroDeFrase | null {
   const verbo = RE_VERBO.exec(texto);
   if (verbo) {
     const r = giroDeVerbo(verbo[1], verbo[2]);
-    if (r) return r;
+    if (r) {
+      // "Tengo una pastelería…, hacemos pasteles de tres leches": el giro es la pastelería y lo que hace es lo que vende.
+      const tipo = tipoDicho(texto);
+      return tipo ? { giro: tipo, queVende: r.queVende ?? r.giro } : r;
+    }
   }
   const ser = RE_SER.exec(texto);
   if (ser) {

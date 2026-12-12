@@ -797,7 +797,9 @@ export class Director {
     // Bucles de luz cuantizados (pixel art): parpadeo al revisar (10 pasos), pulso al esperarte (13 pasos).
     const ciclo = this.tranquilo || fiesta ? 0 : c.estado === 'revisando' ? 10 : c.estado === 'esperando_visto_bueno' ? 13 : 0;
     const fase = ciclo ? (paso + Math.round(u.sala.x / 7)) % ciclo : 0;
-    const llave = `${c.estado}|${c.semaforo}|${c.necesita ? 1 : 0}|${c.progreso == null ? '' : Math.round(c.progreso * 40)}|${Math.round(aparicion * 12)}|${seleccionada ? 1 : 0}|${fiesta ? 1 : 0}|${fase}|${this.tranquilo ? 1 : 0}|${c.clave}`;
+    // Sin miniatura (p. ej. una solución que no trae imagen), la cámara lista enseña su mueble y no un marco vacío.
+    const miniatura = c.estado !== 'listo' || !c.entregableId || !!this.estado?.entregables.find((e) => e.id === c.entregableId)?.miniaturaUrl;
+    const llave = `${c.estado}|${c.semaforo}|${c.necesita ? 1 : 0}|${c.progreso == null ? '' : Math.round(c.progreso * 40)}|${Math.round(aparicion * 12)}|${seleccionada ? 1 : 0}|${fiesta ? 1 : 0}|${fase}|${this.tranquilo ? 1 : 0}|${c.clave}|${miniatura ? 1 : 0}`;
     const x0 = u.sala.x - 6;
     const y0 = u.sala.y - 6;
     let entrada = this.salas.get(u.id);
@@ -816,7 +818,7 @@ export class Director {
       g.clearRect(0, 0, entrada.lienzo.width, entrada.lienzo.height);
       g.translate(-x0, -y0);
       const t = c.estado === 'revisando' ? fase * 163 : c.estado === 'esperando_visto_bueno' ? fase * 160 : 0;
-      pintarCamara(g, mapa, u, c, { t, acento, aparicion, seleccionada, tranquilo: this.tranquilo, fiesta });
+      pintarCamara(g, mapa, u, c, { t, acento, aparicion, seleccionada, tranquilo: this.tranquilo, fiesta, miniatura });
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
     ctx.drawImage(entrada.lienzo, x0, y0);

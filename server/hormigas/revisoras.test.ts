@@ -561,3 +561,68 @@ describe('capturas del dueño (H-10)', () => {
     comprobarReglas(r);
   });
 });
+
+describe('lo que el dueño ya dijo que no tiene (H-43)', () => {
+  function sinNadaEnInternet(): Lecturas {
+    const l = lecturasFrescas();
+    for (const k of ['instagram', 'facebook', 'tiktok', 'sitio', 'google'] as const) delete (l as Record<string, unknown>)[k];
+    return l;
+  }
+  const marcaDe = (r: Awaited<ReturnType<typeof correr>>, c: string) => r.hallazgos.find((h) => h.camaraId === `cam-${c}`);
+
+  it('contestó "No tengo todavía" (logo) y "Solo uso WhatsApp": no le pide logo ni capturas y lo dice en rojo con su respuesta', async () => {
+    const r = await correr('marca', {
+      lecturas: sinNadaEnInternet(),
+      activos: [],
+      negocio: { nombre: 'Pastelería Doña Chela', ciudad: 'Puebla', perfil: { atiendeEnZona: true, marcaRegistrada: 'no', redesQueUsa: ['whatsapp'], notas: { pagina: 'no', logo: 'no' } } },
+    });
+    for (const c of ['marca.logo', 'marca.colores', 'marca.plantillas', 'marca.manual']) {
+      expect(r.cierres.get(c)?.semaforo, c).toBe('rojo');
+      expect(r.cierres.get(c)?.necesita ?? null, c).toBeNull();
+      expect(marcaDe(r, c)?.evidencias[0]?.tipo, c).toBe('dato_del_dueno');
+    }
+    expect(marcaDe(r, 'marca.logo')?.evidencias[0]?.cita).toMatch(/todavía no tienes logo/);
+    expect(marcaDe(r, 'marca.plantillas')?.evidencias[0]?.cita).toMatch(/solo usas WhatsApp/);
+    expect(marcaDe(r, 'marca.colores')?.evidencias[0]?.cita).toMatch(/logo.*WhatsApp.*página/);
+    expect(r.mensajes.join(' | ')).not.toMatch(/Mándame|captura/i);
+    comprobarReglas(r);
+  });
+
+  it('sin página ni redes y sin saber si tiene logo: le pide solo su logo, una vez (nada de capturas de perfiles)', async () => {
+    const r = await correr('marca', {
+      lecturas: sinNadaEnInternet(),
+      activos: [],
+      negocio: { nombre: 'Pastelería Doña Chela', ciudad: 'Puebla', perfil: { atiendeEnZona: true, marcaRegistrada: 'no', redesQueUsa: [], notas: { pagina: 'no' } } },
+    });
+    expect(r.cierres.get('marca.logo')?.necesita?.texto).toMatch(/Mándame tu logo/);
+    expect(r.cierres.get('marca.colores')?.necesita?.texto).toMatch(/Mándame tu logo/);
+    expect(r.cierres.get('marca.plantillas')?.semaforo).toBe('rojo');
+    expect(marcaDe(r, 'marca.plantillas')?.evidencias[0]?.cita).toMatch(/no usas redes/);
+    expect(r.mensajes.join(' | ')).not.toMatch(/captura de tu perfil|últimas publicaciones/);
+    expect(r.mensajes.filter((m) => /Mándame tu logo/.test(m)).length).toBe(1);
+    comprobarReglas(r);
+  });
+
+  it('si ya subió su logo, no se lo vuelve a pedir', async () => {
+    const r = await correr('marca', {
+      lecturas: sinNadaEnInternet(),
+      activos: [],
+      negocio: { nombre: 'Pastelería Doña Chela', ciudad: 'Puebla', perfil: { atiendeEnZona: true, marcaRegistrada: 'no', redesQueUsa: ['whatsapp'], logoActualId: 'logo-del-dueno', notas: { pagina: 'no', logo: 'si' } } },
+    });
+    expect(r.cierres.get('marca.logo')?.necesita ?? null).toBeNull();
+    expect(r.cierres.get('marca.colores')?.necesita ?? null).toBeNull();
+    expect(r.mensajes.join(' | ')).not.toMatch(/Mándame tu logo/);
+    comprobarReglas(r);
+  });
+
+  it('si no contestó nada de eso, se porta como antes (pide capturas de lo que sí puede tener)', async () => {
+    const r = await correr('marca', {
+      lecturas: sinNadaEnInternet(),
+      activos: [],
+      negocio: { nombre: 'Pastelería Doña Chela', ciudad: 'Puebla', perfil: { atiendeEnZona: true, marcaRegistrada: 'no' } },
+    });
+    expect(r.cierres.get('marca.plantillas')?.necesita?.tipo).toBe('captura');
+    expect(r.cierres.get('marca.colores')?.necesita?.texto).toMatch(/captura de tu perfil/);
+    comprobarReglas(r);
+  });
+});

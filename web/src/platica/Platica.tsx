@@ -54,7 +54,12 @@ export function Platica({ hilo, camaraId = null, compacta = false, despues, firm
   const recortar = compacta && !verTodo && mensajes.length > ULTIMOS;
   const visibles = recortar ? mensajes.slice(-ULTIMOS) : mensajes;
 
-  useSeguirAlFinal(fin, `${mensajes.length}|${enviando.length}|${actividad ?? ''}|${ultimo?.tarjetas.map((t) => t.estado).join('')}|${firmaDespues}`, ultimo?.autor === 'dueno' || enviando.length > 0);
+  useSeguirAlFinal(
+    fin,
+    `${mensajes.length}|${enviando.length}|${actividad ?? ''}|${ultimo?.tarjetas.map((t) => t.estado).join('')}|${firmaDespues}`,
+    enviando.length > 0,
+    ultimo?.autor === 'dueno' ? ultimo.id : null,
+  );
 
   if (!estado) return null;
   const nombre = ELENCO[hilo].nombre;
@@ -400,9 +405,18 @@ function contenedorDe(el: HTMLElement | null): HTMLElement | null {
   return (el?.closest('.panel__cuerpo') as HTMLElement | null) ?? null;
 }
 
-function useSeguirAlFinal(fin: RefObject<HTMLDivElement | null>, firma: string, forzar: boolean) {
+/**
+ * Baja hasta el último mensaje cuando llega algo nuevo, si el dueño ya estaba abajo, si está mandando algo o si
+ * acaba de llegar un mensaje suyo. Un mensaje suyo viejo no cuenta: si no, cada cambio de lo que hace la
+ * hormiguita jalaba hasta la plática al que estaba leyendo arriba de la ficha.
+ */
+function useSeguirAlFinal(fin: RefObject<HTMLDivElement | null>, firma: string, enviando: boolean, ultimoDelDueno: string | null) {
   const cerca = useRef(true);
-  const montado = useRef(false);
+  // Última firma ya acomodada (null: todavía ninguna). Se compara contra ella y no con un "ya monté", porque
+  // React puede repetir el efecto sin que nada cambie (modo estricto en desarrollo): con un "ya monté", esa
+  // repetición bajaba la ficha recién abierta hasta la plática en vez de dejarla arriba.
+  const acomodada = useRef<string | null>(null);
+  const delDuenoVisto = useRef(ultimoDelDueno);
 
   useLayoutEffect(() => {
     const caja = contenedorDe(fin.current);
@@ -418,12 +432,13 @@ function useSeguirAlFinal(fin: RefObject<HTMLDivElement | null>, firma: string, 
   useLayoutEffect(() => {
     const caja = contenedorDe(fin.current);
     if (!caja) return;
-    if (!montado.current) {
-      // La posición inicial la decide el panel (arriba o hasta abajo).
-      montado.current = true;
-      return;
-    }
-    if (cerca.current || forzar) {
+    const anterior = acomodada.current;
+    acomodada.current = firma;
+    const nuevoDelDueno = ultimoDelDueno !== null && ultimoDelDueno !== delDuenoVisto.current;
+    delDuenoVisto.current = ultimoDelDueno;
+    // La posición inicial la decide el panel (arriba o hasta abajo); aquí solo se sigue lo que llega nuevo.
+    if (anterior === null || anterior === firma) return;
+    if (cerca.current || enviando || nuevoDelDueno) {
       caja.scrollTo({ top: caja.scrollHeight, behavior: prefiereQuieto() ? 'auto' : 'smooth' });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

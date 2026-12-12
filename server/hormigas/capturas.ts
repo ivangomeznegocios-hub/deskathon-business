@@ -164,5 +164,7 @@ export function fichaDeCaptura(c: CapturaLeida, url: string): LecturaFichaAmplia
     imagenUrl: null,
     distribucion: null,
     busqueda: null,
+    // La mandó el dueño: es la suya.
+    confirmadaPor: ['tu captura'],
   };
 }

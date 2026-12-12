@@ -10,7 +10,7 @@ import { coloresDeImagen, distancia, esColorDeMarca, hexARgb, medidasDeImagen, n
 import { nombreContenido, parecido } from '../herramientas/texto';
 import { capturasParaModelo, leerCapturas, perfilDeCaptura, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
-import { activosDe, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, perfilParaModelo, sitioParaModelo } from './lecturas';
+import { activosDe, asegurarRed, asegurarSitio, completarPerfil, fichaGuardadaSuya, fichaParaModelo, perfilParaModelo, sitioParaModelo } from './lecturas';
 
 interface Lugar {
   donde: string;
@@ -71,7 +71,8 @@ async function leer(r: Revision): Promise<void> {
       } else d.sinLeer.push({ red: x.red, url: x.activo.url });
     }
   }
-  const previa = r.ctx.lecturas.google as LecturaFichaAmplia | undefined;
+  // La ficha de Google solo cuenta si está confirmada como suya (nunca una que solo se parece por nombre).
+  const previa = fichaGuardadaSuya(r);
   if (previa) {
     d.ficha = previa;
     if (previa.comoSeLeyo !== 'captura') r.leida(previa.url, previa.nombre);
@@ -89,8 +90,11 @@ async function leer(r: Revision): Promise<void> {
     }
   }
   for (const x of d.redes) {
-    if (x.fotoPerfilId) d.imagenes.push({ id: x.fotoPerfilId, etiqueta: `Foto de perfil de ${NOMBRE_RED[x.red]}` });
+    if (x.fotoPerfilId && !d.imagenes.some((i) => i.id === x.fotoPerfilId)) d.imagenes.push({ id: x.fotoPerfilId, etiqueta: `Foto de perfil de ${NOMBRE_RED[x.red]}` });
   }
+  // El logo guardado en su perfil (casi siempre lo subió el dueño) también se mira: no se le vuelve a pedir.
+  const logoDueno = r.ctx.negocio.perfil.logoActualId;
+  if (logoDueno && !d.imagenes.some((i) => i.id === logoDueno)) d.imagenes.push({ id: logoDueno, etiqueta: 'Su logo actual (guardado en su perfil; casi siempre lo subió el dueño)' });
   const ig1 = d.redes.find((x) => x.red === 'instagram') ?? d.redes[0];
   for (const p of (ig1?.publicaciones ?? []).filter((p) => p.imagenId).slice(0, 4)) {
     d.imagenes.push({ id: p.imagenId as string, etiqueta: `Publicación de ${NOMBRE_RED[ig1.red]} del ${p.fecha?.slice(0, 10) ?? 'sin fecha'}` });
@@ -249,17 +253,81 @@ function dictamenManual(r: Revision, d: DatosMarca): Dictamen | null {
   };
 }
 
-function sinImagenes(r: Revision, d: DatosMarca, camara: string, peticion: string): Dictamen | null {
+function hayImagenes(d: DatosMarca): boolean {
   // Una captura que no se pudo leer no cuenta como imagen revisada (el agente con IA real igual la ve).
-  if (d.imagenes.length || d.capturas.some((c) => c.datos)) return null;
+  return d.imagenes.length > 0 || d.capturas.some((c) => c.datos);
+}
+
+function sinImagenes(d: DatosMarca, camara: string, peticion: string, o: { tipo?: 'foto' | 'captura'; porque?: string } = {}): Dictamen | null {
+  if (hayImagenes(d)) return null;
   return {
     camara,
     semaforo: 'gris',
     resumen: 'No tuve imágenes tuyas para revisarlo.',
     evidencias: [],
     firmeza: 'sugerido',
-    necesita: { tipo: camara === 'marca.logo' ? 'foto' : 'captura', texto: peticion },
-    porque: d.sinLeer.length ? `No pude leer tu ${d.sinLeer.map((x) => NOMBRE_RED[x.red]).join(' ni tu ')} para ver tus imágenes.` : 'No encontré imágenes tuyas en lo que revisamos.',
+    necesita: { tipo: o.tipo ?? (camara === 'marca.logo' ? 'foto' : 'captura'), texto: peticion },
+    porque: o.porque ?? (d.sinLeer.length ? `No pude leer tu ${d.sinLeer.map((x) => NOMBRE_RED[x.red]).join(' ni tu ')} para ver tus imágenes.` : 'No encontré imágenes tuyas en lo que revisamos.'),
+  };
+}
+
+const PIDE_LOGO = 'Mándame tu logo: una foto o el archivo que tengas';
+
+/** Lo que el dueño ya contestó que no tiene (y nada suyo dice lo contrario): no se le vuelve a pedir (H-43). */
+interface LoQueNoTiene {
+  logo: boolean;
+  /** No usa redes donde se publica (nada o solo WhatsApp) y no hay perfiles suyos confirmados. */
+  redes: boolean;
+  /** No hay página suya que revisar (lo dijo, o no hay ninguna confirmada). */
+  pagina: boolean;
+  /** Lo que contestó, para citarlo como evidencia. */
+  dijo: string[];
+}
+
+const REDES_CON_PUBLICACIONES = /instagram|facebook|tiktok|youtube|pinterest|twitter|threads|linkedin|^x$/i;
+
+function loQueNoTiene(r: Revision, d: DatosMarca): LoQueNoTiene {
+  const p = r.ctx.negocio.perfil;
+  const notas = p.notas ?? {};
+  const dijoNo = (v: string | undefined) => !!v && /^(no|nada|ninguno|ninguna)\b/i.test(v.trim());
+  const logo = dijoNo(notas.logo) && !p.logoActualId && !d.sitio?.logoId && !d.logo;
+  const usa = Array.isArray(p.redesQueUsa) ? p.redesQueUsa.map((x) => String(x).trim()) : null;
+  const perfiles = d.redes.length + d.sinLeer.length > 0 || activosDe(r, ['instagram', 'facebook', 'tiktok']).length > 0;
+  const redes = !!usa && !usa.some((x) => REDES_CON_PUBLICACIONES.test(x)) && !perfiles;
+  const sinSitio = !d.sitio?.abre && activosDe(r, 'sitio').length === 0;
+  const dijo: string[] = [];
+  if (logo) dijo.push('Nos dijiste que todavía no tienes logo.');
+  if (redes && usa) {
+    const whats = usa.some((x) => /whats/i.test(x));
+    dijo.push(usa.length === 0 ? 'Nos dijiste que todavía no usas redes sociales.' : whats && usa.every((x) => /whats/i.test(x)) ? 'Nos dijiste que solo usas WhatsApp.' : 'Nos dijiste que no usas Instagram, Facebook ni TikTok.');
+  }
+  if (sinSitio && dijoNo(notas.pagina)) dijo.push('Nos dijiste que todavía no tienes página.');
+  return { logo, redes, pagina: sinSitio, dijo };
+}
+
+function dueno(sin: LoQueNoTiene, ...cuales: ('logo' | 'redes' | 'pagina')[]) {
+  const textos = sin.dijo.filter((t) => cuales.some((c) => (c === 'logo' ? /logo/ : c === 'redes' ? /redes|WhatsApp|Instagram/ : /página/).test(t)));
+  return [ev.dueno((textos.length ? textos : sin.dijo).join(' '))];
+}
+
+/** Sin logo, ni página ni redes: no hay colores ni letras que revisar (no se le piden capturas que no existen). */
+function marcaQueNoExiste(d: DatosMarca, sin: LoQueNoTiene): { colores: Dictamen | null; manual: Dictamen | null } {
+  if (!sin.logo || !sin.redes || !sin.pagina || hayImagenes(d)) return { colores: null, manual: null };
+  return {
+    colores: {
+      camara: 'marca.colores',
+      semaforo: 'rojo',
+      resumen: 'Todavía no tienes colores ni letras propios: sin ellos, lo que publiques no se reconoce como tuyo.',
+      evidencias: dueno(sin, 'logo', 'redes', 'pagina'),
+      firmeza: 'firme',
+    },
+    manual: {
+      camara: 'marca.manual',
+      semaforo: 'rojo',
+      resumen: 'Todavía no hay una forma fija de usar tu marca: sin logo ni colores propios, cada cosa que hagas se verá distinta.',
+      evidencias: dueno(sin, 'logo', 'redes', 'pagina'),
+      firmeza: 'firme',
+    },
   };
 }
 
@@ -332,20 +400,36 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   if (!d) return [];
   const registro = r.tiene('marca.registro') ? await dictamenRegistro(r) : null;
   const sitioColores = d.sitio?.abre && d.sitio.colores.length ? d.sitio : null;
+  // Lo que ya dijo que no tiene se dictamina con su respuesta (firme) y no se le pide (H-43).
+  const sin = loQueNoTiene(r, d);
+  const noExiste = marcaQueNoExiste(d, sin);
+  const sinLogo: Dictamen | null = sin.logo
+    ? { camara: 'marca.logo', semaforo: 'rojo', resumen: 'Todavía no tienes logo: sin él, a tus clientes les cuesta reconocerte y recordarte.', evidencias: dueno(sin, 'logo'), firmeza: 'firme' }
+    : null;
+  const sinPublicaciones: Dictamen | null = sin.redes
+    ? { camara: 'marca.plantillas', semaforo: 'rojo', resumen: 'Todavía no publicas en redes, así que no hay publicaciones con tu marca: te dejamos plantillas listas para cuando empieces.', evidencias: dueno(sin, 'redes'), firmeza: 'firme' }
+    : null;
+  // Sin página ni redes que mirar, lo único que puede mostrar sus colores es su logo: se pide eso (una sola vez).
+  const nadaQueMirar = sin.redes && sin.pagina;
   return [
     registro,
     r.tiene('marca.nombre') && !nombreReal(r)
       ? { camara: 'marca.nombre', semaforo: 'gris', resumen: 'Todavía no le pones nombre a tu negocio.', porque: 'Todavía no le pones nombre a tu negocio: cuando lo elijas, revisamos que no se parezca a otra marca.', evidencias: [], firmeza: 'firme' }
       : null,
     r.tiene('marca.textos') ? dictamenTextos(r, d) : null,
-    r.tiene('marca.manual') ? dictamenManual(r, d) : null,
-    r.tiene('marca.logo') ? (dictamenLogo(d) ?? sinImagenes(r, d, 'marca.logo', 'Mándame tu logo: una foto o el archivo que tengas')) : null,
+    r.tiene('marca.manual') ? (dictamenManual(r, d) ?? noExiste.manual) : null,
+    r.tiene('marca.logo') ? (dictamenLogo(d) ?? sinLogo ?? sinImagenes(d, 'marca.logo', PIDE_LOGO)) : null,
     r.tiene('marca.colores')
       ? sitioColores
         ? dictamenColores(d, sitioColores)
-        : sinImagenes(r, d, 'marca.colores', 'Mándame una captura de tu perfil o de tu página donde se vean tus colores')
+        : (noExiste.colores ??
+          (nadaQueMirar
+            ? sin.logo
+              ? null
+              : sinImagenes(d, 'marca.colores', PIDE_LOGO, { tipo: 'foto', porque: 'Si tienes logo, con él vemos tus colores.' })
+            : sinImagenes(d, 'marca.colores', 'Mándame una captura de tu perfil o de tu página donde se vean tus colores')))
       : null,
-    r.tiene('marca.plantillas') ? sinImagenes(r, d, 'marca.plantillas', 'Mándame una captura de tus últimas publicaciones') : null,
+    r.tiene('marca.plantillas') ? (sinPublicaciones ?? sinImagenes(d, 'marca.plantillas', 'Mándame una captura de tus últimas publicaciones')) : null,
   ];
 }
 

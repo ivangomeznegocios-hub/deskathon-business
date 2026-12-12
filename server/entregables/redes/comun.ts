@@ -412,8 +412,28 @@ export function textoUltimaPublicacion(iso: string | null | undefined): string |
   if (dias < 0) return `tu última publicación fue el ${cuando}`;
   if (dias <= 7) return `publicaste hace poco, el ${cuando}`;
   if (dias < 45) return `tu última publicación fue el ${cuando}, hace ${Math.round(dias / 7)} semanas`;
-  const meses = Math.round(dias / 30);
-  return `tu última publicación fue el ${cuando}, hace ${meses >= 12 ? 'más de un año' : `${dias % 30 > 20 ? 'casi ' : ''}${meses} ${meses === 1 ? 'mes' : 'meses'}`}`;
+  return `tu última publicación fue el ${cuando}, hace ${haceCuantoTiempo(dias)}`;
+}
+
+/**
+ * Cuánto tiempo, dicho como lo diría una persona (H-33): "casi 4 meses", "más de un año", "año y medio",
+ * "más de 3 años y medio". Nunca "44 meses" ni "más de un año" para cuatro años.
+ */
+export function haceCuantoTiempo(dias: number): string {
+  const anios = dias / 365.25;
+  if (anios >= 1) {
+    const enteros = Math.floor(anios);
+    const medio = anios - enteros >= 0.5;
+    if (enteros === 1) return medio ? 'más de año y medio' : 'más de un año';
+    return `más de ${enteros} años${medio ? ' y medio' : ''}`;
+  }
+  const meses = dias / 30.44;
+  const enteros = Math.floor(meses);
+  const fraccion = meses - enteros;
+  const nombre = (n: number) => (n === 1 ? 'un mes' : `${n} meses`);
+  if (fraccion >= 0.7) return enteros + 1 >= 12 ? 'casi un año' : `casi ${nombre(enteros + 1)}`;
+  if (fraccion >= 0.25) return `más de ${nombre(enteros)}`;
+  return nombre(enteros);
 }
 
 /** Determina de forma determinista las redes recomendadas según plan.md §5 (respaldo y simulado). */

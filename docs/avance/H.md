@@ -1,7 +1,7 @@
 # Carril H · avance
-Actualizado: 20:48
+Actualizado: 20:51
 
-**Graves abiertos: 0 · Medios: 4 · Detalles: 12 · Arreglados: 25 · Última pasada completa: 20:28–20:43 (IA simulada: celular y panel) · 17:24–17:39 (IA real: celular y panel)**
+**Graves abiertos: 0 · Medios: 5 · Detalles: 10 · Arreglados: 27 · Última pasada completa: 20:28–20:43 (IA simulada: celular y panel) · 17:24–17:39 (IA real: celular y panel)**
 
 ## Tareas de segunda vuelta abiertas por H (16:10, viernes 11)
 - **T-15** · D2 · Landing, segunda vuelta — cuenta Igv · claude-opus-5-5 · max
@@ -55,6 +55,8 @@ Los levanté otra vez a las 20:28 y repito la 4.ª pasada desde la plática.
   hacia las 17:13 y 17:34.
 
 ## Decisiones
+- Lecturas reales de Apify usadas por H: 4 de ~5 (Instagram, Facebook y Maps a las 17:19, que falló; Maps a las 20:47
+  con `tmp/H/maps.ts`, que funcionó). No haré más.
 - Puertos 8789 (servidor) y 5189 (interfaz). Temporales en `tmp/H/`.
 - `tmp/H/platicar.mjs` contesta la plática por la API con un guion (sirve para re-probar rápido sin navegador);
   `tmp/H/rehacer.mjs` y `tmp/H/minichat.mjs` prueban "Hazlo de nuevo" y el mini-chat.

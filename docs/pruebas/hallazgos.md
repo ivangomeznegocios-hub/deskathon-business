@@ -21,10 +21,12 @@ la API con un guion).
   "Tengo una pastelería en Puebla, se llama Pastelería Doña Chela. Hacemos pasteles de tres leches y para fiestas",
   plática tocando la pantalla en celular, escaneo de las 24 fichas en celular y en panel, las 47 imágenes y archivos
   revisados, página aprobada y publicada **en mi servidor local** (no en internet) y liga única.
+- Re-pruebas (20:53–20:59, mismo servidor): anuncios de Publicidad, resumen de la pastelería, "Descargar todo mi paquete" (53 archivos, ninguno vacío; nombres con acento bien marcados) e imágenes que faltaban por ver.
+- 5.ª pasada corta (IA simulada, 21:04–21:10, servidor nuevo con el código de las 21:04): la misma pastelería y la misma plática (página aprobada y publicada solo en mi servidor local, Publicidad activada a mano) y "Vendo tamales ricos" sin nombre, para re-probar todo lo abierto.
 
-**Resumen (20:48): 0 GRAVES abiertos · 4 MEDIOS abiertos · 12 DETALLES abiertos · 25 arreglados**
-(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-17, H-18, H-19, H-20, H-22, H-23, H-25, H-28, H-29, H-30, H-32, H-36, H-37)
-En total van 41 hallazgos (H-27 no se usó): 2 graves, 12 medios y 27 detalles.
+**Resumen (21:10): 0 GRAVES abiertos · 1 MEDIO abierto · 11 DETALLES abiertos · 32 arreglados**
+(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-14, H-17, H-18, H-19, H-20, H-22, H-23, H-24, H-25, H-26, H-28, H-29, H-30, H-32, H-36, H-37, H-38, H-40, H-41, H-42)
+En total van 44 hallazgos (H-27 no se usó): 2 graves, 13 medios y 29 detalles. Abiertos: el medio H-43 y los detalles H-13, H-15, H-16, H-21, H-31, H-33, H-34, H-35, H-39, H-44 y H-45.
 
 ---
 
@@ -50,7 +52,27 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 
 ## MEDIOS
 
+### H-43 · [MEDIO] Marca pide "Mándame tu logo" y capturas de perfiles aunque el dueño ya dijo que no tiene logo ni redes
+- Dónde: Marca → "Logo", "Colores y tipografías" y "Plantillas"; píldora guía y resumen. 4.ª pasada, celular, IA simulada.
+- Pasos: 1. "Pastelería Doña Chela…". 2. A "¿Tienes algo en internet…?" tocar "Solo uso WhatsApp"; a "¿Tienes logo?" tocar
+  "No tengo todavía". 3. Bajar al hormiguero y abrir esas fichas (también después de elegir uno de los logos nuevos).
+- Esperaba: que no le pidan lo que ya dijo que no tiene: logo en rojo ("Falta") resuelto con los logos nuevos, y colores
+  y plantillas sin pedir capturas de perfiles que no existen.
+- Pasó: las tres quedan en gris "Falta tu captura" pidiendo **"Mándame tu logo: una foto o el archivo que tengas"**,
+  "Mándame una captura de tu perfil o de tu página donde se vean tus colores" y "Mándame una captura de tus últimas
+  publicaciones". La de Logo lo sigue pidiendo aun con "Tu logo elegido" abajo. La píldora repite "Marca necesita algo
+  tuyo…" todo el tiempo y el resumen del negocio de ejemplo ("nada" en internet) dice "11 cosas no cuentan todavía
+  porque nos falta tu captura". Va contra "sin insistir".
+- Evidencia: `tmp/H/h14-logo.png` (Logo, con el logo ya elegido), `tmp/H/v4c-02.png`, `tmp/H/v4c-07.png`, `tmp/H/v4-10.png`
+  (respuesta "No tengo todavía"), `tmp/H/h12-1.png` (resumen). Código: `server/hormigas/marca.ts:342-348` llama a
+  `sinImagenes` (`:252`), que no mira lo que contestó el dueño (`logo: no`, "Solo uso WhatsApp" o "No tengo nada").
+  Los criterios para la IA dicen "rojo si no tiene logo", pero también se le pide aceptar la sugerencia del código.
+- Re-prueba 20:56 (resumen de la pastelería): "12 cosas no cuentan todavía porque nos falta tu captura" (5 de Marca: nombre, colores, logo, manual y plantillas) y la guía de abajo manda a "Ir con Marca" porque "Marca necesita algo tuyo para 'Colores y tipografías'". Mientras sigan en gris, esas 5 no cuentan en su calificación (Marca "17 → 17"). Evidencia: `tmp/H/res-02.png`, `tmp/H/estado10e.json`.
+- Re-prueba 21:09 (código de las 21:04): sigue igual en la pastelería (`tmp/H/estado13.json`). En el negocio sin nombre se contradice: en la misma plática Marca pide "Mándame tu logo: una foto o el archivo que tengas" y luego "¿Cómo se llama tu negocio? Con eso te dibujo tus tres logos" (`tmp/H/estado14.json`).
+- De quién es: **C** (revisora de Marca).
+
 ### H-38 · [MEDIO] La paleta y el manual dicen "Tu color de siempre: el color que tus clientes ya reconocen" en un negocio que no tiene logo ni redes
+**Arreglado 21:07.** Con el código de las 21:04 (misma plática: "Solo uso WhatsApp", "No tengo todavía"), la paleta y el manual ya no dicen "Tu color de siempre": los colores salen con nombre propio ("Rosa Frambuesa", "Vino Ciruela"…) y ninguno se presenta como color del dueño. Evidencia: `tmp/H/arch13/paleta__paleta-y-tipografias.png`, `tmp/H/arch13/manual_marca__manual-de-marca-pasteleria-dona-chela-vista.png`.
 - Dónde: Marca → "Colores y tipografías" y "Manual de marca". 4.ª pasada, celular, IA simulada.
 - Pasos: 1. "Tengo una pastelería en Puebla, se llama Pastelería Doña Chela. Hacemos pasteles de tres leches y para
   fiestas". 2. "Solo uso WhatsApp", "En mi local", "A personas", "No sé", el número, "No tengo todavía" (logo).
@@ -67,16 +89,22 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
   aunque su origen sea `propuesta` (la propuesta de la misma Marca), no solo `detectada`.
 - De quién es: **E** (E2).
 
-### H-40 · [MEDIO] Semana 1, martes: el título de la imagen se corta en "Pasteles de tres leches y"
+### H-40 · [MEDIO] Semana 1 y anuncios: "Pasteles de tres leches y" (se come "para fiestas" y deja la "y" colgando)
+**Arreglado 21:07.** Con el código de las 21:04: el martes dice "Pasteles de tres leches", el anuncio 1 "Pasteles de tres leches en Puebla" y la búsqueda sugerida "pasteles de tres leches en Puebla"; ningún texto termina en "y". Evidencia: `tmp/H/arch13/semana1__02-martes.png`, `tmp/H/arch13/anuncios-listos.txt`, `tmp/H/estado13c.json`. (El corte con "…" del anuncio de búsqueda queda aparte en H-45.)
 - Dónde: Redes → "Contenido" (semana 1), imagen `02-martes.png`; también se ve en "Así se verá tu perfil".
 - Pasos: los de H-38; abrir la semana 1.
 - Esperaba: el título completo ("Pasteles de tres leches y para fiestas", con letra más chica) o uno más corto.
 - Pasó: el título grande se corta a los 3 renglones sin aviso y queda terminando en **"y"**; se pierde "para fiestas".
   Es la imagen que el dueño va a publicar tal cual.
 - Evidencia: `tmp/H/arch10/semana1__02-martes.png`, `tmp/H/arch10/semana1__asi-se-vera-tu-perfil.png`.
-- De quién es: **F** (el título que manda) + **E** (la plantilla recorta sin avisar).
+- Re-prueba 20:52 (Publicidad activada): lo mismo en los anuncios: público "Pasteles de tres leches y en Puebla", título
+  "Pasteles de tres leches y en…" y búsqueda sugerida **"pasteles de tres leches y en Puebla"** (`tmp/H/estado10c.json`). En la imagen del anuncio 1 el titular grande dice **"Pasteles de tres leches y"** (`tmp/H/arch10b/anuncio-01.png`, vista a las 20:54); el anuncio 2 ("Cómo hacer tu pedido") está bien (`tmp/H/arch10b/anuncio-02.png`). A las 20:58, en el paquete: la historia 3 dice **"¿Buscas pasteles de tres leches y en Puebla?"** (`tmp/H/paquete10/Redes/Tus historias y guiones/historia-03.png` y `historias-y-guiones.txt`).
+  Causa: `ofertaBreve` (`server/entregables/redes/negocio.ts:451`) corta en " para " y devuelve "Pasteles de tres leches y";
+  la limpieza de la palabra suelta del final (`y|de|con|para…`) solo se aplica en el otro camino.
+- De quién es: **F** (F3: `ofertaBreve`, semana 1 y anuncios).
 
 ### H-41 · [MEDIO] La página publicada les muestra a los clientes "Aviso de privacidad (borrador)" y "revísalo con tu asesor o abogado"
+**Arreglado 21:06.** Con el código de las 21:04 (pastelería nueva, publicada solo en mi servidor local): la página publicada dice solo "Aviso de privacidad", sin "(borrador)" ni la nota del abogado; el borrador sí la conserva con "Solo tú ves esta nota". Evidencia: `tmp/H/publica13.html`, `tmp/H/landing13.html`.
 - Dónde: página publicada `/s/pasteleria-dona-chela` (publicada en mi servidor local, no en internet), pie de página.
 - Pasos: los de H-38; en "Tu página…" tocar "Me gusta", "Conéctate y lo publicamos" y "Sí, publícalo"; abrir la página.
 - Esperaba: que la nota de borrador la vea solo el dueño (en la vista previa o en la ficha), o que el aviso no se publique
@@ -105,6 +133,7 @@ buscan en Google y en los asistentes de IA." y no queda ningún "Vendes en líne
 - Re-prueba 17:51 (código de las 17:48): arreglado (ver arriba).
 
 ### H-26 · [MEDIO] Negocio sin nombre: todo sale a nombre de "Tu negocio" (logo, semana 1, página, registro, búsquedas)
+**Arreglado 21:09.** Con el código de las 21:04 ("Vendo tamales ricos", "todavía no le he puesto nombre"): ya no sale "Tu negocio" como nombre en ningún entregable ni archivo. Textos, plantillas, página y liga usan "Tamales ricos" y lo avisan ("mientras usé «Tamales ricos»… toca 'Hazlo de nuevo' y lo cambio en todo"); logo y manual esperan al nombre ("Tu logo, en cuanto tenga nombre") y Marca lo pregunta; el registro dice "Primero ponle nombre a tu negocio". Evidencia: `tmp/H/estado14.json`, `tmp/H/arch14/plantillas__plantilla-publicacion-1-presentacion-tamales-ricos.png`.
 - Dónde: todos los entregables. Re-probado con el código de las 17:06 (`tmp/H/estado6.json`).
 - Pasos: 1. "Vendo tamales ricos". 2. A "¿Cómo se llama tu negocio?" contestar "todavía no le he puesto nombre" (o
   tocar "Todavía no tiene nombre"). 3. Seguir.
@@ -236,13 +265,32 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 
 ## DETALLES
 
+### H-45 · [DETALLE] Anuncio de búsqueda en Google: el titular y el texto vienen cortados con "…" ("Escríbenos por WhatsApp y te…")
+- Visto a las 21:07 (pastelería nueva, Publicidad activada a mano). En "Tus anuncios listos", el anuncio 3 dice
+  **Titular: "Pasteles de tres leches…"** y **Texto: "Pasteles de tres leches y para fiestas en Puebla. Escríbenos por
+  WhatsApp y te…"**. Es el texto que el dueño copia tal cual a Google: el anuncio saldría con los puntos suspensivos y una
+  frase a medias. Esperaba frases que ya quepan (30 letras el titular, 90 el texto) sin "…", por ejemplo "Pasteles de
+  tres leches" y "…Escríbenos por WhatsApp.". Evidencia: `tmp/H/arch13/anuncios-listos.txt`, `tmp/H/estado13c.json`.
+  Código: `server/entregables/publicidad/anuncios.ts:92-93` usa `recortarFrase(…, 30)` y `recortarFrase(…, 90)`, que
+  siempre agregan "…" (`server/entregables/redes/seguro.ts:93-99`). De quién es: F.
+
+### H-44 · [DETALLE] Plantilla "Preséntate" de Marca: el renglón de arriba corta el nombre ("SOMOS PASTELERÍA DOÑA…")
+- Visto a las 20:59 en el paquete de la pastelería. En la publicación 1 (la que presenta el negocio) el renglón pequeño de
+  arriba dice **"— SOMOS PASTELERÍA DOÑA…"**: el nombre no cabe y se corta con puntos suspensivos justo en la pieza que
+  sirve para presentarse. Con nombres largos convendría un renglón más chico, dos renglones o solo "Somos" + el nombre
+  en el título. Evidencia: `tmp/H/paquete10/Marca/Tus publicaciones e historias de marca/plantilla-publicacion-1-presentacion-pasteleria-dona-chela.png`.
+  Código: `server/entregables/marca/plantillasMarca.ts:74` (`etiqueta: \`Somos ${real}\``). De quién es: E.
+- Re-prueba 21:09 (código de las 21:04): sigue igual (`tmp/H/arch13/plantillas__plantilla-publicacion-1-presentacion-pasteleria-dona-chela.png`). Con un nombre corto no pasa: "Tamales ricos" sale "MUCHO GUSTO".
+
 ### H-39 · [DETALLE] Logo C (sello redondo): las estrellitas doradas tapan la "P" y la última "A" del nombre
 - Con un nombre largo ("PASTELERÍA DOÑA CHELA") el arco del nombre llega hasta los separadores ✦ y quedan encima de la
   primera y la última letra (versión grande, fondo claro). Además, en las tres propuestas el renglón de abajo repite el
   giro: "Pastelería Doña Chela / PASTELERÍA · PUEBLA". Evidencia: `tmp/H/arch10/logo__propuesta-logo-c-pasteleria-dona-chela.png`,
   acercamiento `tmp/H/zoom-logo-c.png`. De quién es: E.
+- Re-prueba 21:09 (código de las 21:04, otra paleta): sigue igual, las estrellitas tapan la "P" y la última "A" y abajo repite "PASTELERÍA · PUEBLA" (`tmp/H/arch13/logo__propuesta-logo-c-pasteleria-dona-chela.png`).
 
 ### H-42 · [DETALLE] Ya publicada, la ficha de la página sigue diciendo "Cuando confirmes la publicación, este QR abrirá tu página"
+**Arreglado 21:06.** Ya publicada, la ficha enseña la dirección publicada (`…/s/pasteleria-dona-chela`) y el QR dice "Este QR abre tu página. Funciona en cuanto esté publicada." Queda un resto chico: el aviso de la ficha sigue diciendo "…aviso de privacidad en borrador. Nada se publica sin tu confirmación final." ya publicada. Evidencia: `tmp/H/f13-pagina-1.png`, `tmp/H/estado13b.json`.
 - Tras "Sí, publícalo" la ficha muestra "Publicado", pero el bloque de la página sigue con la dirección del borrador
   (`127.0.0.1:5189/s/borrador/ent-…`) y el QR dice "Cuando confirmes la publicación…". Evidencia: `tmp/H/v4-22-publicada.png`.
   De quién es: D (textos del bloque) y A3 (qué dirección enseña).
@@ -308,8 +356,12 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 
 ### H-13 · [DETALLE] "No encontramos alertas de riesgo" aunque Infraestructura vio que dulcelupita.com ya está ocupado
 - La consulta del dominio es real (RDAP) y cierta. De quién es: C.
+- Re-prueba 17:57 (negocio de ejemplo): sigue. La ficha ya lo dice con tacto ("Notamos que dulcelupita.com ya aparece
+  ocupado. Si ya es tuyo, avísanos…"), pero el resumen dice "No encontramos alertas de riesgo" (`tmp/H/estado9r.json`).
 
 ### H-14 · [DETALLE] Tecnicismos en la ficha del logo
+**Arreglado 20:50:** con el logo ya elegido, la ficha no dice "SVG" ni "PNG" (`tmp/H/h14-logo.png`). Quedan "PNG y PDF" en
+la tarjeta de reseñas y en el registro ("el archivo PNG de tu kit"), que se entienden.
 - "…como ícono (SVG y PNG)", "Tus archivos SVG llevan las letras convertidas a trazos". En el escaneo de las 17:00
   siguen "SVG | PNG" en Logo y "PDF" en "Uso parejo". De quién es: E.
 
@@ -324,6 +376,7 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 - Re-prueba 20:46 (sin llave, código de las 18:07): "Que el eslogan hable de tamales oaxaqueños y que sea más corto" →
   la versión 2 llegó en 5 s y **sí cambia** ("Tamales con sabor de barrio" → "Tamales como deben ser"), pero no hace lo
   pedido (no dice "oaxaqueños") y nada le avisa al dueño que sin IA no se pudo seguir su comentario. Queda a medias.
+- Re-prueba 21:09 (código de las 21:04): igual. "Tamales con sabor de barrio" → "Tamales como deben ser" en 5 s, sin "oaxaqueños" y sin aviso al dueño (`tmp/H/estado14b.json`).
 
 ### H-17 · [DETALLE] Cotizador de la página: la fecha sale "2027-03-20"
 **Arreglado 17:37:** ahora dice "Fecha del evento: sábado, 20 de marzo de 2027" (`tmp/H/landing3.html`).
@@ -356,6 +409,9 @@ función que escribe fechas para que fallara): la ficha mostró "No pudimos most
 - "facebook.com/dulcelupita.de / mo". Evidencia: `tmp/H/p2-platica-cajon-390.png`. De quién es: A2.
 
 ### H-24 · [DETALLE] "Activarla" (hormiguita que no entra) no da señal mientras se activa
+**Arreglado 20:51.** En celular, al tocar "Activarla" (Publicidad) la señal es inmediata: a los 250 ms ya sale "¡FUM!" en la
+escena, Publicidad aparece en el equipo y en el dock con su barrita de avance, y a los 2.5 s ya terminó
+(`tmp/H/h24-1.png`, `tmp/H/h24-2.png`).
 - Varios segundos sin cambio (medido en el panel oculto de Deska; falta confirmarlo en ventana visible). De quién es: A2.
 
 ### H-04 · [DETALLE] El nombre del negocio se corta en la barra del celular ("Dulce Lup…")
@@ -414,7 +470,6 @@ función que escribe fechas para que fallara): la ficha mostró "No pudimos most
 
 ## Falta probar
 - Publicar con IA real: prohibido con un negocio real (sí se probó publicar sin llave con el negocio de ejemplo).
-- H-24 ("Activarla" sin señal): en la pasada real ninguna hormiguita quedó fuera.
 - H-31 (liga en el recordatorio): solo se ve en la web publicada con https.
 - H-13 (alerta de dominio ocupado): en la pasada real el dominio estaba libre.
 - El panel dentro de Deska de verdad: lo cubre el carril G con su recorrido; yo solo probé el tamaño 1100 × 720.

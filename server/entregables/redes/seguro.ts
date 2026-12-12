@@ -95,8 +95,22 @@ export function recortarFrase(t: string, max: number): string {
   if (limpio.length <= max) return limpio;
   const corte = limpio.slice(0, max);
   const espacio = corte.lastIndexOf(' ');
-  const base = (espacio > max * 0.55 ? corte.slice(0, espacio) : corte).replace(/[\s,;:.\-–—]+$/, '');
+  const base = sinPalabraColgante((espacio > max * 0.55 ? corte.slice(0, espacio) : corte).replace(/[\s,;:.\-–—]+$/, ''));
   return `${base}…`;
+}
+
+/** Quita lo que queda colgando al final de un corte: "y", "de", "para", comas… ("Pasteles de tres leches y" → "Pasteles de tres leches"). */
+export function sinPalabraColgante(t: string): string {
+  let s = t.trim();
+  for (let i = 0; i < 4; i++) {
+    const limpio = s
+      .replace(/[\s,;:·–-]+$/, '')
+      .replace(/\s+(de|del|la|las|el|los|y|e|o|u|a|al|en|con|para|por|sin|que|tu|tus|su|sus|muy|más)$/i, '')
+      .trim();
+    if (limpio === s) break;
+    s = limpio;
+  }
+  return s;
 }
 
 /**

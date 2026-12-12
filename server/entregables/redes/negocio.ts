@@ -9,6 +9,7 @@
 import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { CONTEXTOS_SIN_NOMBRE, enlaceWhatsapp, formatearTelefonoMx, urlPrincipalNegocio } from './comun';
 import { conFichaPropia } from './fichaPropia';
+import { sinPalabraColgante } from './seguro';
 
 export type Arquetipo = 'comida' | 'belleza' | 'salud' | 'servicio' | 'educacion' | 'a_pedido' | 'tienda' | 'empresas' | 'general';
 
@@ -111,6 +112,17 @@ function quitarArticuloInicial(t: string): string {
   return t.replace(/^(un|una|unos|unas|el|la|los|las|mi|mis|nuestro|nuestra)\s+/i, '');
 }
 
+/**
+ * Une el nombre del servicio con lo que sigue sin repetir la preposición: "Arreglo de bicicletas" (sustantivo, no
+ * verbo) o "Diseño de logos" daban "arreglo de de bicicletas"; "arreglo de" + "del motor" queda "arreglo del motor".
+ */
+function unirPrefijo(prefijo: string, resto: string): string {
+  if (!prefijo) return resto;
+  const prep = /\s(de|a)$/i.exec(prefijo)?.[1]?.toLowerCase();
+  if (prep && new RegExp(`^(${prep === 'de' ? 'de|del' : 'a|al'})\\s`, 'i').test(resto)) return `${prefijo.replace(/\s+(de|a)$/i, '')} ${resto}`;
+  return `${prefijo} ${resto}`;
+}
+
 /** "Arreglo bicicletas en Puebla, se llama Bici Clínica" → "arreglo de bicicletas". */
 export function ofertaDesdeFrase(frase: string, nombre: string | null, ciudad: string | null): string | null {
   let t = frase.trim();
@@ -141,8 +153,7 @@ export function ofertaDesdeFrase(frase: string, nombre: string | null, ciudad: s
   const primera = normalizar(palabras[0] ?? '');
   if (primera in VERBOS) {
     const resto = quitarArticuloInicial(palabras.slice(1).join(' '));
-    const prefijo = VERBOS[primera];
-    t = prefijo ? `${prefijo} ${resto}` : resto;
+    t = unirPrefijo(VERBOS[primera], resto);
   }
   t = t.replace(/[.,;:!¡¿?\s]+$/g, '').trim();
   if (t.length < 3) return null;
@@ -161,8 +172,7 @@ function limpiarOferta(t: string | null | undefined): string | null {
   const primera = normalizar(palabras[0] ?? '');
   if (primera in VERBOS) {
     const resto = quitarArticuloInicial(palabras.slice(1).join(' '));
-    const prefijo = VERBOS[primera];
-    return minusculaInicial(prefijo ? `${prefijo} ${resto}` : resto);
+    return minusculaInicial(unirPrefijo(VERBOS[primera], resto));
   }
   return minusculaInicial(limpio);
 }
@@ -454,12 +464,34 @@ export function ofertaBreve(base: DatosBase, max: number): string {
   const cortes = [',', ' hechos', ' hechas', ' hecho', ' hecha', ' a la medida', ' sobre pedido', ' para ', ' con ', ' que ', ' y '];
   for (const c of cortes) {
     const i = t.indexOf(c);
-    if (i >= 12 && i <= max) return t.slice(0, i).trim();
+    if (i < 12 || i > max) continue;
+    // H-40: "Pasteles de tres leches y para fiestas" cortado en " para " dejaba "…leches y".
+    const pieza = sinPalabraColgante(t.slice(0, i));
+    if (pieza.length >= 12) return pieza;
   }
   const corte = t.slice(0, max);
   const espacio = corte.lastIndexOf(' ');
-  return (espacio > 12 ? corte.slice(0, espacio) : corte).replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por)$/i, '').trim();
+  return sinPalabraColgante(espacio > 12 ? corte.slice(0, espacio) : corte);
 }
+
+/**
+ * Invitación corta según el tipo de negocio, sin ningún dato: "Haz tu pedido por WhatsApp", "Agenda tu cita
+ * por mensaje", "Cotiza tu proyecto". Va donde el nombre provisional ya dice qué vende y no hay que repetirlo.
+ */
+export function invitacionCorta(base: DatosBase): string {
+  const v = base.vocab;
+  const inicio =
+    v.verbo === 'agendar'
+      ? `Agenda ${v.tuUnidad}`
+      : v.verbo === 'cotizar'
+        ? `Cotiza ${v.tuUnidad}`
+        : v.verbo.startsWith('inscrib')
+          ? `Aparta ${v.tuUnidad}`
+          : `Haz ${v.tuUnidad}`;
+  const canal = base.contacto.tipo === 'whatsapp' ? ' por WhatsApp' : base.contacto.tipo === 'mensaje' ? ' por mensaje' : '';
+  return `${inicio}${canal}`;
+}
+
 
 /** Título con mayúsculas solo al inicio, limpiando signos sobrantes. */
 export function tituloLimpio(t: string): string {

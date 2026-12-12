@@ -369,7 +369,7 @@ describe('B2 · datos limpios sin IA', () => {
     expect(negocio?.ciudad).toBe('Puebla');
     expect(m.perfil(id).direccion).toBe('Colonia La Paz, Puebla');
     const siguiente = m.hilo(id, 'gerenta').at(-1)!;
-    expect(siguiente.texto.startsWith('¡Gracias!')).toBe(true);
+    expect(siguiente.texto).toMatch(/^(?:¡Gracias!|Anotado\.|Perfecto\.|Muy bien\.) /);
     expect(siguiente.texto).not.toContain('ciudad');
   });
 

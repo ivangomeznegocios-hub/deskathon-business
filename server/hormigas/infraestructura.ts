@@ -9,7 +9,7 @@ import { esSubdominioGratis, type LecturaPaginaAmplia } from '../herramientas/pa
 import { conTope, rastro, traer } from '../herramientas/red';
 import { fechaLarga, sinAcentos, telefonoMx, telefonosEnTexto, formatoTelefono } from '../herramientas/texto';
 import { correrRevisora, ev, nombreReal, parteImagen, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
-import { activosDe, asegurarRed, asegurarSitio, completarPerfil, perfilParaModelo, sitioParaModelo } from './lecturas';
+import { activosDe, asegurarRed, asegurarSitio, completarPerfil, lecturaRedVigente, perfilParaModelo, sitioParaModelo } from './lecturas';
 import { capturasParaModelo, leerCapturas, type CapturaLeida } from './capturas';
 
 interface DatosInfra {
@@ -59,7 +59,6 @@ function esWhatsapp(u: string): boolean {
 async function leer(r: Revision): Promise<void> {
   const d: DatosInfra = { sitio: null, sitioUrl: null, instagram: null, tiktok: null, facebook: null, dominio: null, hostSitio: null, dominioPropio: null, candidatos: [], capturas: [], redesSinLeer: [], destinos: {} };
   datos.set(r, d);
-  const previas = r.ctx.lecturas;
   // Los perfiles sin confirmar esperan a la página: si ella los enlaza, se leen como suyos.
   const pagina = seguro(r, 'Página', () => asegurarSitio(r, { velocidad: true }), { activo: null, lectura: null });
   const [capturas, sitio, ig, tt] = await Promise.all([
@@ -74,7 +73,8 @@ async function leer(r: Revision): Promise<void> {
   d.sitioUrl = sitio.activo?.url ?? null;
   d.instagram = ig?.lectura ?? null;
   d.tiktok = tt?.lectura ?? null;
-  d.facebook = (previas.facebook as LecturaPerfilAmplia | undefined) ?? null;
+  // Facebook no se lee aquí: sirve lo que ya leyó otra hormiguita, solo si sigue siendo un perfil suyo.
+  d.facebook = lecturaRedVigente(r, 'facebook');
   if (d.facebook) r.leida(d.facebook.url, d.facebook.nombre);
   for (const x of [ig, tt]) if (x?.activo && !x.lectura) d.redesSinLeer.push(x.red);
 

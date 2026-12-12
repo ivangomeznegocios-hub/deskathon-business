@@ -154,20 +154,33 @@ export function loLeido(lecturas: Lecturas | undefined | null): string {
   const g = lecturas.google;
   if (g) {
     const datos = [
+      g.nombre && `nombre "${corto(g.nombre, 80)}"`,
       g.categoria && `categoría ${g.categoria}`,
       g.direccion && `dirección ${g.direccion}`,
       g.telefono && `teléfono ${g.telefono}`,
       g.horario?.length && `horario ${g.horario.join(', ')}`,
+      g.sitioWeb && `sitio ${g.sitioWeb}`,
       g.calificacion !== null && g.calificacion !== undefined && `${g.calificacion} ★ (${g.totalResenas ?? '?'} reseñas)`,
+      g.descripcion && `descripción "${corto(g.descripcion)}"`,
     ].filter(Boolean);
     if (datos.length) lineas.push(`Su ficha de Google: ${datos.join(' · ')}`);
     for (const r of (g.resenas ?? []).slice(0, 8)) {
-      lineas.push(`Reseña de ${r.autor}${r.estrellas ? ` (${r.estrellas}★)` : ''}: "${corto(r.texto, 240)}"${r.respuesta ? ` · su respuesta: "${corto(r.respuesta, 160)}"` : ''}`);
+      // Con su fecha: una reseña citada con la fecha leída no es dato inventado.
+      lineas.push(
+        `Reseña de ${r.autor}${r.estrellas ? ` (${r.estrellas}★)` : ''}${r.fecha ? ` del ${r.fecha}` : ''}: "${corto(r.texto, 240)}"${r.respuesta ? ` · su respuesta: "${corto(r.respuesta, 160)}"` : ''}`,
+      );
     }
   }
   for (const red of ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin'] as const) {
     const l = lecturas[red];
     if (!l) continue;
+    const datos = [
+      l.usuario && `@${l.usuario.replace(/^@/, '')}`,
+      l.nombre && `nombre "${corto(l.nombre, 80)}"`,
+      l.seguidores !== null && l.seguidores !== undefined && `${l.seguidores} seguidores`,
+      l.enlace && `enlace ${l.enlace}`,
+    ].filter(Boolean);
+    if (datos.length) lineas.push(`Su ${red}: ${datos.join(' · ')}`);
     if (l.descripcion) lineas.push(`Su ${red} dice: "${corto(l.descripcion)}"`);
     for (const p of (l.publicaciones ?? []).slice(0, 4)) {
       if (p.texto) lineas.push(`Publicación en su ${red}${p.fecha ? ` (${p.fecha})` : ''}: "${corto(p.texto, 160)}"`);
@@ -181,6 +194,8 @@ export function loLeido(lecturas: Lecturas | undefined | null): string {
       s.textoPrincipal && `texto principal "${corto(s.textoPrincipal, 300)}"`,
       s.telefonos?.length && `teléfonos ${s.telefonos.join(', ')}`,
       s.whatsapp && `WhatsApp ${s.whatsapp}`,
+      s.correos?.length && `correos ${s.correos.join(', ')}`,
+      s.redes?.length && `redes ${s.redes.slice(0, 6).join(', ')}`,
     ].filter(Boolean);
     if (datos.length) lineas.push(`Su página (${s.url}): ${datos.join(' · ')}`);
   }
@@ -189,7 +204,9 @@ export function loLeido(lecturas: Lecturas | undefined | null): string {
 
 const ORIGEN_MARCA: Record<string, string> = {
   detectada: 'la que ya usa, leída de lo suyo',
-  propuesta: 'la que le propusimos, todavía sin su visto bueno',
+  // Se vale usarla: todo lo que se arma es un borrador que espera su visto bueno antes de publicarse. Con "todavía
+  // sin su visto bueno" a secas, la Inspectora real pedía quitar el eslogan de la ficha de Google (21:10).
+  propuesta: 'la que le propusimos; se vale usarla en lo que le preparamos, porque nada se publica sin su visto bueno',
   aprobada: 'aprobada por el dueño',
 };
 

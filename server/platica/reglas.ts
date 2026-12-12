@@ -402,7 +402,9 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
       const casa = /\b(?:mi casa|desde casa|en casa)\b/.test(p);
       const enZona = local || domicilio || casa;
       if (linea && !enZona) return { negocio: { tipo: 'en_linea' }, perfil: { atiendeEnZona: false } };
-      if (enZona) return { negocio: { tipo: linea ? 'mixto' : 'fisico' }, perfil: { atiendeEnZona: true } };
+      // "Tenemos local en el centro de Puebla": dónde está su local también sirve para su ficha y su página.
+      const direccion = local ? direccionDeTexto(libre, ciudadDeFrase(libre)) : null;
+      if (enZona) return { negocio: { tipo: linea ? 'mixto' : 'fisico' }, perfil: { atiendeEnZona: true, ...(direccion ? { direccion } : {}) } };
       // "En Puebla": atiende en su zona.
       const ciudad = libre.split(/\s+/).length <= 6 ? ciudadDeTexto(libre) : null;
       return ciudad ? { negocio: { tipo: 'fisico', ciudad }, perfil: { atiendeEnZona: true } } : null;

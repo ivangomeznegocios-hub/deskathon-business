@@ -8,9 +8,10 @@ import { buscarEnGoogle, hayApify, type LecturaFichaAmplia, type LecturaPerfilAm
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope } from '../herramientas/red';
 import { diasDesde, fechaLarga, formatoTelefono, nombreContenido, palabras, parecido, sinAcentos, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
+import { lugarDeFicha, type LugarFicha } from '../herramientas/lugares';
 import { capturasParaModelo, fichaDeCaptura, leerCapturas, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, nombreReal, seguro, type AlertaNueva, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
-import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, perfilParaModelo, sitioParaModelo, type FichaLeida } from './lecturas';
+import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, lecturaRedVigente, perfilParaModelo, sitioParaModelo, type FichaLeida } from './lecturas';
 
 /* ═══════════════════════════ Datos de la corrida ═══════════════════════════ */
 
@@ -75,20 +76,30 @@ async function leer(r: Revision): Promise<void> {
   d.consultaNombre = nombre ? [nombre, ciudad].filter(Boolean).join(' ') : null;
   const consultas = [d.consultaNombre, giro && ciudad ? `${giro} en ${ciudad}` : null].filter((x): x is string => !!x);
 
+  // La página ya se leyó: si no hay perfil confirmado, se usa el que ella enlaza.
+  const leerIg = r.tiene('visibilidad.datos') ? seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: Promise.resolve() }), null) : Promise.resolve(null);
+  const leerFb = r.tiene('visibilidad.datos') ? seguro(r, 'Facebook', () => asegurarRed(r, 'facebook', { sitio: Promise.resolve() }), null) : Promise.resolve(null);
   const [ficha, ig, fb, busquedas, asistente] = await Promise.all([
-    necesitaFicha ? seguro(r, 'Google Maps', () => asegurarFicha(r, { buscar: true, telefonos: s?.telefonos ?? [], sitios: s ? [s.urlFinal ?? s.url] : [], desdeSitio: s?.mapas ?? [] }), null) : Promise.resolve(null),
-    // La página ya se leyó: si no hay perfil confirmado, se usa el que ella enlaza.
-    r.tiene('visibilidad.datos') ? seguro(r, 'Instagram', () => asegurarRed(r, 'instagram', { sitio: Promise.resolve() }), null) : Promise.resolve(null),
-    r.tiene('visibilidad.datos') ? seguro(r, 'Facebook', () => asegurarRed(r, 'facebook', { sitio: Promise.resolve() }), null) : Promise.resolve(null),
+    necesitaFicha
+      ? seguro(
+          r,
+          'Google Maps',
+          // Sus perfiles pueden traer el teléfono que confirma una ficha encontrada buscando.
+          () => asegurarFicha(r, { buscar: true, telefonos: s?.telefonos ?? [], sitios: s ? [s.urlFinal ?? s.url] : [], desdeSitio: s?.mapas ?? [], antesDeConfirmar: Promise.all([leerIg, leerFb]) }),
+          null,
+        )
+      : Promise.resolve(null),
+    leerIg,
+    leerFb,
     r.tiene('visibilidad.google') && hayApify() && consultas.length
       ? seguro(r, 'Búsqueda en Google', () => conTope(buscarEnGoogle(consultas, { tiempoMs: 60_000 }), 65_000, null), null)
       : Promise.resolve(null),
     r.tiene('visibilidad.asistentes') ? seguro(r, 'Asistente', () => probarAsistente(r), null) : Promise.resolve(null),
   ]);
   d.ficha = ficha;
-  // Si esta vez no se leyeron las redes, sirve lo que ya leyó otra hormiguita.
-  d.instagram = ig?.lectura ?? (r.ctx.lecturas.instagram as LecturaPerfilAmplia | undefined) ?? null;
-  d.facebook = fb?.lectura ?? (r.ctx.lecturas.facebook as LecturaPerfilAmplia | undefined) ?? null;
+  // Si esta vez no se leyeron las redes, sirve lo que ya leyó otra hormiguita (solo si sigue siendo un perfil suyo).
+  d.instagram = ig?.lectura ?? lecturaRedVigente(r, 'instagram');
+  d.facebook = fb?.lectura ?? lecturaRedVigente(r, 'facebook');
   d.busquedas = busquedas;
   d.asistente = asistente;
   for (const b of busquedas ?? []) r.nota(`Búsqueda en Google "${b.consulta}" (${fechaLarga(b.buscadoEn)}): ${b.resultados.length} resultados; primeros: ${b.resultados.slice(0, 3).map((x) => x.url).join(' · ')}.`);
@@ -104,7 +115,8 @@ async function leer(r: Revision): Promise<void> {
       r.nota('Google Maps: uso la captura que mandaste de tu ficha.');
     }
   }
-  await completarPerfil(r, { sitio: d.sitio, ficha: d.ficha?.ficha && d.ficha.ficha.comoSeLeyo !== 'captura' ? d.ficha.ficha : null, redes: [d.instagram, d.facebook] });
+  // Solo una ficha confirmada como suya llena su perfil (completarPerfil también lo revisa).
+  await completarPerfil(r, { sitio: d.sitio, ficha: d.ficha?.ficha && d.ficha.ficha.comoSeLeyo !== 'captura' && d.ficha.ficha.confirmadaPor?.length ? d.ficha.ficha : null, redes: [d.instagram, d.facebook] });
 }
 
 /* ═══════════════════════════ Prueba con un asistente de IA ═══════════════════════════ */
@@ -157,38 +169,122 @@ function evFicha(d: DatosVisibilidad, f: LecturaFichaAmplia, cita: string): Evid
 
 const PIDE_FICHA = 'Pásame el enlace de tu ficha de Google Maps (o una captura de ella). Si no tienes, dime y te ayudamos a crearla';
 
-/** Si no se pudo leer la ficha: gris con petición; si se buscó y no existe: rojo con la búsqueda. */
+/** "Calle 5 #10, Centro, 72000 Puebla, Pue., México" → sin el país al final. */
+function sinPais(t: string): string {
+  return t.replace(/,?\s*(M[ée]xico|Mexico)\.?\s*$/i, '').trim();
+}
+
+interface Dudosa {
+  f: LecturaFichaAmplia;
+  lugar: LugarFicha;
+}
+
+/** Fichas parecidas que salieron al buscar y no se pudieron confirmar, con dónde quedan respecto a su ciudad. */
+function dudosasConLugar(r: Revision, d: DatosVisibilidad): Dudosa[] {
+  return (d.ficha?.dudosas ?? []).map((f) => ({ f, lugar: lugarDeFicha(f, r.ctx.negocio.ciudad) }));
+}
+
+/**
+ * "dulce lupita" (tienda de alimentación) en la Ciudad de México · "Dulce Lupita" (pastelería) en Av. 5 de Mayo
+ * 210, Centro, Puebla. Si es de otro lugar, basta el lugar (para descartarla de un vistazo); si es de su ciudad, la
+ * calle y la colonia (para que la reconozca).
+ */
+function describirDudosa(x: Dudosa): string {
+  const cat = x.f.categoria ? ` (${x.f.categoria.charAt(0).toLowerCase()}${x.f.categoria.slice(1)})` : '';
+  const lejos = x.lugar.otroEstado === true || x.lugar.otraCiudad === true;
+  const calle = x.f.direccion ? sinPais(x.f.direccion).split(',').map((t) => t.trim()).filter(Boolean).slice(0, 2).join(', ') : '';
+  const donde = lejos && x.lugar.donde ? x.lugar.donde : calle ? [calle, x.lugar.donde].filter(Boolean).join(', ') : (x.lugar.donde ?? '');
+  return `"${x.f.nombre ?? 'sin nombre'}"${cat}${donde ? ` en ${recorte(donde, 90).replace(/\.+$/, '')}` : ''}`;
+}
+
+/** Lo que se le pide cuando salió algo parecido en su ciudad: que diga si es suya (con su enlace) o no. */
+function pedirConfirmar(xs: Dudosa[]): string {
+  return xs.length === 1
+    ? `Si la ficha ${describirDudosa(xs[0])} es tuya, pásame su enlace de Google Maps y la reviso; si no es tuya, dime y te ayudamos a crear la tuya`
+    : `Si alguna de estas fichas es tuya (${xs.map(describirDudosa).join(' o ')}), pásame su enlace de Google Maps y la reviso; si ninguna es tuya, dime y te ayudamos a crear la tuya`;
+}
+
+/** Resumen de cada cámara cuando lo que salió al buscar no es suyo (de otro estado). */
+const SIN_CONFIRMAR: Record<string, string> = {
+  'visibilidad.ficha': 'No encontré una ficha de Google Maps que pueda confirmar como tuya: quien busca lo que vendes cerca no te ve.',
+};
+
+/** Qué esperar mientras no sabemos cuál es su ficha (cámaras que dependen de ella). */
+const ESPERA_FICHA: Record<string, string> = {
+  'visibilidad.resenas': 'Para ver tus reseñas primero necesito saber cuál es tu ficha de Google.',
+  'visibilidad.pedir_resenas': 'Para armarte la forma de pedir reseñas primero necesito saber cuál es tu ficha de Google.',
+  'visibilidad.datos': 'Para comparar tus datos primero necesito saber cuál es tu ficha de Google.',
+};
+
+/**
+ * Sin ficha suya: si se buscó y no hay, rojo con la búsqueda; si salió una que solo se parece por nombre, nunca se
+ * da por suya: si es de otro estado, es como no encontrarla (rojo, diciendo qué salió y dónde); si es de su ciudad
+ * (o no se sabe), gris preguntándole si es suya. Si no se pudo leer, gris con petición. Todo en firme: ninguna
+ * lectura con criterio puede tomar como suya una ficha sin confirmar.
+ */
 function sinFicha(r: Revision, d: DatosVisibilidad, camara: string, rojo: string): Dictamen | null {
   const fl = d.ficha;
   if (!fl) return null;
+  const evBusqueda = (cita: string) => ev.medicion('Búsqueda en Google Maps', cita, `https://www.google.com/maps/search/${encodeURIComponent(fl.busqueda ?? '')}`);
   if (fl.dudosas.length) {
-    const nombres = fl.dudosas.map((f) => `"${f.nombre}"`).join(' o ');
-    return {
-      camara,
-      semaforo: 'gris',
-      resumen: `Encontré fichas parecidas (${nombres}), pero no pude confirmar que sean tuyas.`,
-      porque: `Encontré fichas parecidas en Google Maps (${nombres}), pero no pude confirmar cuál es la tuya.`,
-      evidencias: [],
-      firmeza: 'sugerido',
-      necesita: { tipo: 'dato', texto: PIDE_FICHA },
-    };
+    const xs = dudosasConLugar(r, d);
+    const lista = xs.map(describirDudosa).join(' y ');
+    const ciudad = r.ctx.negocio.ciudad?.trim() || null;
+    const deOtroEstado = xs.every((x) => x.lugar.otroEstado === true);
+    const una = xs.length === 1;
+    const cita = `Buscamos "${fl.busqueda}" en Google Maps el ${r.fecha}: salió ${lista}. ${una ? 'Ni su teléfono ni su página coinciden' : 'En ninguna coinciden el teléfono o la página'} con los tuyos${deOtroEstado && ciudad ? ` y ${una ? 'no es' : 'no son'} de ${ciudad}` : ''}: un nombre parecido no basta para tomarla como tuya.`;
+    if (deOtroEstado) {
+      return {
+        camara,
+        semaforo: 'rojo',
+        resumen: SIN_CONFIRMAR[camara] ?? rojo,
+        detalle:
+          camara === 'visibilidad.ficha' || camara === 'visibilidad.resenas'
+            ? `Al buscar "${fl.busqueda}" salió ${lista}${ciudad ? `, no en ${ciudad}` : ''}: no la tomé como tuya${camara === 'visibilidad.resenas' ? ' ni cuento sus reseñas' : ''}. Si sí tienes una ficha de Google, pásame su enlace y la reviso.`
+            : undefined,
+        evidencias: [evBusqueda(cita)],
+        firmeza: 'firme',
+      };
+    }
+    const pide = pedirConfirmar(xs);
+    if (camara === 'visibilidad.ficha') {
+      return {
+        camara,
+        semaforo: 'gris',
+        resumen: `Encontré ${una ? 'una ficha parecida' : 'fichas parecidas'} en Google Maps, pero no puedo confirmar que ${una ? 'sea tuya' : 'alguna sea tuya'}: ${una ? 'ni su teléfono ni su página coinciden' : 'no coinciden su teléfono ni su página'} con los tuyos.`,
+        detalle: `Al buscar "${fl.busqueda}" salió ${lista}. ${una ? 'Si es tuya' : 'Si alguna es tuya'}, pásame su enlace y la reviso; si no, te ayudamos a crear la tuya.`,
+        porque: `Salió ${una ? 'una ficha parecida' : 'más de una ficha parecida'} en Google Maps y no puedo confirmar que sea tuya.`,
+        evidencias: [evBusqueda(cita)],
+        firmeza: 'firme',
+        necesita: { tipo: 'dato', texto: pide },
+      };
+    }
+    return { camara, semaforo: 'gris', resumen: ESPERA_FICHA[camara] ?? 'Primero necesito saber cuál es tu ficha de Google.', evidencias: [], firmeza: 'firme', necesita: { tipo: 'dato', texto: pide } };
   }
   if (fl.busqueda && !fl.activo) {
     return {
       camara,
       semaforo: 'rojo',
       resumen: rojo,
-      evidencias: [ev.medicion('Búsqueda en Google Maps', `Buscamos "${fl.busqueda}" en Google Maps el ${r.fecha}: no apareció una ficha de tu negocio.`, `https://www.google.com/maps/search/${encodeURIComponent(fl.busqueda)}`)],
-      firmeza: 'sugerido',
+      evidencias: [evBusqueda(`Buscamos "${fl.busqueda}" en Google Maps el ${r.fecha}: no apareció una ficha de tu negocio.`)],
+      firmeza: 'firme',
     };
   }
+  // No se pudo leer (H-36): gris, diciendo qué no se pudo y pidiendo la captura o el enlace (nunca se adivina).
+  const verbo = fl.activo ? 'abrir' : 'buscar';
+  const porque: Record<string, string> = {
+    'visibilidad.ficha': `Hoy Google Maps no me dejó ${verbo} tu ficha. Con una captura (o su enlace) la reviso.`,
+    'visibilidad.resenas': `Hoy no pude ver tus reseñas: Google Maps no me dejó ${verbo} tu ficha.`,
+    'visibilidad.pedir_resenas': `Hoy no pude revisar cómo pides reseñas: Google Maps no me dejó ${verbo} tu ficha.`,
+    'visibilidad.datos': `Hoy no pude comparar tus datos con Google Maps: no me dejó ${verbo} tu ficha.`,
+  };
   return {
     camara,
     semaforo: 'gris',
-    resumen: fl.activo ? 'No pude abrir tu ficha de Google Maps.' : 'No pude buscar tu ficha de Google Maps.',
-    porque: fl.activo ? 'Hoy no pude abrir tu ficha de Google Maps.' : 'Hoy no pude buscar tu ficha en Google Maps.',
+    resumen: fl.activo ? 'Hoy no pude abrir tu ficha de Google Maps.' : 'Hoy no pude buscar tu ficha de Google Maps.',
+    porque: porque[camara] ?? (fl.activo ? 'Hoy no pude abrir tu ficha de Google Maps.' : 'Hoy no pude buscar tu ficha en Google Maps.'),
     evidencias: [],
-    firmeza: 'sugerido',
+    firmeza: 'firme',
     necesita: fl.activo ? { tipo: 'captura', texto: 'Mándame una captura de tu ficha de Google Maps (donde se vean tus datos y tus estrellas)' } : { tipo: 'dato', texto: PIDE_FICHA },
   };
 }
@@ -511,12 +607,26 @@ export function dictamenDatos(r: Revision, d: DatosVisibilidad): Dictamen | null
 
 /* ───────────── Apareces en Google ───────────── */
 
-function esSuyo(r: Revision, d: DatosVisibilidad, url: string, titulo: string): boolean {
-  const n = r.ctx.negocio;
+/**
+ * ¿Ese resultado de Google es suyo? Solo si es su página, uno de sus perfiles confirmados (o enlazados desde su
+ * página) o su ficha confirmada. Un resultado que solo trae su nombre en el título NO cuenta (puede ser otro
+ * negocio con el mismo nombre).
+ */
+function esSuyo(r: Revision, d: DatosVisibilidad, url: string): boolean {
   const limpia = (u: string) => u.replace(/^https?:\/\/(www\.|m\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase();
   const u = limpia(url);
-  const propios = [...r.ctx.activos.map((a) => a.url), d.sitio?.urlFinal ?? null, d.ficha?.ficha?.url ?? null].filter((x): x is string => !!x).map(limpia);
-  if (propios.some((p) => p && (u === p || u.startsWith(`${p}/`) || (p.split('/')[0] === u.split('/')[0] && !/instagram|facebook|tiktok|google|youtube|linkedin|x\.com|twitter|pinterest/.test(p))))) return true;
+  const propios = [
+    ...activosDe(r, ['sitio', 'instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'x', 'pinterest', 'google_maps']).map((a) => a.url),
+    d.sitio?.abre ? (d.sitio.urlFinal ?? d.sitio.url) : null,
+    d.ficha?.ficha && d.ficha.ficha.comoSeLeyo !== 'captura' ? d.ficha.ficha.url : null,
+  ]
+    .filter((x): x is string => !!x)
+    .map(limpia);
+  return propios.some((p) => p && (u === p || u.startsWith(`${p}/`) || (p.split('/')[0] === u.split('/')[0] && !/instagram|facebook|tiktok|google|youtube|linkedin|x\.com|twitter|pinterest/.test(p))));
+}
+
+/** Un resultado con su nombre en el título que no es suyo confirmado (para decirlo, nunca para contarlo como suyo). */
+function conSuNombre(r: Revision, titulo: string): boolean {
   const nombre = nombreReal(r);
   return !!nombre && nombreContenido(nombre, titulo) && parecido(nombre, titulo) >= 0.5;
 }
@@ -544,8 +654,8 @@ export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | nul
     };
   }
   const resultados = d.busquedas.map((b) => {
-    const pos = b.resultados.find((x) => esSuyo(r, d, x.url, x.titulo));
-    return { b, pos };
+    const pos = b.resultados.find((x) => esSuyo(r, d, x.url));
+    return { b, pos, ajenos: b.resultados.filter((x) => !esSuyo(r, d, x.url) && conSuNombre(r, x.titulo)) };
   });
   // Cuál búsqueda fue por su nombre (si tiene nombre) y cuál por lo que vende.
   const porNombre = resultados.find((x) => x.b.consulta === d.consultaNombre) ?? null;
@@ -573,10 +683,14 @@ export function dictamenGoogle(r: Revision, d: DatosVisibilidad): Dictamen | nul
         };
   }
   if (!porNombre.pos) {
+    const ajeno = porNombre.ajenos[0];
     return {
       camara: 'visibilidad.google',
       semaforo: 'rojo',
-      resumen: `Al buscar tu nombre en Google ("${porNombre.b.consulta}") no apareces en la primera página: quien ya te conoce no te encuentra.`,
+      resumen: ajeno
+        ? `Al buscar tu nombre en Google ("${porNombre.b.consulta}") no sale ninguna página tuya en la primera página: salen otros resultados con tu nombre que no puedo confirmar como tuyos.`
+        : `Al buscar tu nombre en Google ("${porNombre.b.consulta}") no apareces en la primera página: quien ya te conoce no te encuentra.`,
+      detalle: ajeno ? `Por ejemplo, en el lugar ${ajeno.posicion}: "${recorte(ajeno.titulo, 80)}". Si alguno sí es tuyo (tu página o un perfil), pásame el enlace y lo cuento.` : undefined,
       evidencias,
       firmeza: 'firme',
     };
@@ -632,7 +746,8 @@ function criterios(r: Revision, d: DatosVisibilidad): string {
     : nombreReal(r) == null
       ? `- visibilidad.google: el negocio todavía no tiene nombre. Haz tú la búsqueda de hoy con tu búsqueda web: "${giro}${n.ciudad ? ` en ${n.ciudad}` : ''}" y revisa si aparece su página, sus redes o su ficha. Evidencia medicion: qué buscaste, si apareció y en qué lugar, y la fecha de hoy. Di "búsqueda en internet" (no "Google"). Verde si aparece; amarillo si no aparece en la primera página. Si no puedes buscar, acepta la sugerencia (pide la captura).`
       : `- visibilidad.google: haz tú la búsqueda de hoy con tu búsqueda web: "${[nombreReal(r), n.ciudad].filter(Boolean).join(' ')}" y "${giro}${n.ciudad ? ` en ${n.ciudad}` : ''}". Revisa si aparece su página, sus redes o su ficha. Evidencia medicion: qué buscaste, si apareció y en qué lugar, y la fecha de hoy. Di "búsqueda en internet" (no "Google"), porque tu búsqueda no es la de Google. Verde si aparece con su nombre y con lo que vende; amarillo si solo con su nombre; rojo si ni con su nombre. Si no puedes buscar, acepta la sugerencia (pide la captura).`;
-  return `- visibilidad.ficha: completa = categoría, teléfono, dirección, horario, enlace, descripción y al menos 10 fotos, y reclamada por el dueño. Acepta la sugerencia salvo que los datos digan otra cosa.
+  return `- Regla de identidad (no se rompe): solo es suya una ficha, página o perfil que el dueño confirmó, que enlaza su propia página, o que coincide por teléfono o por página con sus datos. Un nombre parecido NUNCA basta, por exacto que sea: hay muchos negocios con el mismo nombre. Lo que encuentres en tu búsqueda web con su nombre no lo tomes como suyo ni lo califiques como suyo; si quieres, menciónalo como "salió uno parecido que no pude confirmar".
+- visibilidad.ficha: completa = categoría, teléfono, dirección, horario, enlace, descripción y al menos 10 fotos, y reclamada por el dueño. Acepta la sugerencia salvo que los datos digan otra cosa.
 - visibilidad.resenas: ya está medida (calificación, cuántas y cuáles siguen sin respuesta).
 - visibilidad.pedir_resenas: ¿hay un enlace o QR directo para dejar reseña? Acepta la sugerencia.
 - visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. Si un teléfono o una dirección chocan con lo que dio el dueño (su WhatsApp, o lo que él dijo), rojo y crea la alerta datos_distintos. Si solo difieren lugares públicos entre sí (Google contra Facebook, por ejemplo), puede ser otra sucursal: amarillo, sin alerta, y dilo así. Lo que se completó desde Google, su página o sus redes no es dato del dueño. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
@@ -644,7 +759,10 @@ async function agente(r: Revision) {
   const d = datos.get(r);
   if (!d) return null;
   const material = [
-    { tipo: 'texto' as const, texto: `Ficha de Google Maps:\n${JSON.stringify(fichaParaModelo(d.ficha?.ficha ?? null))}\nCómo se llegó a ella: ${d.ficha?.como ?? 'no se pudo'}${d.ficha?.busqueda ? ` (búsqueda "${d.ficha.busqueda}")` : ''}. Fichas parecidas sin confirmar: ${JSON.stringify((d.ficha?.dudosas ?? []).map((f) => ({ nombre: f.nombre, direccion: f.direccion, url: f.url })))}` },
+    {
+      tipo: 'texto' as const,
+      texto: `Ficha de Google Maps confirmada como suya:\n${JSON.stringify(fichaParaModelo(d.ficha?.ficha ?? null))}\nCómo se llegó a ella: ${d.ficha?.como ?? 'no hay una confirmada'}${d.ficha?.busqueda ? ` (búsqueda "${d.ficha.busqueda}")` : ''}.\nFichas parecidas que NO son suyas (no coinciden su teléfono ni su página; no las cites ni las califiques como suyas): ${JSON.stringify(dudosasConLugar(r, d).map((x) => ({ nombre: x.f.nombre, categoria: x.f.categoria, donde: x.lugar.donde ?? x.f.direccion, otroEstado: x.lugar.otroEstado })))}`,
+    },
     { tipo: 'texto' as const, texto: `Página:\n${JSON.stringify(sitioParaModelo(d.sitio))}` },
     { tipo: 'texto' as const, texto: `Redes:\n${JSON.stringify([d.instagram, d.facebook].map(perfilParaModelo))}` },
     { tipo: 'texto' as const, texto: `Búsquedas en Google de hoy: ${JSON.stringify(d.busquedas)}\nPrueba con asistente: ${JSON.stringify(d.asistente)}` },

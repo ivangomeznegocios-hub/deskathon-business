@@ -30,12 +30,13 @@ import {
 import { kitParaPagina } from './estilo';
 import { generarImagenCompartir, generarMiniaturaLanding, generarQrPng } from './recursos-visuales';
 import { formatearTelefonoVisible, normalizarWhatsapp, slugSeguro, validarUrl } from './seguridad';
-import { copiadoDeFichaAjena, nombreEstado, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, type DatosUbicacion } from './ubicacion';
+import { datoDelPerfil, nombreEstado, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, type DatosUbicacion } from './ubicacion';
 import {
   aNosotros,
   capitalizar,
   comoPedir,
   ctaPorCotizador,
+  enPrimeraPersona,
   faqsHonestas,
   limpiarCiudad,
   limpiarFrase,
@@ -43,6 +44,7 @@ import {
   pareceInventado,
   pistaGiro,
   puntosHonestos,
+  rangosSinHuecos,
   subtituloCotizador,
   tituloCorto,
   tituloCotizador,
@@ -132,11 +134,7 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
   // revisión copió de ella al perfil (dirección, teléfono, horario).
   const fichaRevisada = revisarFichaGoogle({ negocio, activos, lecturas, hilo });
   const google = fichaRevisada.ficha ?? undefined;
-  const fichaAjena = fichaRevisada.ajena;
-  const delPerfil = (campo: 'direccion' | 'telefono' | 'horario'): string | null => {
-    const v = perfil[campo]?.trim();
-    return v && !copiadoDeFichaAjena(campo, v, fichaAjena) ? v : null;
-  };
+  const delPerfil = (campo: 'direccion' | 'telefono' | 'horario'): string | null => datoDelPerfil(campo, perfil[campo], fichaRevisada, lecturas);
   const sitio = lecturas.sitio;
 
   const giro = (negocio.giro || google?.categoria || 'Negocio local').trim();
@@ -286,7 +284,7 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
     correo,
     direccion,
     direccionDescartada,
-    fichaAjena: fichaAjena !== null,
+    fichaAjena: fichaRevisada.ajena !== null,
     urlMapa,
     horario,
     productos,
@@ -342,7 +340,11 @@ function construirAvisoPrivacidad(nombre: string, ciudad: string | null): Conten
       const sustituido = crudo.replace(/\{\{NOMBRE_NEGOCIO\}\}/g, nombre).replace(/\{\{CIUDAD_TEXTO\}\}/g, ciudadTexto);
       const bloques = sustituido
         .split(/\r?\n\r?\n+/)
-        .map((b) => b.replace(/\r?\n/g, ' ').trim())
+        .map((b) => {
+          // "1. Quién es responsable de tus datos" + su texto → "1. Quién es responsable de tus datos: …"
+          const [primera, ...resto] = b.split(/\r?\n/).map((l) => l.trim());
+          return (/^\d+\.\s/.test(primera) && resto.length > 0 ? `${primera}: ${resto.join(' ')}` : [primera, ...resto].join(' ')).trim();
+        })
         .filter(Boolean);
       if (bloques.length >= 3) {
         return { titulo: 'Aviso de privacidad (borrador)', notaBorrador: bloques[1], parrafos: bloques.slice(2) };
@@ -365,6 +367,15 @@ type CampoIA = LandingIA['cotizador']['campos'][number];
 
 function opcion(texto: string, precio: number | null = null) {
   return { etiqueta: texto, valor: texto, precioConfirmadoNumero: precio };
+}
+
+/** Rangos del cotizador sin huecos ni números en dos opciones ("Hasta 30 · 31 a 70", no "Hasta 30 · 40 a 70"). */
+function conRangosSinHuecos<T extends { etiqueta: string; valor: string }>(opciones: T[]): T[] {
+  const etiquetas = rangosSinHuecos(opciones.map((o) => o.etiqueta));
+  return opciones.map((op, i) => {
+    const etiqueta = etiquetas[i] ?? op.etiqueta;
+    return etiqueta === op.etiqueta ? op : { ...op, etiqueta, valor: op.valor === op.etiqueta ? etiqueta : op.valor };
+  });
 }
 
 function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): CampoIA[] {
@@ -393,7 +404,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiqueta: '¿Para cuántas personas?',
           etiquetaCorta: 'Personas',
           tipoCampo: 'opciones',
-          opciones: [opcion('Hasta 30'), opcion('40 a 70'), opcion('80 a 120'), opcion('Más de 120')],
+          opciones: [opcion('Hasta 30'), opcion('31 a 70'), opcion('71 a 120'), opcion('Más de 120')],
           placeholder: null,
           requerido: true,
         },
@@ -481,8 +492,8 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
           etiquetaCorta: 'Cantidad',
           tipoCampo: 'opciones',
           opciones: esTextil
-            ? [opcion('Menos de 100'), opcion('100 a 500'), opcion('500 a 2,000'), opcion('Más de 2,000')]
-            : [opcion('Muestra o pocas piezas'), opcion('50 a 200'), opcion('200 a 1,000'), opcion('Más de 1,000')],
+            ? [opcion('Menos de 100'), opcion('100 a 500'), opcion('501 a 2,000'), opcion('Más de 2,000')]
+            : [opcion('Muestra o menos de 50'), opcion('50 a 200'), opcion('201 a 1,000'), opcion('Más de 1,000')],
           placeholder: null,
           requerido: true,
         },
@@ -743,6 +754,8 @@ function aplicarCandadosYEnsamblar(
   datos: DatosConfirmados,
   instruccion: string | null,
   armadoSinIA: boolean,
+  /** Aquí se anotan los textos de la IA que no pasaron un candado (para la bitácora). */
+  descartados: Map<string, string> = new Map(),
 ): ContenidoLanding {
   const instr = (instruccion ?? '').toLowerCase();
   const ocultas = new Set<string>(ia.seccionesOcultas ?? []);
@@ -760,10 +773,14 @@ function aplicarCandadosYEnsamblar(
   const seguro = (texto: string | null | undefined, alterno: string): string => {
     const t = (texto ?? '').trim();
     if (!t) return alterno;
-    if (pareceInventado(t, datos.textoConfirmado, datos.tienePreciosConfirmados)) return alterno;
-    if (sinWhatsapp && /whats\s*app/i.test(t)) return alterno;
-    if (problemaDeUbicacion(t, ubicacion)) return alterno;
-    return t;
+    const motivo = pareceInventado(t, datos.textoConfirmado, datos.tienePreciosConfirmados)
+      ? 'promete algo sin respaldo'
+      : sinWhatsapp && /whats\s*app/i.test(t)
+        ? 'habla de WhatsApp y no hay'
+        : problemaDeUbicacion(t, ubicacion);
+    if (!motivo) return t;
+    if (!armadoSinIA && descartados.size < 40) descartados.set(t.slice(0, 160), motivo);
+    return alterno;
   };
   const esSeguro = (texto: string | null | undefined) => seguro(texto, '\u0000') !== '\u0000';
 
@@ -809,7 +826,7 @@ function aplicarCandadosYEnsamblar(
       etiqueta: campo.etiqueta.trim(),
       etiquetaCorta: (corta || etiquetaCortaDe({ etiqueta: campo.etiqueta })).slice(0, 28),
       tipoCampo: campo.tipoCampo,
-      opciones: (campo.tipoCampo === 'opciones' ? campo.opciones : []).filter((op) => sinProblema(op.etiqueta)).slice(0, 8).map((op) => {
+      opciones: conRangosSinHuecos((campo.tipoCampo === 'opciones' ? campo.opciones : []).filter((op) => sinProblema(op.etiqueta)).slice(0, 8).map((op) => {
         const precioValido =
           datos.tienePreciosConfirmados &&
           typeof op.precioConfirmadoNumero === 'number' &&
@@ -818,14 +835,17 @@ function aplicarCandadosYEnsamblar(
             : null;
         if (precioValido !== null) hayAlgunPrecioEnCotizador = true;
         return { etiqueta: op.etiqueta.trim(), valor: (op.valor || op.etiqueta).trim(), precioConfirmadoNumero: precioValido };
-      }),
+      })),
       placeholder: (sinProblema(campo.placeholder) && campo.placeholder?.trim()) || null,
       requerido: Boolean(campo.requerido),
     };
   }).filter((c) => c.tipoCampo !== 'opciones' || c.opciones.length > 0);
 
-  // Héroe: si algo del héroe promete de más, se usa el héroe armado con datos confirmados.
-  const heroeSeguro = esSeguro(ia.heroe.titular) && esSeguro(ia.heroe.subtitulo) ? ia.heroe : respaldo.heroe;
+  // Héroe: si algo del héroe promete de más (o copia la frase del dueño en primera persona, H-09), se usa
+  // el héroe armado con datos confirmados.
+  const heroeSeguro =
+    esSeguro(ia.heroe.titular) && esSeguro(ia.heroe.subtitulo) && !enPrimeraPersona(ia.heroe.titular) ? ia.heroe : respaldo.heroe;
+  const seoSeguro = (texto: string, alterno: string) => (enPrimeraPersona(texto) ? alterno : seguro(texto, alterno));
 
   const puntosSeguros = ia.queHacemos.puntos.filter((p) => esSeguro(p.titulo) && esSeguro(p.descripcion));
   const faqsSeguras = ia.preguntasFrecuentes.items.filter((f) => esSeguro(f.pregunta) && esSeguro(f.respuesta));
@@ -836,8 +856,8 @@ function aplicarCandadosYEnsamblar(
     ...(datos.nombreProvisional ? { nombreProvisional: true } : {}),
     variante: ia.variante,
     seo: {
-      titulo: seguro(ia.seo.titulo, respaldo.seo.titulo),
-      descripcion: seguro(ia.seo.descripcion, respaldo.seo.descripcion),
+      titulo: seoSeguro(ia.seo.titulo, respaldo.seo.titulo),
+      descripcion: seoSeguro(ia.seo.descripcion, respaldo.seo.descripcion),
     },
     heroe: {
       etiqueta: (esSeguro(heroeSeguro.etiqueta) ? heroeSeguro.etiqueta?.trim() : respaldo.heroe.etiqueta?.trim()) || null,
@@ -1132,7 +1152,13 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
     ctx.bitacora('Poco tiempo para la IA; la landing se arma con los datos confirmados', { quedaMs: ctx.quedaMs() });
   }
 
-  const contenido = aplicarCandadosYEnsamblar(datoIA, respaldo, datos, ctx.instruccion, armadoSinIA);
+  const descartados = new Map<string, string>();
+  const contenido = aplicarCandadosYEnsamblar(datoIA, respaldo, datos, ctx.instruccion, armadoSinIA, descartados);
+  if (descartados.size > 0) {
+    ctx.bitacora('Textos de la IA que no pasaron los candados (se usó la versión segura)', {
+      textos: [...descartados].map(([texto, motivo]) => `${motivo} · ${texto}`),
+    });
+  }
 
   await ctx.avance('Preparando tu imagen y tu QR…', 0.62);
 
@@ -1231,7 +1257,7 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
       titulo: 'Código QR de tu página',
       imagenUrl: archivoQr.url,
       destino: urlPublicaSitio,
-      mensaje: 'Cuando confirmes la publicación, este QR abrirá tu página al instante.',
+      mensaje: 'Este QR abre tu página. Funciona en cuanto esté publicada.',
     });
   }
 

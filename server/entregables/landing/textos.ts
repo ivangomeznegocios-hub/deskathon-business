@@ -159,6 +159,25 @@ export function aNosotros(texto: string): string {
   return `${conMayuscula ? capitalizar(plural) : plural}${resto}`;
 }
 
+/** Verbos que, al inicio, solo pueden ser el dueño hablando ("Diseño" o "Trabajo" también son sustantivos). */
+const PRIMERA_PERSONA = new Set([
+  'vendo', 'hago', 'arreglo', 'reparo', 'preparo', 'horneo', 'cocino', 'maquilo', 'fabrico', 'produzco', 'ofrezco', 'doy',
+  'imparto', 'enseño', 'instalo', 'distribuyo', 'importo', 'rento', 'organizo', 'bordo', 'estampo', 'imprimo', 'atiendo',
+  'asesoro', 'construyo', 'confecciono', 'entreno', 'tengo',
+]);
+
+/**
+ * ¿El texto habla como el dueño en primera persona ("Dulce Lupita · Vendo pasteles…")? En el título de la
+ * pestaña, en Google y en la portada se lee raro (H-09). "Arreglo de bicicletas" es sustantivo: no cuenta.
+ */
+export function enPrimeraPersona(texto: string | null | undefined): boolean {
+  if (!texto) return false;
+  return texto.split(/[·|•,:;—–]|\s-\s/).some((parte) => {
+    const [primera = '', segunda = ''] = parte.trim().toLowerCase().replace(/[¡¿!?."“”]/g, '').split(/\s+/);
+    return PRIMERA_PERSONA.has(primera) && !/^(de|del|y|e|a)$/.test(segunda);
+  });
+}
+
 /** Verbo del dueño → cómo se nombra lo que vende ("" = se quita el verbo: "Vendo pasteles" → "Pasteles"). */
 const NOMBRES_DE_VERBO: Record<string, string> = {
   vendo: '',
@@ -606,4 +625,83 @@ export function avisoDelComentario(instruccion: string | null | undefined, texto
   }
   const lista = aplicado.length > 1 ? `${aplicado.slice(0, -1).join(', ')} y ${aplicado[aplicado.length - 1]}` : aplicado[0];
   return `De tu comentario apliqué ${lista}. Si pediste algo más en los textos, pídemelo de nuevo en un rato.`;
+}
+
+/* ═══════════════════════════ Rangos del cotizador ═══════════════════════════ */
+
+const NUMERO_RANGO = String.raw`(\d{1,3}(?:[,.]\d{3})+|\d+)`;
+
+function leerNumeroRango(t: string): number {
+  return Number(t.replace(/[,.]/g, ''));
+}
+
+function escribirNumeroRango(n: number): string {
+  return n >= 1000 ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : String(n);
+}
+
+type RangoLeido =
+  | { tipo: 'hasta'; alto: number }
+  | { tipo: 'entre'; bajo: number; alto: number; prefijo: string; sufijo: string }
+  | { tipo: 'mas_de'; desde: number; prefijo: string; sufijo: string }
+  | { tipo: 'o_mas'; bajo: number; sufijo: string }
+  | { tipo: 'uno'; valor: number };
+
+function leerRango(etiqueta: string): RangoLeido | null {
+  const t = etiqueta.trim();
+  let m = new RegExp(String.raw`^(hasta|menos de)\s+${NUMERO_RANGO}(\D.*)?$`, 'i').exec(t);
+  if (m) return { tipo: 'hasta', alto: leerNumeroRango(m[2]!) - (/^menos/i.test(m[1]!) ? 1 : 0) };
+  m = new RegExp(String.raw`^(de\s+|entre\s+)?${NUMERO_RANGO}\s*(?:a|al|y|-|–|—)\s*${NUMERO_RANGO}(\D.*)?$`, 'i').exec(t);
+  if (m) return { tipo: 'entre', bajo: leerNumeroRango(m[2]!), alto: leerNumeroRango(m[3]!), prefijo: m[1] ? capitalizar(m[1]) : '', sufijo: m[4] ?? '' };
+  m = new RegExp(String.raw`^(m[aá]s de\s+)${NUMERO_RANGO}(\D.*)?$`, 'i').exec(t);
+  if (m) return { tipo: 'mas_de', desde: leerNumeroRango(m[2]!), prefijo: capitalizar(m[1]!), sufijo: m[3] ?? '' };
+  m = new RegExp(String.raw`^${NUMERO_RANGO}(\s+[^\d]*?)?\s+o\s+m[aá]s(\D.*)?$|^${NUMERO_RANGO}\s*\+(\D.*)?$`, 'i').exec(t);
+  if (m) return m[1] ? { tipo: 'o_mas', bajo: leerNumeroRango(m[1]), sufijo: `${m[2] ?? ''} o más${m[3] ?? ''}` } : { tipo: 'o_mas', bajo: leerNumeroRango(m[4]!), sufijo: `+${m[5] ?? ''}` };
+  m = new RegExp(String.raw`^${NUMERO_RANGO}(\s+\D*)?$`).exec(t);
+  if (m) return { tipo: 'uno', valor: leerNumeroRango(m[1]!) };
+  return null;
+}
+
+/**
+ * Opciones de cantidad sin huecos ni números repetidos entre una y otra: "Hasta 30 · 40 a 70 · 80 a 120" deja
+ * fuera a quien tiene 35 invitados, y "Hasta 50 · 50 a 100" pone el 50 en dos. Se corrige el número de abajo de
+ * cada rango con el de arriba del anterior ("Hasta 30 · 31 a 70 · 71 a 120 · Más de 120"). Lo que no es un rango
+ * ("Aún no sé", "Solo la idea") queda igual. Si los rangos no van de menos a más, no se toca nada.
+ */
+export function rangosSinHuecos(etiquetas: string[]): string[] {
+  // Solo cantidades que se cuentan de una en una (personas, piezas…). Kilos, metros, horas o pesos pueden ir con
+  // decimales: "1 a 2 kg · 2 a 5 kg" no tiene hueco y no se toca.
+  if (etiquetas.some((e) => /\d\s*(?:kg|kilos?|gramos?|gr?|lts?|litros?|ml|m2|m²|metros?|mts?|cm|mm|km|horas?|hrs?|minutos?|min|%|pesos|mxn)\b|\$|%/i.test(e))) {
+    return etiquetas;
+  }
+  const leidos = etiquetas.map(leerRango);
+  // Solo si van de menos a más (el de abajo de cada uno no es menor que el de abajo del anterior).
+  let bajoAnterior = -Infinity;
+  for (const r of leidos) {
+    if (!r) continue;
+    const bajo = r.tipo === 'hasta' ? 0 : r.tipo === 'entre' ? r.bajo : r.tipo === 'mas_de' ? r.desde : r.tipo === 'o_mas' ? r.bajo : r.valor;
+    if (bajo < bajoAnterior) return etiquetas;
+    if (r.tipo === 'entre' && r.alto < r.bajo) return etiquetas;
+    bajoAnterior = bajo;
+  }
+  let altoAnterior: number | null = null;
+  return etiquetas.map((etiqueta, i) => {
+    const r = leidos[i];
+    if (!r) return etiqueta;
+    let nueva = etiqueta;
+    if (r.tipo === 'hasta') altoAnterior = r.alto;
+    else if (r.tipo === 'uno') altoAnterior = r.valor;
+    else if (r.tipo === 'entre') {
+      if (altoAnterior !== null && r.bajo !== altoAnterior + 1 && altoAnterior + 1 <= r.alto) {
+        nueva = `${r.prefijo}${escribirNumeroRango(altoAnterior + 1)} a ${escribirNumeroRango(r.alto)}${r.sufijo}`;
+      }
+      altoAnterior = r.alto;
+    } else if (r.tipo === 'mas_de') {
+      if (altoAnterior !== null && r.desde !== altoAnterior) nueva = `${r.prefijo}${escribirNumeroRango(altoAnterior)}${r.sufijo}`;
+      altoAnterior = null;
+    } else {
+      if (altoAnterior !== null && r.bajo !== altoAnterior + 1) nueva = `${escribirNumeroRango(altoAnterior + 1)}${r.sufijo}`;
+      altoAnterior = null;
+    }
+    return nueva;
+  });
 }

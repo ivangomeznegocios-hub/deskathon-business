@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, unirListaEs } from '../redes/comun';
-import { fichaSinConfirmar } from '../redes/fichaPropia';
+import { enlacesMapsDelDueno, fichaSinConfirmar } from '../redes/fichaPropia';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { type DatosBase, datosBase, fechaHumana, loQueRecibio, normalizar, telefonoDelDueno } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
@@ -174,6 +174,15 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
   if (realesRaw.length === 0) {
     await ctx.avance('Preparando tus respuestas modelo…', 0.6);
     const fichaLeidaSinResenas = Boolean(g) && (g?.totalResenas ?? 0) === 0;
+    // El QR solo existe si hay a dónde llevarlo (su ficha confirmada o su enlace); si no, primero el mensaje.
+    const hayDestinoQr = Boolean(g) || enlacesMapsDelDueno(ctx).length > 0 || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
+    const usarQr = hayDestinoQr
+      ? { texto: 'Usa tu QR y tu mensaje para pedir reseñas', titulo: 'Usa tu QR y tu mensaje listo', detalle: 'Están en "Pedir reseñas", aquí mismo en Visibilidad.' }
+      : {
+          texto: 'Usa tu mensaje para pedir reseñas; el QR te lo hago en cuanto tengas tu ficha',
+          titulo: 'Usa tu mensaje listo (y tu QR, en cuanto tengas ficha)',
+          detalle: 'Están en "Pedir reseñas", aquí mismo en Visibilidad.',
+        };
     const plantillas = plantillasSinResenas(ctx, base);
     const textoAviso = parecida
       ? 'En Google Maps encontré una ficha con un nombre parecido, pero no coincide con tus datos, así que no tomé sus reseñas como tuyas. No invento ninguna: te dejo respuestas modelo para cuando lleguen las tuyas y cómo conseguir las primeras.'
@@ -195,7 +204,7 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
       '',
       ...plantillas.flatMap((p) => [`${p.etiqueta}:`, p.valor, '']),
       'CÓMO CONSEGUIR TUS PRIMERAS 5 RESEÑAS:',
-      '1. Usa tu mensaje para pedir reseñas (está en "Pedir reseñas", aquí mismo).',
+      `1. ${usarQr.texto} (en "Pedir reseñas", aquí mismo).`,
       `2. Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} que hayan quedado contentos.`,
       '3. Pon la tarjeta con el QR donde entregas o cobras.',
       '4. Contesta cada reseña en uno o dos días: los nuevos clientes se fijan en eso.',
@@ -214,7 +223,7 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
         tipo: 'pasos',
         titulo: 'Cómo conseguir tus primeras reseñas',
         pasos: [
-          { titulo: 'Usa tu mensaje listo para pedir reseñas', detalle: 'Está en "Pedir reseñas", aquí mismo en Visibilidad.' },
+          { titulo: usarQr.titulo, detalle: usarQr.detalle },
           { titulo: `Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} contentos`, detalle: 'Por WhatsApp, justo después de entregar: en un minuto te dejan su comentario.' },
           { titulo: 'Contesta cada reseña en uno o dos días', detalle: 'Copia la respuesta modelo que toque y cambia [nombre] por el nombre de tu cliente.' },
         ],

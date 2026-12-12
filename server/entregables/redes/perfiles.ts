@@ -18,12 +18,14 @@ import {
   urlPrincipalNegocio,
 } from './comun';
 import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca } from './imagenes';
-import { categoriaGoogleSugerida, datosBase, normalizar, ofertaBreve, telefonoDelDueno } from './negocio';
+import { categoriaGoogleSugerida, datosBase, invitacionCorta, normalizar, ofertaBreve, telefonoDelDueno } from './negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaPerfiles = z.object({
-  portadaTitulo: z.string().describe('Máximo 40 caracteres. Normalmente, el nombre del negocio.'),
-  portadaSubtitulo: z.string().describe('Qué haces y dónde, máximo 80 caracteres.'),
+  portadaTitulo: z
+    .string()
+    .describe('Máximo 40 caracteres: qué haces y dónde ("Arreglo de bicicletas en Puebla"). Sin el nombre del negocio: la portada ya lo lleva.'),
+  portadaSubtitulo: z.string().describe('Máximo 80 caracteres: el eslogan o lo que ofreces, sin repetir el título ni inventar datos.'),
   perfiles: z
     .array(
       z.object({
@@ -38,6 +40,38 @@ const EsquemaPerfiles = z.object({
 });
 
 type DatoPerfiles = z.infer<typeof EsquemaPerfiles>;
+
+/**
+ * Título de la portada: qué haces y dónde, en 40 caracteres o menos ("Arreglo de bicicletas en Puebla").
+ * Sin nombre, la portada ya lleva el provisional (lo que vende): el título invita a pedir ("Haz tu pedido…").
+ */
+function tituloPortada(base: ReturnType<typeof datosBase>): string {
+  if (!base.tieneNombre) return invitacionCorta(base);
+  const completo = `${base.ofertaTitulo}${base.enCiudad}`;
+  if (completo.length <= 40) return completo;
+  const breve = `${ofertaBreve(base, 40 - base.enCiudad.length)}${base.enCiudad}`;
+  return breve.length <= 40 && breve.length > base.enCiudad.length + 6 ? breve : ofertaBreve(base, 40);
+}
+
+/** Subtítulo de la portada: su eslogan, o lo que ofrece, o cómo pedir; nunca un dato inventado. */
+function subtituloPortada(base: ReturnType<typeof datosBase>): string {
+  const eslogan = base.eslogan?.replace(/\.+$/, '').trim() ?? '';
+  if (eslogan && eslogan.length <= 80) return eslogan;
+  const titulo = normalizar(`${base.ofertaTitulo}${base.enCiudad}`);
+  const productos = base.productos.filter((p) => !titulo.includes(normalizar(p))).slice(0, 3);
+  if (productos.length >= 2) {
+    const lista = unirListaEs(productos.map((p, i) => (i === 0 ? p : p.charAt(0).toLowerCase() + p.slice(1))));
+    if (lista.length <= 80) return lista;
+  }
+  return recortarFrase(base.vocab.pasos[0], 80);
+}
+
+/** true si el título de la portada repite el nombre del negocio (la plantilla ya lo pone). */
+function repiteNombre(titulo: string, base: ReturnType<typeof datosBase>): boolean {
+  if (!base.tieneNombre) return false;
+  const n = normalizar(base.nombre);
+  return n.length >= 3 && normalizar(titulo).includes(n);
+}
 
 function limiteBioRed(red: string): number {
   const r = red.toLowerCase();
@@ -75,8 +109,9 @@ function construirSimulado(ctx: ContextoConstruccion): DatoPerfiles {
   const ctaCorta = wa ? 'Escríbenos por WhatsApp 👇' : pagina ? 'Más información en el enlace 👇' : 'Mándanos mensaje directo';
 
   return {
-    portadaTitulo: base.nombre,
-    portadaSubtitulo: eslogan && eslogan.length <= 80 ? eslogan : recortarFrase(queHaces, 80),
+    // La plantilla ya pone el nombre (o el logo) en la portada: el título dice qué haces y dónde.
+    portadaTitulo: tituloPortada(base),
+    portadaSubtitulo: subtituloPortada(base),
     perfiles: redes.map((red) => {
       const r = red.toLowerCase();
       const lim = limiteBioRed(red);
@@ -143,7 +178,7 @@ Reglas:
   - TikTok: máximo 80 caracteres (súper directa).
   - Facebook / WhatsApp Business / LinkedIn: máximo 250 caracteres.
 - Nombre visible: el nombre real; en Instagram y TikTok puedes sumar qué haces para que te encuentren ("Nombre · Qué haces").
-- Prepara también un título y subtítulo breves para la imagen de portada horizontal (Facebook / LinkedIn / YouTube).
+- Prepara también un título y subtítulo breves para la imagen de portada horizontal (Facebook / LinkedIn / YouTube). La portada ya lleva el nombre (o el logo): el título dice qué haces y dónde, sin repetir el nombre.
 - CERO horarios, precios, teléfonos, descuentos o promesas inventadas. Nada de "sin compromiso" ni "el mejor".
 
 ${REGLAS_COMUNES_F}`;
@@ -171,12 +206,13 @@ ${REGLAS_COMUNES_F}`;
   const nombreNorm = base.nombre.toLowerCase();
   const dato: DatoPerfiles = {
     portadaTitulo: (() => {
-      const t = limpiarTexto(ia.dato.portadaTitulo ?? '');
-      return t.length >= 2 && t.length <= 44 && !traeDatoInventado(t, ctx) ? t : respaldo.portadaTitulo;
+      const t = limpiarTexto(ia.dato.portadaTitulo ?? '').replace(/[.]+$/, '');
+      return t.length >= 6 && t.length <= 44 && !repiteNombre(t, base) && !traeDatoInventado(t, ctx) ? t : respaldo.portadaTitulo;
     })(),
     portadaSubtitulo: (() => {
       const t = limpiarTexto(ia.dato.portadaSubtitulo ?? '');
-      return t.length >= 6 && t.length <= 96 && !traeDatoInventado(t, ctx) ? t : respaldo.portadaSubtitulo;
+      const titulo = normalizar(ia.dato.portadaTitulo ?? '');
+      return t.length >= 6 && t.length <= 96 && normalizar(t) !== titulo && !traeDatoInventado(t, ctx) ? t : respaldo.portadaSubtitulo;
     })(),
     perfiles: respaldo.perfiles.map((r) => {
       const p = perfilesIA.find((x) => (x.red ?? '').toLowerCase().includes(r.red.toLowerCase().split(' ')[0]));

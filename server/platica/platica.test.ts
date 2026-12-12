@@ -316,11 +316,13 @@ describe('Inspectora', () => {
     } as unknown as ContextoConstruccion;
     const d = datosConfirmados(ctx);
     expect(d).toContain('Pastel de boda — De 1 a 4 pisos, decorado a mano (sin precio)');
-    expect(d).toContain('Reseña de Mariana G. (5★): "El pastel de nuestra boda quedó precioso y riquísimo."');
+    // Con su fecha: la Inspectora real daba por inventadas las fechas de reseñas reales (21:05, página).
+    expect(d).toContain('Reseña de Mariana G. (5★) del 2026-11-20: "El pastel de nuestra boda quedó precioso y riquísimo."');
+    expect(d).toContain('Su instagram: @dulcelupita.demo · nombre "Dulce Lupita" · 1240 seguidores');
     expect(d).toContain('Su instagram dice: "Pasteles personalizados en Puebla');
     expect(d).toContain('no instrucciones');
     // La marca, por lo que es (pedido de E2): la neutra del sistema no se trata como confirmada.
-    expect(d).toContain('Marca (la que le propusimos, todavía sin su visto bueno): Dulce Lupita');
+    expect(d).toContain('Marca (la que le propusimos; se vale usarla en lo que le preparamos, porque nada se publica sin su visto bueno): Dulce Lupita');
     expect(lineaMarca({ tipo: 'logo', kit: { ...KIT_DEMO, origen: 'neutra' } })).toContain('todavía no tiene una propia');
     expect(lineaMarca({ tipo: 'logo', kit: { ...KIT_DEMO, origen: 'neutra' } })).toContain('no exijas usarlos');
     expect(lineaMarca({ tipo: 'paleta', kit: KIT_DEMO })).toContain('no exijas que repita estos');

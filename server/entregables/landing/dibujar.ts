@@ -737,6 +737,16 @@ export function dibujarLanding(
     </section>`;
 
   /* ── Pie ── */
+  // Aviso de privacidad (H-41): la nota de "borrador, revísalo con tu asesor" es para el dueño, así que solo
+  // sale en su vista previa. Publicada (o descargada para subirla), sus clientes ven el aviso a secas.
+  const tituloPrivacidad = borrador
+    ? contenido.avisoPrivacidad.titulo
+    : contenido.avisoPrivacidad.titulo.replace(/\s*\(borrador\)\s*$/i, '').trim() || 'Aviso de privacidad';
+  const parrafoPrivacidad = (p: string) => {
+    // "1. Quién es responsable de tus datos: …" → el encabezado en negritas.
+    const m = /^(\d+\.\s+[^:.]{3,70}):\s+(.+)$/s.exec(p);
+    return m ? `<p><strong>${escaparHtml(m[1])}.</strong> ${escaparHtml(m[2])}</p>` : `<p>${escaparHtml(p)}</p>`;
+  };
   const pieHtml = `<footer class="pie">
     <div class="contenedor">
       <div class="pie-fila">
@@ -747,10 +757,10 @@ export function dibujarLanding(
         <p class="pie-credito">Hecho con DeskANT · Punto Empresarios Club</p>
       </div>
       <details class="privacidad" id="aviso-privacidad">
-        <summary>${escaparHtml(contenido.avisoPrivacidad.titulo)}</summary>
+        <summary>${escaparHtml(tituloPrivacidad)}</summary>
         <div class="privacidad-cuerpo">
-          <p class="privacidad-nota">${escaparHtml(contenido.avisoPrivacidad.notaBorrador)}</p>
-          ${contenido.avisoPrivacidad.parrafos.map((p) => `<p>${escaparHtml(p)}</p>`).join('')}
+          ${borrador ? `<p class="privacidad-nota"><strong>Solo tú ves esta nota:</strong> ${escaparHtml(contenido.avisoPrivacidad.notaBorrador)}</p>` : ''}
+          ${contenido.avisoPrivacidad.parrafos.map(parrafoPrivacidad).join('')}
         </div>
       </details>
     </div>
@@ -995,6 +1005,7 @@ ${
 .resena blockquote{margin:0;font-size:17px;line-height:1.55;color:var(--texto)}
 .resena figcaption{margin-top:auto;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--suave)}
 .resena figcaption strong{color:var(--texto)}
+.resena figcaption a{display:inline-block;padding:6px 0;margin:-6px 0}
 
 /* Preguntas */
 .faq{display:grid;gap:10px}

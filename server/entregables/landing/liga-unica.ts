@@ -26,7 +26,7 @@ import {
   validarUrl,
 } from './seguridad';
 import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, queVendeComoNombre, tituloCorto, usuarioDeEnlace } from './textos';
-import { copiadoDeFichaAjena, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle } from './ubicacion';
+import { datoDelPerfil, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle } from './ubicacion';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -59,6 +59,30 @@ function inicialesDe(nombre: string): string {
   return (palabras.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || 'N').slice(0, 2);
 }
 
+const sinAcentosMinusculas = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/**
+ * Decide qué se muestra como eslogan y qué como subtítulo sin decir dos veces lo mismo: si el subtítulo es el
+ * eslogan, el eslogan no se repite; si el subtítulo lo trae dentro, se le quita (y se conserva lo demás).
+ */
+export function separarEslogan(subtituloOriginal: string, esloganKit: string | null): { eslogan: string | null; subtitulo: string } {
+  const subtitulo = (subtituloOriginal ?? '').trim();
+  const eslogan = esloganKit?.trim().replace(/^[“"«]+|[”"»]+$/g, '').trim() || null;
+  if (!eslogan) return { eslogan: null, subtitulo };
+  const e = sinAcentosMinusculas(eslogan).replace(/[.!¡¿?\s]+$/g, '');
+  const s = sinAcentosMinusculas(subtitulo);
+  if (!e || s.replace(/[.!¡¿?\s]+$/g, '') === e) return { eslogan: null, subtitulo };
+  const i = s.indexOf(e);
+  if (i < 0) return { eslogan, subtitulo };
+  // Las posiciones sirven para el texto original solo si quitar acentos no cambió el largo (texto raro: no se toca).
+  if (s.length !== subtitulo.length) return { eslogan, subtitulo };
+  const antes = subtitulo.slice(0, i).replace(/[\s“"«·,;:–—-]+$/g, '').trim();
+  const despues = subtitulo.slice(i + e.length).replace(/^[\s”"»!.?·,;:–—-]+/g, '').trim();
+  const resto = [antes, despues].filter(Boolean).join(antes && !/[.!?…]$/.test(antes) ? '. ' : ' ').trim();
+  const conMayuscula = resto.charAt(0).toUpperCase() + resto.slice(1);
+  return resto.length >= 12 ? { eslogan, subtitulo: conMayuscula } : { eslogan: null, subtitulo };
+}
+
 /** Función pura que dibuja la página mínima de Liga Única (`/l/<slug>` y borrador). */
 export function dibujarLigaUnica(
   contenido: ContenidoLigaUnica,
@@ -73,7 +97,9 @@ export function dibujarLigaUnica(
   const c = paletaPagina(kit);
   const fuentes = resolverFuentesMarca(kit.tipografias.titulos, kit.tipografias.cuerpo);
   const ciudad = limpiarCiudad(contenido.ciudad);
-  const eslogan = kitOriginal.eslogan?.trim() || null;
+  // El eslogan va aparte, entre comillas: si el subtítulo ya lo trae (la IA a veces lo pega al final), no se repite.
+  const esloganKit = kitOriginal.eslogan?.trim() || null;
+  const { eslogan, subtitulo } = separarEslogan(contenido.subtitulo, esloganKit);
 
   const urlCanonicoSeguro = validarUrl(opciones.urlCanonico);
   const origenPublico = urlCanonicoSeguro ? new URL(urlCanonicoSeguro).origin : null;
@@ -168,8 +194,8 @@ footer{padding:18px 20px 26px;text-align:center;font-size:12.5px;color:${c.texto
   <main>
     ${avatarHtml}
     <h1>${escaparHtml(nombre)}</h1>
-    ${eslogan && eslogan.toLowerCase() !== contenido.subtitulo.trim().toLowerCase() ? `<p class="eslogan">“${escaparHtml(eslogan)}”</p>` : ''}
-    <p class="subtitulo">${escaparHtml(contenido.subtitulo)}</p>
+    ${eslogan ? `<p class="eslogan">“${escaparHtml(eslogan)}”</p>` : ''}
+    <p class="subtitulo">${escaparHtml(subtitulo)}</p>
     ${ciudad ? `<div class="ciudad">${icono('ubicacion', 15)}${escaparHtml(ciudad)}</div>` : '<div style="height:10px"></div>'}
 
     <nav class="lista" aria-label="Enlaces de ${escaparAtributo(nombre)}">
@@ -241,6 +267,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
           'Eres la hormiguita de Infraestructura de DeskANT.',
           'Redacta un subtítulo breve (qué vende, en una frase) y el texto del botón principal para la página de liga única (enlace de la biografía de redes) de un negocio en México.',
           'Español de México, de tú, claro y sin tecnicismos. No inventes datos, promesas, precios ni horarios. notaPie: null salvo que el dueño lo pida.',
+          'El eslogan ya se muestra aparte, arriba del subtítulo: no lo repitas en el subtítulo.',
         ].join('\n'),
         entrada: JSON.stringify({
           nombre,
@@ -326,9 +353,10 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
   }
 
   // Google Maps solo si la ficha es suya (un nombre parecido no basta) y su dirección no contradice su ciudad.
-  const { ficha, ajena } = revisarFichaGoogle({ negocio: ctx.negocio, activos: ctx.activos, lecturas: ctx.lecturas, hilo: ctx.hilo });
+  const revisada = revisarFichaGoogle({ negocio: ctx.negocio, activos: ctx.activos, lecturas: ctx.lecturas, hilo: ctx.hilo });
+  const ficha = revisada.ficha;
   const perfil = ctx.negocio.perfil;
-  const direccionPerfil = perfil.direccion && !copiadoDeFichaAjena('direccion', perfil.direccion, ajena) ? perfil.direccion.trim() : null;
+  const direccionPerfil = datoDelPerfil('direccion', perfil.direccion, revisada, ctx.lecturas);
   const direccionCandidata = direccionPerfil || ficha?.direccion?.trim() || null;
   const direccion = direccionCandidata && revisarDireccion(direccionCandidata, ctx.negocio.ciudad).coincide !== 'no' ? direccionCandidata : null;
   if (ficha?.url && (direccion || !direccionCandidata)) {
@@ -340,7 +368,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     });
   }
 
-  const tel = (perfil.telefono && !copiadoDeFichaAjena('telefono', perfil.telefono, ajena) ? perfil.telefono : null) || ficha?.telefono;
+  const tel = datoDelPerfil('telefono', perfil.telefono, revisada, ctx.lecturas) || ficha?.telefono;
   if (tel) {
     agregar({ etiqueta: 'Llamar por teléfono', descripcion: formatearTelefonoVisible(tel), url: `tel:${tel.replace(/[^0-9+]/g, '')}`, tipo: 'telefono' });
   }
@@ -413,7 +441,7 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
       titulo: 'QR de tu liga única',
       imagenUrl: archivoQr.url,
       destino: urlPublicaLiga,
-      mensaje: 'Pon esta dirección en la biografía de tus redes cuando confirmes la publicación.',
+      mensaje: 'Pon esta dirección en la biografía de tus redes. Funciona en cuanto esté publicada.',
     });
   }
 

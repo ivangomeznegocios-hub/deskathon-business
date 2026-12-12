@@ -142,7 +142,8 @@ describe('Constructora landing y dibujarLanding (P0)', () => {
     expect(html).toContain('lang="es-MX"');
     expect(html).toContain('https://wa.me/5212221234567');
     expect(html).toContain('Hecho con DeskANT · Punto Empresarios Club');
-    expect(html).toContain('Aviso de privacidad (borrador)');
+    expect(html).toContain('Aviso de privacidad'); // publicada: sin "(borrador)" ni la nota para el dueño (H-41)
+    expect(html).not.toContain('Aviso de privacidad (borrador)');
     expect(html).toContain('application/ld+json');
     expect(html).toContain('"@type":"Bakery"');
     expect(html).toContain('Mariana G.'); // reseña real de Google Maps

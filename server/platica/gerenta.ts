@@ -144,6 +144,9 @@ export function huellaActivos(activos: Activo[]): string {
 }
 
 /** Preguntas que ya hizo la Gerenta (mensajes suyos con "?" después del primero). */
+/** Cómo recibe la Gerenta (sin IA) lo que el dueño contestó, antes de la siguiente pregunta. */
+const ACUSES = ['¡Gracias! ', 'Anotado. ', 'Perfecto. ', 'Muy bien. '];
+
 export function preguntasHechas(hilo: MensajeVisible[]): number {
   return hilo.filter((m) => m.autor === 'hormiga' && m.texto.includes('?') && m.tarjetas.length === 0).length;
 }
@@ -655,8 +658,10 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
     const p = lista[0];
     const ultimo = e.nuevos.at(-1);
     const omitio = !!ultimo && esParaDespues(botonDe(ultimo, e.hilo), ultimo.texto);
+    // Que no empiecen todos igual: se turnan "¡Gracias!", "Anotado.", "Perfecto." y "Muy bien.".
+    const acuse = ACUSES[preguntasHechas(e.hilo) % ACUSES.length];
     const gracias =
-      prefijo || !e.nuevos.length || e.primerTurno || p.texto.startsWith('¡') ? '' : conImagen ? '¡Gracias por la imagen! ' : omitio ? '¡Va! ' : '¡Gracias! ';
+      prefijo || !e.nuevos.length || e.primerTurno || p.texto.startsWith('¡') ? '' : conImagen ? '¡Gracias por la imagen! ' : omitio ? '¡Va! ' : acuse;
     await decir({ texto: `${prefijo}${gracias}${texto ?? p.texto}`, botones: p.botones, pide: p.pide ?? null });
     return dicho.join('\n');
   }

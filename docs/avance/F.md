@@ -1,5 +1,33 @@
 # Carril F · avance
-Actualizado: 18:30 (F2)
+Actualizado: 20:58 (F5, retoma tras el reinicio de las 20:22)
+
+## F5 · 20:58
+**Al retomar:** lo que dejó F4 compilaba y pasaba (tipos limpios, 20/20 pruebas). Ya estaba en el commit 4c14b46.
+
+**Hecho:**
+- **GRAVE · ficha de Google ajena** (`[coordinador → F] 20:31`). Filtro nuevo `server/entregables/redes/fichaPropia.ts`,
+  aplicado a las 12 constructoras con `conDatosSeguros` (en `negocio.ts`; los 3 `index.ts` lo usan, mismos nombres
+  exportados). La ficha leída solo cuenta como suya si: es captura del dueño · coincide con un activo `google_maps`
+  confirmado o con un enlace de Maps que el dueño escribió · se leyó por enlace (sin `busqueda`) · trae
+  `confirmadaPor` (C2) con teléfono/página/enlace · o coincide por teléfono (WhatsApp, lo que él escribió, su página o
+  sus redes; **`perfil.telefono` no cuenta**: pudo copiarse de esa misma ficha) o por página. Si no, la constructora
+  trabaja sin `lecturas.google`, sin la dirección, teléfono y horario que la revisión copió de ella al perfil, y sin
+  los hallazgos que la citan; la ficha queda en `lecturas.googleSinConfirmar` solo para preguntarle al dueño.
+  - `qr_resenas` sin ficha confirmada: **no hay QR** (ni a la ficha parecida ni a una búsqueda de su nombre). Sale
+    "Tu mensaje para pedir reseñas": mensaje con el marcador `[tu enlace para pedir reseñas]`, pasos para sacar su
+    enlace de "Pedir opiniones" y pregunta para que lo pegue; con su enlace (en su plática) el QR sale solo.
+  - `ficha_google`: "Tu ficha de Google, lista para crear" (nunca "reclámala" ni "tu ficha existe" sin confirmar);
+    menciona la ficha parecida (nombre y zona, nunca su calle) y pregunta si es suya.
+  - `respuestas_resenas`: sin reseñas de su ficha confirmada → "Respuestas modelo para tus reseñas", dicho así.
+  - Prueba: `npx vitest run server/entregables/google/ficha-ajena.test.ts` (6 casos; comprobé que sin el filtro sí
+    salen el lugar ajeno, el "reclámala" y la calle ajena).
+- **H-40** (`ofertaBreve` dejaba "Pasteles de tres leches y"): `sinPalabraColgante` en `seguro.ts`, usado por
+  `ofertaBreve` y `recortarFrase` (semana 1, anuncios, perfiles).
+- **H-33 (lo de F):** `haceCuantoTiempo` en `comun.ts`: "más de 3 años y medio" en vez de "más de un año" o "44 meses".
+- **H-02:** confirmado arreglado (la frase cruda ya no sale ni sin giro).
+
+**Pendiente (en este orden):** revisar H-26 y H-37 con el código de hoy en los 3 negocios del arnés; mirar con mis
+ojos las imágenes de semana 1, anuncios y tarjeta QR; corrida con IA real de las constructoras imprescindibles.
 
 ## Segunda vuelta (F2) · en curso
 - Lo que quedó a medias (`tieneNombre` en `DatosBase`) ya compila; tipos sin errores y 18/18 pruebas en verde.

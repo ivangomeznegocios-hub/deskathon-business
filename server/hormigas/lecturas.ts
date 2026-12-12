@@ -12,7 +12,7 @@ import { buscarFichas, fichaCoincide, hayApify, leerPerfilConMotivo, type Lectur
 import { lugarDeFicha } from '../herramientas/lugares';
 import { clasificarRed, leerPagina, type LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope, fechaCorta, rastro } from '../herramientas/red';
-import { formatoTelefono, parecido, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
+import { formatoTelefono, nombreContenido, parecido, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
 import { nombreReal, type Revision } from './comun';
 
 const FRESCO_MS = 6 * 3_600_000;
@@ -482,7 +482,10 @@ export async function asegurarFicha(
     const v = revisarFichaGuardada(r, previa, activo, datos);
     if (v.que === 'descartar') await descartarFicha(r, previa, v.motivo);
     else if (v.que === 'usar' && fresca(previa.leidoEn)) {
+      const antes = JSON.stringify(previa.confirmadaPor ?? null);
       previa.confirmadaPor = v.por;
+      // Se guarda para que las constructoras (que la leen de la base) sepan por qué es suya.
+      if (JSON.stringify(v.por) !== antes) await r.guardarLectura('google', previa);
       if (previa.comoSeLeyo !== 'captura') r.leida(previa.url, previa.nombre);
       r.nota('Google Maps: uso la lectura de hace un rato.');
       return { ...vacia, ficha: previa, como: previa.busqueda ? 'busqueda' : 'enlace', coincidePor: previa.busqueda ? v.por : [], busqueda: previa.busqueda ?? null };
@@ -553,13 +556,23 @@ export async function asegurarFicha(
     r.nota(`Google Maps: encontré "${f.nombre}" al buscar "${busqueda}" y coincide por ${por.join(' y ')}.`);
     return { ...vacia, ficha: f, como: 'busqueda', coincidePor: por, busqueda };
   }
-  // Ninguna se puede confirmar: no se guarda, no llena su perfil y no se califica como suya; se le pregunta.
-  r.nota(
-    `Google Maps: al buscar "${busqueda}" salieron fichas que no puedo confirmar como tuyas (ni tu teléfono ni tu página coinciden; un nombre parecido no basta): ${res.fichas
-      .map((f) => `"${f.nombre}" (${lugarDeFicha(f, n.ciudad).donde ?? f.direccion ?? 'sin dirección'})`)
-      .join(', ')}. No las tomo como tuyas.`,
-  );
-  return { ...vacia, dudosas: res.fichas, busqueda };
+  // Ninguna se puede confirmar: no se guarda, no llena su perfil y no se califica como suya. Solo se le pregunta por
+  // las que se llaman parecido (las demás son otros negocios que salieron en la búsqueda: es como no encontrarla).
+  const parecidas = res.fichas.filter((f) => nombreParecido(nombre, f.nombre));
+  const otras = res.fichas.filter((f) => !parecidas.includes(f));
+  const lista = (xs: LecturaFichaAmplia[]) => xs.map((f) => `"${f.nombre}" (${lugarDeFicha(f, n.ciudad).donde ?? f.direccion ?? 'sin dirección'})`).join(', ');
+  if (parecidas.length === 0) {
+    r.nota(`Google Maps: al buscar "${busqueda}" no salió ninguna ficha con tu nombre (salieron otros negocios: ${lista(otras)}).`);
+    return { ...vacia, busqueda, motivo: 'No encontré una ficha con tu nombre.' };
+  }
+  r.nota(`Google Maps: al buscar "${busqueda}" salieron fichas con un nombre parecido que no puedo confirmar como tuyas (ni tu teléfono ni tu página coinciden; un nombre parecido no basta): ${lista(parecidas)}. No las tomo como tuyas.`);
+  return { ...vacia, dudosas: parecidas, busqueda };
+}
+
+/** ¿Se llama parecido? (para preguntarle por ella, nunca para darla por suya). */
+function nombreParecido(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
+  return parecido(a, b) >= 0.6 || nombreContenido(a, b) || nombreContenido(b, a);
 }
 
 /* ═══════════════════════════ Perfil del negocio ═══════════════════════════ */
@@ -652,6 +665,7 @@ export async function completarPerfil(
   }
   if (Object.keys(parche).length === 0) return;
   await r.guardarPerfil(parche);
+  if ((['telefono', 'direccion', 'horario', 'correo'] as const).some((c) => c in parche)) await r.guardarLectura(ORIGEN, origen);
   r.nota(`Perfil completado con lo leído: ${Object.keys(parche).join(', ')}.`);
 }
 

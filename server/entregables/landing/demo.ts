@@ -20,7 +20,7 @@ import { crearArnes } from '../../arnes';
 import { leerRecurso } from '../../nucleo/recursos';
 import { kitNeutro } from '../../nucleo/kit';
 import { crearRutasPublicas, type NucleoPublico } from '../../rutas/publico';
-import type { FilaNegocio, KitMarca, SitioGuardado } from '../../tipos';
+import type { FilaNegocio, KitMarca, Lecturas, SitioGuardado } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
 
 interface CasoDemo {
@@ -29,6 +29,8 @@ interface CasoDemo {
   negocio: Partial<FilaNegocio>;
   kit?: KitMarca;
   sinLecturas?: boolean;
+  /** Lecturas propias del caso (sin activos confirmados). */
+  lecturas?: Lecturas;
   instruccion?: string;
   /** Imágenes del paquete de arte para simular fotos reales del dueño (solo demostración). */
   fotosDeArte?: string[];
@@ -249,6 +251,48 @@ const CASOS_EXTRA: CasoDemo[] = [
     kit: kitNeutro(null),
     sinLecturas: true,
   },
+  {
+    // Caso GRAVE visto en producción (11 dic): una ficha de Google de OTRO negocio con nombre parecido
+    // (en la CDMX) se coló como si fuera suya y su dirección quedó en el perfil.
+    clave: 'ficha-ajena',
+    titulo: 'Dulce Lupita en Puebla con una ficha de Google ajena (CDMX) colada en su perfil',
+    negocio: {
+      slug: 'dulce-lupita-puebla',
+      nombre: 'Dulce Lupita',
+      frase: 'Vendo pasteles para bodas en Puebla, se llama Dulce Lupita',
+      giro: 'Pastelería',
+      tipo: 'fisico',
+      cliente: 'personas',
+      ciudad: 'Puebla',
+      whatsapp: '2221234567',
+      perfil: {
+        queVende: 'Pasteles para bodas',
+        direccion: 'C. 77 #34, Col. Puebla, Venustiano Carranza, 15020, CDMX',
+        telefono: '+52 55 1234 5678',
+      },
+    },
+    kit: kitNeutro('Dulce Lupita'),
+    lecturas: {
+      google: {
+        url: 'https://www.google.com/maps/search/?api=1&query=dulce%20lupita&query_place_id=ChIJajena',
+        placeId: 'ChIJajena',
+        nombre: 'dulce lupita',
+        categoria: 'Tienda de alimentación',
+        direccion: 'C. 77 #34, Col. Puebla, Venustiano Carranza, 15020, CDMX',
+        telefono: '55 1234 5678',
+        horario: null,
+        descripcion: null,
+        sitioWeb: null,
+        calificacion: null,
+        totalResenas: 0,
+        fotos: null,
+        resenas: [],
+        comoSeLeyo: 'lector',
+        leidoEn: '2026-12-11T19:00:00.000Z',
+        busqueda: 'Dulce Lupita Puebla',
+      } as Lecturas['google'],
+    },
+  },
 ];
 
 function segundosDesde(inicio: number): string {
@@ -346,11 +390,11 @@ async function correrDemo() {
       carpeta: 'D',
       negocio: caso.negocio,
       kit: caso.kit,
-      lecturas: caso.sinLecturas ? {} : undefined,
+      lecturas: caso.lecturas ?? (caso.sinLecturas ? {} : undefined),
     });
     const ctxCaso = arnesCaso.contextoConstruccion('landing', {
       entregableId: `ent-${caso.clave}`,
-      activos: caso.sinLecturas ? [] : arnesCaso.activos,
+      activos: caso.sinLecturas || caso.lecturas ? [] : arnesCaso.activos,
       instruccion: caso.instruccion ?? null,
     });
     if (caso.fotosDeArte) {
@@ -381,11 +425,11 @@ async function correrDemo() {
     );
     console.log(`   título: «${contenidoCaso.heroe.titular}» · botón: «${contenidoCaso.heroe.ctaPrincipal}»`);
 
-    if (caso.clave === 'bici-clinica' || caso.clave === 'textiles-ordaz' || caso.clave === 'sin-nombre') {
+    if (['bici-clinica', 'textiles-ordaz', 'sin-nombre', 'ficha-ajena'].includes(caso.clave)) {
       // Liga única de los casos del encargo
       const ctxLigaCaso = arnesCaso.contextoConstruccion('liga_unica', {
         entregableId: `ent-liga-${caso.clave}`,
-        activos: caso.sinLecturas ? [] : arnesCaso.activos,
+        activos: caso.sinLecturas || caso.lecturas ? [] : arnesCaso.activos,
         otros: [{ tipo: 'landing', estado: 'publicado', contenido: contenidoCaso, publicadoUrl: `/s/${slug}`, archivos: resCaso.archivos }],
       });
       const resLigaCaso = await CONSTRUCTORAS_LANDING.liga_unica!(ctxLigaCaso);

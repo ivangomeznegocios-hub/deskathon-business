@@ -409,6 +409,11 @@ export interface OpcionesCamara {
   tranquilo: boolean;
   /** Para el modo resumen: todo encendido. */
   fiesta: boolean;
+  /**
+   * Si la solución de esta cámara trae miniatura (por omisión, sí). Sin miniatura, la cámara lista enseña su
+   * mueble completo en vez de un marco blanco vacío que parecería una imagen que no cargó.
+   */
+  miniatura?: boolean;
 }
 
 function colorSala(c: Camara, t: number, tranquilo: boolean): string {
@@ -475,7 +480,7 @@ export function pintarCamara(ctx: Ctx, mapa: Mapa, u: CamaraUbicada, c: Camara, 
   const tipo = elementoDe(c.clave)?.mobiliario ?? 'caja';
   const vacia = c.estado === 'semaforo' && c.semaforo === 'rojo';
   const mitad = c.estado === 'semaforo' && c.semaforo === 'amarillo';
-  const conMiniatura = c.estado === 'listo';
+  const conMiniatura = c.estado === 'listo' && o.miniatura !== false;
   if (!vacia && !conMiniatura && c.estado !== 'por_revisar') {
     const m = spriteMueble(tipo, mitad, o.acento);
     const mx = u.lado === 1 ? x + w - m.width - 4 : x + 4;

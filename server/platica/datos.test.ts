@@ -403,3 +403,101 @@ describe('B3 · risas y muletillas (prueba con IA real: "Más que nada a novias 
     expect(sinRisasNiMuletillas('La verdad es que a novias jeje')).toBe('a novias');
   });
 });
+
+describe('B3 · más frases reales (sin IA)', () => {
+  const de = (f: string) => ({ nombre: nombreDeFrase(f), giro: giroDeFrase(f)?.giro ?? null, vende: giroDeFrase(f)?.queVende ?? null, ciudad: ciudadDeFrase(f) });
+
+  it('el punto de "Dra." no corta la frase y de quién es no va en el giro', () => {
+    expect(de('Consultorio de nutrición de la Dra. Pérez en Mérida')).toMatchObject({ nombre: null, giro: 'Consultorio de nutrición', ciudad: 'Mérida' });
+    expect(giroDeFrase('Vendo pasteles de doña Lupe en Puebla')?.giro).toBe('Pasteles');
+  });
+
+  it('nombre entre comillas después de "Somos"', () => {
+    expect(de("Somos 'La Casita del Pan', panadería en Querétaro")).toMatchObject({ nombre: 'La Casita del Pan', giro: 'Panadería', ciudad: 'Querétaro' });
+  });
+
+  it('nombre suelto al final, justo después de la ciudad', () => {
+    expect(de('Somos una taquería en Monterrey, Tacos El Güero')).toMatchObject({ nombre: 'Tacos El Güero', giro: 'Taquería' });
+    expect(de('Fabricamos muebles de madera para oficinas en León, Muebles Ortega').nombre).toBe('Muebles Ortega');
+    expect(de('Somos una agencia de viajes en Chihuahua: Viajes Sol').nombre).toBe('Viajes Sol');
+    // Lo que no es nombre se queda sin nombre (la Gerenta lo pregunta).
+    for (const f of [
+      'Hago pasteles en Puebla, XV Años y Bodas',
+      'Vendo ropa en Guadalajara, Envíos A Todo México',
+      'Somos una taquería en Monterrey, Servicio A Domicilio',
+      'Vendo pasteles en Puebla, Pedidos Por WhatsApp',
+      'Vendo pasteles en Puebla, Centro Histórico',
+      'Vendo pasteles en Monterrey, Nuevo León',
+      'Vendo pasteles en Puebla, Lupita Gómez',
+      'Vendo pasteles para bodas, XV Años y Bautizos',
+    ]) {
+      expect(nombreDeFrase(f), f).toBeNull();
+    }
+  });
+
+  it('un horario no es lo que vende; "a domicilio" no va en el giro', () => {
+    expect(de('Gimnasio Fuerza Total en Culiacán, abrimos de 6 a 10')).toMatchObject({ nombre: 'Fuerza Total', giro: 'Gimnasio', vende: null });
+    expect(de('Vendo comida para perros a domicilio en Saltillo')).toMatchObject({ giro: 'Comida para perros', vende: 'Comida para perros a domicilio' });
+    expect(limpiarGiro('Uñas acrílicas a domicilio')).toBe('Uñas acrílicas');
+  });
+
+  it('el origen del producto se queda; su propia ciudad no', () => {
+    expect(de('Vendo café de Chiapas en línea, se llama Café Altura')).toMatchObject({ nombre: 'Café Altura', giro: 'Café de Chiapas', ciudad: null });
+    expect(de('Vendo mole de Puebla en Monterrey')).toMatchObject({ giro: 'Mole de Puebla', ciudad: 'Monterrey' });
+    expect(de('Vendo pasteles para bodas de Puebla')).toMatchObject({ giro: 'Pasteles para bodas', ciudad: 'Puebla' });
+    expect(de('Pastelería de Puebla, se llama Dulce Lupita')).toMatchObject({ nombre: 'Dulce Lupita', giro: 'Pastelería' });
+  });
+
+  it('"san cristóbal" en minúsculas también es ciudad', () => {
+    expect(de('pues vendo dulces típicos en san cristóbal')).toMatchObject({ giro: 'Dulces típicos', ciudad: 'San Cristóbal de las Casas' });
+  });
+});
+
+describe('B3 · tipo de negocio y lo que hace en la misma frase', () => {
+  const de = (f: string) => ({ giro: giroDeFrase(f)?.giro ?? null, vende: giroDeFrase(f)?.queVende ?? null, ciudad: ciudadDeFrase(f) });
+
+  it('"Tengo una pastelería… hacemos pasteles": el giro es la pastelería y lo que hace es lo que vende', () => {
+    expect(de('Tengo una pastelería en Puebla, se llama Pastelería Doña Chela. Hacemos pasteles de tres leches y para fiestas')).toEqual({
+      giro: 'Pastelería',
+      vende: 'Pasteles de tres leches y para fiestas',
+      ciudad: 'Puebla',
+    });
+    expect(de('Tengo una taquería en Monterrey, vendemos tacos de trompo')).toMatchObject({ giro: 'Taquería', vende: 'Tacos de trompo' });
+    expect(de('Tengo un taller mecánico en Querétaro, reparamos frenos')).toMatchObject({ giro: 'Taller mecánico', vende: 'Reparación de frenos' });
+    expect(de('Somos una agencia de viajes en Chihuahua, vendemos paquetes a la playa').giro).toBe('Agencia de viajes');
+    // Un tipo que solo no dice nada se queda con lo que hace.
+    expect(de('Tengo una tienda en línea y vendo ropa de bebé').giro).toBe('Ropa de bebé');
+    expect(de('Tengo un taller, reparo bicicletas en Querétaro').giro).toBe('Reparación de bicicletas');
+  });
+
+  it('lo que hacen después de la coma no entra al giro', () => {
+    expect(de('Es una estética canina, bañamos y cortamos perritos en Mérida')).toMatchObject({ giro: 'Estética canina', ciudad: 'Mérida' });
+    expect(de('Vendo pasteles, hacemos entregas en toda la ciudad').giro).toBe('Pasteles');
+    // "ramos" o "préstamos" no son verbos.
+    expect(de('Vendo flores, ramos y arreglos en Morelia').giro).toBe('Flores, ramos y arreglos');
+    expect(de('Damos préstamos personales en Toluca').giro).toBe('Préstamos personales');
+  });
+
+  it('las alcaldías que no se confunden son la Ciudad de México', () => {
+    expect(ciudadDeFrase('Tengo un café en Coyoacán')).toBe('Ciudad de México');
+    expect(ciudadDeFrase('Estamos en Tlalpan, vendemos tamales')).toBe('Ciudad de México');
+  });
+});
+
+describe('B3 · "en el centro" es su zona', () => {
+  it('se guarda como "Centro" con su ciudad, sin confundirlo con un centro comercial', () => {
+    expect(direccionDeTexto('Tenemos local en el centro de Puebla y también llevamos a domicilio', 'Puebla')).toBe('Centro, Puebla');
+    expect(direccionDeTexto('Estamos en el centro histórico', 'Puebla')).toBe('Centro Histórico, Puebla');
+    expect(direccionDeTexto('Estamos en el centro comercial Galerías', 'Puebla')).toBeNull();
+    expect(direccionDeTexto('Es en el centro de salud de la colonia', null)).toBe(null);
+  });
+
+  it('al contestar dónde atiende, la zona de su local se guarda (sin IA)', () => {
+    expect(interpretar('donde_atiende', null, 'Tenemos local en el centro de Puebla y también llevamos a domicilio')).toEqual({
+      negocio: { tipo: 'fisico' },
+      perfil: { atiendeEnZona: true, direccion: 'Centro, Puebla' },
+    });
+    // Si no habla de un local, no hay dirección que guardar.
+    expect(interpretar('donde_atiende', null, 'Llevo a domicilio en el centro')?.perfil?.direccion).toBeUndefined();
+  });
+});

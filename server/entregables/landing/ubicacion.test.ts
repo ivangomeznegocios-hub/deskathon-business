@@ -8,7 +8,7 @@ import { crearArnes } from '../../arnes';
 import { kitNeutro } from '../../nucleo/kit';
 import type { FilaNegocio, LecturaFichaGoogle } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
-import { estadoDeCiudad, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, sanearUbicacionLanding } from './ubicacion';
+import { datoDelPerfil, estadoDeCiudad, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, sanearUbicacionLanding } from './ubicacion';
 
 const DIRECCION_AJENA = 'C. 77 #34, Col. Puebla, Venustiano Carranza, 15020, CDMX';
 
@@ -114,6 +114,32 @@ describe('Ficha de Google: un nombre parecido no basta', () => {
     const conSuTelefono = { ...base, negocio: { ...arnes.negocio, whatsapp: '5215512345678' } };
     expect(revisarFichaGoogle({ ...conSuTelefono, activos: [] }).por).toBe('telefono');
     expect(revisarFichaGoogle({ ...base, lecturas: { google: { ...FICHA_AJENA, comoSeLeyo: 'captura' } }, activos: [] }).por).toBe('captura');
+  });
+
+  it('respeta lo que la revisión ya confirmó (confirmadaPor), pero no un parecido de nombre', () => {
+    const arnes = crearArnes({ carpeta: 'D-test', negocio: NEGOCIO_PUEBLA });
+    const base = { negocio: arnes.negocio, activos: [], hilo: [] };
+    const conTelefono = { google: { ...FICHA_AJENA, direccion: 'Av. Juárez 123, Centro, Puebla, Pue.', confirmadaPor: ['teléfono'] } };
+    expect(revisarFichaGoogle({ ...base, lecturas: conTelefono }).por).toBe('revision');
+    const soloNombre = { google: { ...FICHA_AJENA, confirmadaPor: ['nombre'] } };
+    expect(revisarFichaGoogle({ ...base, lecturas: soloNombre }).ficha).toBeNull();
+    const vacia = { google: { ...FICHA_AJENA, confirmadaPor: [] } };
+    expect(revisarFichaGoogle({ ...base, lecturas: vacia }).ficha).toBeNull();
+  });
+
+  it('no usa un dato del perfil que la revisión anotó como copiado de una ficha que ya no es suya', () => {
+    const arnes = crearArnes({ carpeta: 'D-test', negocio: NEGOCIO_PUEBLA });
+    const sinFicha = revisarFichaGoogle({ negocio: arnes.negocio, activos: [], lecturas: {}, hilo: [] });
+    // La ficha ya se descartó (no está en lecturas) pero el perfil aún trae lo que se copió de ella.
+    expect(datoDelPerfil('direccion', 'Av. Reforma 10, Centro, Puebla, Pue.', sinFicha, { origenPerfil: { direccion: 'ficha' } })).toBeNull();
+    expect(datoDelPerfil('telefono', '222 999 8877', sinFicha, { origenPerfil: { telefono: 'ficha' } })).toBeNull();
+    // Lo que salió de su propia página o lo que dio el dueño sí se usa.
+    expect(datoDelPerfil('direccion', 'Av. Reforma 10, Centro, Puebla, Pue.', sinFicha, { origenPerfil: { direccion: 'sitio' } })).toBe('Av. Reforma 10, Centro, Puebla, Pue.');
+    expect(datoDelPerfil('direccion', 'Av. Reforma 10, Centro, Puebla, Pue.', sinFicha, {})).toBe('Av. Reforma 10, Centro, Puebla, Pue.');
+    // Y lo copiado de su ficha confirmada, también.
+    const confirmada = { ...FICHA_AJENA, confirmadaPor: ['su página la enlaza'] };
+    const suya = revisarFichaGoogle({ negocio: arnes.negocio, activos: [], lecturas: { google: confirmada }, hilo: [] });
+    expect(datoDelPerfil('horario', 'lunes a sábado: 9:00–20:00', suya, { origenPerfil: { horario: 'ficha' } })).toBe('lunes a sábado: 9:00–20:00');
   });
 });
 

@@ -26,7 +26,7 @@ import {
   slugLimpio,
 } from './comun';
 import { componerImagenMarca, crearMiniaturaPublicaciones, crearVistaPerfil, generarFotoSegura } from './imagenes';
-import { type DatosBase, datosBase, hashtagDe, normalizar, ofertaBreve, tituloLimpio } from './negocio';
+import { type DatosBase, datosBase, hashtagDe, invitacionCorta, normalizar, ofertaBreve, tituloLimpio } from './negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarHashtags, limpiarTexto, recortarFrase } from './seguro';
 
 type ClaveRanura = 'presentacion' | 'estrella' | 'proceso' | 'consejo' | 'invitacion' | 'resena' | 'horario' | 'como_pedir' | 'conversacion';
@@ -560,7 +560,7 @@ ${listaRanuras}${notaResena}`,
     crearVistaPerfil(ctx, 'asi-se-vera-tu-perfil.png', fotosPerfil, {
       red: red.split(' y ')[0],
       // Sin nombre, el nombre provisional ya es lo que vende: la bio no lo repite.
-      bio: base.tieneNombre ? `${base.ofertaTitulo}${base.enCiudad}` : base.ciudad ? `En ${base.ciudad} · ${base.contacto.corta}` : base.contacto.corta,
+      bio: base.tieneNombre ? `${base.ofertaTitulo}${base.enCiudad}` : base.ciudad ? `En ${base.ciudad} · ${invitacionCorta(base)}` : invitacionCorta(base),
       // Fotos reales que no se usaron en la semana: se ven como publicaciones anteriores.
       anteriores: fotosReales.slice(ranurasConFoto.length).map((f) => ({ bytes: f.bytes, mime: f.mime })),
     }).catch((e) => {
