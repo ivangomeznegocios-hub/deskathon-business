@@ -17,13 +17,13 @@ la API con un guion).
   Costo de IA de toda la pasada: **US$3.22** (71 llamadas). Lecturas reales: Instagram, Facebook y Google Maps.
 - Re-pruebas con el código de las 17:40 (IA simulada, 17:41–17:46): negocio sin nombre, anuncios, paquete,
   recordatorio, orden de ataque y captura en una cámara gris.
-- 4.ª pasada (IA simulada, 20:28–20:45, código de las 18:07; la máquina se reinició entre las 18:07 y las 20:26):
+- 4.ª pasada (IA simulada, 20:28–20:43, código de las 18:07; la máquina se reinició entre las 18:07 y las 20:26):
   "Tengo una pastelería en Puebla, se llama Pastelería Doña Chela. Hacemos pasteles de tres leches y para fiestas",
   plática tocando la pantalla en celular, escaneo de las 24 fichas en celular y en panel, las 47 imágenes y archivos
   revisados, página aprobada y publicada **en mi servidor local** (no en internet) y liga única.
 
-**Resumen (20:42): 0 GRAVES abiertos · 6 MEDIOS abiertos (H-37 solo pasa sin llave) · 13 DETALLES abiertos · 22 arreglados**
-(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-17, H-18, H-19, H-22, H-23, H-25, H-28, H-29, H-30, H-32)
+**Resumen (20:48): 0 GRAVES abiertos · 4 MEDIOS abiertos · 12 DETALLES abiertos · 25 arreglados**
+(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-17, H-18, H-19, H-20, H-22, H-23, H-25, H-28, H-29, H-30, H-32, H-36, H-37)
 En total van 41 hallazgos (H-27 no se usó): 2 graves, 12 medios y 27 detalles.
 
 ---
@@ -60,7 +60,8 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 - Pasó: primario #1F3A5F **"Tu color de siempre · El color que tus clientes ya reconocen"** y secundario "Tu color,
   profundo" en la imagen de la paleta y en el manual (PDF). El texto "Por qué te queda bien" dice "Tu color principal le
   da carácter y **el tu color, profundo** lo hace serio…", y en el manual la etiqueta sale cortada: **"Tu color de siempr"**.
-- Evidencia: `tmp/H/arch10/paleta__paleta-y-tipografias.png`, `tmp/H/arch10/manual_marca__manual-de-marca-pasteleria-dona-chela-vista.png`,
+- Evidencia: `tmp/H/v4p-02.png` (en la misma ficha: "No encontré imágenes tuyas…" y abajo "Tu color de siempre"),
+  `tmp/H/arch10/paleta__paleta-y-tipografias.png`, `tmp/H/arch10/manual_marca__manual-de-marca-pasteleria-dona-chela-vista.png`,
   `tmp/H/estado10.json`. Código: `server/entregables/marca/paleta.ts:113-118` usa `colorPropioDetectado`, y
   `coloresDetectados` (`server/entregables/marca/apoyo.ts:259`) cuenta como "detectados" los colores de `perfil.marca`
   aunque su origen sea `propuesta` (la propuesta de la misma Marca), no solo `detectada`.
@@ -129,8 +130,21 @@ buscan en Google y en los asistentes de IA." y no queda ningún "Vendes en líne
   (`tmp/H/liga8.html`). Además el resumen dice "te dejamos 16 soluciones listas" contando el logo, que sin nombre es
   solo un aviso sin archivos. Entre las 17:50 y las 17:53 Redes, Página y Marca están cambiando justo esto
   (`nombreProvisional` en `server/entregables/redes/negocio.ts`): lo vuelvo a probar cuando terminen.
+- Re-prueba 20:44 (código de las 18:07), `tmp/H/estado11.json`: **ya casi.** Página, liga única, semana 1, perfiles,
+  búsquedas y dominios usan "Tamales ricos" y lo explican ("Tu negocio todavía no tiene nombre, así que la página dice
+  «Tamales ricos». En cuanto me digas cómo se llama, la ajusto."). Solo falta **Marca (E)**: el manual sale con título
+  y logo escrito "Tu negocio" (`tmp/H/arch11/manual_marca__manual-de-marca-tu-negocio-vista.png`), las plantillas y la
+  tarjeta del eslogan firman "Tu negocio" (`tmp/H/arch11/`), el registro dice "Busca "Tu negocio" … en MARCia", y los
+  archivos se llaman `manual-de-marca-tu-negocio.pdf`, `plantilla-…-tu-negocio.png`, `textos-de-marca-tu-negocio.txt`.
+  Así el mismo negocio sale con dos nombres: "Tamales ricos" en Redes y Página, "Tu negocio" en Marca.
 
 ### H-36 · [MEDIO] Con IA real, la lectura de Google Maps falla y las 3 cámaras de Google quedan en gris
+**Arreglado 20:48 (el lector).** C encontró la causa (con `countryCode` el lector barría todo el país hasta pasarse de
+tiempo). Con el código de las 18:07 hice **una** lectura real de Maps (sin IA, `tmp/H/maps.ts`): en 13 s encontró "Los
+Cocuyos", Simón Bolívar 59, Centro Histórico, 4.1 ★ y 14,367 reseñas. Ojo: desde las 18:07 una ficha encontrada por
+nombre solo cuenta como del negocio si coincide su teléfono o su página con lo confirmado; si no, la cámara queda en gris
+con "Encontré fichas parecidas (…), pero no pude confirmar que sean tuyas" y pide el enlace (honesto, pero es un paso más
+para el dueño que no dio su teléfono). El recorrido completo con IA real no lo repetí (cuesta).
 - Dónde: Visibilidad, taquería real (pasada con IA real, 17:19).
 - Pasó: bitácora del servidor: "Google Maps: busqué "Los Cocuyos Ciudad de México" y El lector no pudo leer este
   perfil..". "Tu ficha de Google", "Reseñas" y "Pedir reseñas" quedan en gris ("Hoy no pude buscar tu ficha en Google
@@ -143,6 +157,8 @@ buscan en Google y en los asistentes de IA." y no queda ningún "Vendes en líne
 - De quién es: **C**.
 
 ### H-37 · [MEDIO · solo sin llave] Un negocio de tamales sale con eslogan y textos de tacos
+**Arreglado 20:44.** Con el código de las 18:07 ya no queda ningún "taco": el eslogan es "Tamales con sabor de barrio",
+el ícono es un tazón humeante y la semana 1 dice "Tamales ricos." (`tmp/H/estado11.json`, `tmp/H/arch11/`).
 - Re-prueba 17:51 (código de las 17:48): sigue igual y ahora también sale en la liga única ("Tu negocio · “Tacos con
   sabor de barrio”", `tmp/H/liga8.html`): 9 textos con "tacos" en marca, tipografías, semana 1 y perfiles.
 - Dónde: Marca → "Eslogan, descripciones y voz", tipografías, semana 1. Re-prueba 17:41, IA simulada, "Vendo tamales ricos".
@@ -305,6 +321,9 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 - Pedí "Que el eslogan hable de bodas y que no diga la colonia": versión 2 con el mismo texto. De quién es: E (o A2
   avisando "sin cambios"). **Con IA real sí cambia:** "Que suene más de barrio… y más corto" dio una versión 2 en
   20 s, más corta y con "Cáele", "aquí en el Centro". Solo pasa sin llave.
+- Re-prueba 20:46 (sin llave, código de las 18:07): "Que el eslogan hable de tamales oaxaqueños y que sea más corto" →
+  la versión 2 llegó en 5 s y **sí cambia** ("Tamales con sabor de barrio" → "Tamales como deben ser"), pero no hace lo
+  pedido (no dice "oaxaqueños") y nada le avisa al dueño que sin IA no se pudo seguir su comentario. Queda a medias.
 
 ### H-17 · [DETALLE] Cotizador de la página: la fecha sale "2027-03-20"
 **Arreglado 17:37:** ahora dice "Fecha del evento: sábado, 20 de marzo de 2027" (`tmp/H/landing3.html`).
@@ -319,6 +338,10 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 - Encabezado de "Tu página…" tras publicar. De quién es: A2.
 
 ### H-20 · [DETALLE] Sin red de seguridad: si algo falla al dibujarse, toda la app queda en blanco
+**Arreglado 20:45.** Forcé una falla al dibujar la ficha "Eslogan, descripciones y voz" (le cambié al navegador la
+función que escribe fechas para que fallara): la ficha mostró "No pudimos mostrar esta ficha. Lo demás sigue igual." con
+"Intentar de nuevo", y el resto (barra, hormiguero, píldora, hormiguitas) siguió funcionando. Quité la falla, toqué
+"Intentar de nuevo" y la ficha salió bien (`tmp/H/h20-1.png`, `tmp/H/h20-2.png`; `web/src/ui/Resguardo.tsx`, de A3).
 - Visto a las 16:30 durante un cambio a medias de `App.tsx` (`vistaLista is not defined`). De quién es: A2.
 
 ### H-21 · [DETALLE] En celular la ficha deja solo ~385 px para su contenido y la píldora repite lo que ya dice la ficha
@@ -391,7 +414,6 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 
 ## Falta probar
 - Publicar con IA real: prohibido con un negocio real (sí se probó publicar sin llave con el negocio de ejemplo).
-- H-20 (pantalla en blanco si falla una ficha): habría que forzar una falla; no lo hice.
 - H-24 ("Activarla" sin señal): en la pasada real ninguna hormiguita quedó fuera.
 - H-31 (liga en el recordatorio): solo se ve en la web publicada con https.
 - H-13 (alerta de dominio ocupado): en la pasada real el dominio estaba libre.

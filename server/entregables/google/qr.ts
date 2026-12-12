@@ -3,6 +3,11 @@
  * Genera código QR (`qrcode`) apuntando a la liga de escribir reseña en Google
  * (`https://search.google.com/local/writereview?placeid=…` si hay `placeId`, o a su ficha
  * confirmada de Maps), mensaje listo para WhatsApp, tarjeta imprimible con marca en PNG y PDF (`pdf-lib`).
+ *
+ * El destino solo sale de lo que es del dueño: el enlace que él escribió, su ficha confirmada (ver
+ * `conFichaPropia`), su página o un activo `google_maps` confirmado. Sin eso NO hay QR (nunca a una ficha
+ * parecida ni a una búsqueda de su nombre, que puede mostrar otro negocio): se entrega el mensaje para pedir
+ * reseñas y cómo sacar su enlace en cuanto tenga su ficha.
  */
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
@@ -10,7 +15,7 @@ import satori from 'satori';
 import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import { hayRecurso, leerRecurso } from '../../nucleo/recursos';
-import type { Constructora, ContextoConstruccion, KitMarca } from '../../tipos';
+import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   REGLAS_COMUNES_F,
   construirResumenDatos,
@@ -20,6 +25,7 @@ import {
   truncar,
 } from '../redes/comun';
 import { crearMiniaturaMarca, svgAPngSeguro } from '../redes/imagenes';
+import { describirFichaParecida, enlacesMapsDelDueno, esEnlaceDeResena, fichaSinConfirmar } from '../redes/fichaPropia';
 import { datosBase, loQueRecibio, preguntaResena } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
@@ -49,10 +55,17 @@ function textoSobre(hex: string): string {
   return luminancia(hex) > 0.56 ? '#1F1B1D' : '#FFFFFF';
 }
 
-function resolverDestinoResena(ctx: ContextoConstruccion): {
-  destino: string;
-  tipoDestino: 'writereview' | 'ficha' | 'temporal';
-} {
+/** Lo que lleva el mensaje mientras no hay enlace (nunca se inventa uno). */
+const MARCADOR_ENLACE = '[tu enlace para pedir reseñas]';
+
+type TipoDestino = 'writereview' | 'ficha' | 'pendiente';
+
+function resolverDestinoResena(ctx: ContextoConstruccion): { destino: string; tipoDestino: TipoDestino } {
+  // 1. El enlace que el dueño escribió en su plática (de reseñas o de su ficha).
+  const delDueno = enlacesMapsDelDueno(ctx);
+  const resenaDelDueno = delDueno.find(esEnlaceDeResena);
+  if (resenaDelDueno) return { destino: resenaDelDueno, tipoDestino: 'writereview' };
+  // 2. Su ficha: `ctx.lecturas.google` solo llega si está confirmada como suya.
   const g = ctx.lecturas.google;
   if (g?.placeId && g.placeId.trim().length > 0) {
     return {
@@ -64,6 +77,7 @@ function resolverDestinoResena(ctx: ContextoConstruccion): {
   if (sitioExtra?.enlaceResenas && /^https?:\/\//i.test(sitioExtra.enlaceResenas.trim())) {
     return { destino: sitioExtra.enlaceResenas.trim(), tipoDestino: 'writereview' };
   }
+  if (delDueno[0]) return { destino: delDueno[0], tipoDestino: 'ficha' };
   if (g?.url && g.url.trim().length > 0) {
     return { destino: g.url.trim(), tipoDestino: 'ficha' };
   }
@@ -71,15 +85,13 @@ function resolverDestinoResena(ctx: ContextoConstruccion): {
   if (activoMaps) {
     return { destino: activoMaps.url, tipoDestino: 'ficha' };
   }
-  if (sitioExtra?.mapas?.[0] && /^https?:\/\//i.test(sitioExtra.mapas[0])) {
-    return { destino: sitioExtra.mapas[0], tipoDestino: 'ficha' };
+  // El mapa que enlaza su propia página (no el que va incrustado, que no sirve para reseñar).
+  const mapaDeSuPagina = (sitioExtra?.mapas ?? []).find((u) => /^https?:\/\//i.test(u) && !/\/maps\/embed|output=embed/i.test(u));
+  if (mapaDeSuPagina) {
+    return { destino: mapaDeSuPagina, tipoDestino: 'ficha' };
   }
-  // Sin ficha de Google confirmada: jamás inventar un placeId falso
-  const consulta = [nombreNegocio(ctx), datosBase(ctx).ciudad].filter(Boolean).join(' ');
-  return {
-    destino: `https://www.google.com/search?q=${encodeURIComponent(consulta)}`,
-    tipoDestino: 'temporal',
-  };
+  // Sin ficha confirmada como suya no hay QR: ni a una ficha parecida ni a una búsqueda de su nombre.
+  return { destino: '', tipoDestino: 'pendiente' };
 }
 
 function cargarFuenteTarjeta(kit: KitMarca) {
@@ -375,9 +387,9 @@ async function construirTarjetaPdf(
   return pdf.save();
 }
 
-function construirSimulado(ctx: ContextoConstruccion, destino: string, tipoDestino: 'writereview' | 'ficha' | 'temporal'): DatoQr {
+function construirSimulado(ctx: ContextoConstruccion, destino: string, tipoDestino: TipoDestino): DatoQr {
   const base = datosBase(ctx);
-  const ligaTexto = tipoDestino === 'temporal' ? '[pega aquí el enlace de tu ficha de Google]' : destino;
+  const ligaTexto = tipoDestino === 'pendiente' ? MARCADOR_ENLACE : destino;
   return {
     tituloTarjeta: preguntaResena(base),
     subtituloTarjeta: base.tieneNombre
@@ -402,14 +414,16 @@ Reglas:
 - Español de México, de tú, amable y nada rogón ni robótico.
 - tituloTarjeta: máximo 50 caracteres (ej. "¿Te gustó tu pastel?" o "¿Te gustó cómo te atendimos?").
 - subtituloTarjeta: máximo 100 caracteres, claro y directo.
-- mensajeWhatsapp: listo para copiar y mandar por WhatsApp; incluye ${tipoDestino === 'temporal' ? 'el marcador [pega aquí el enlace de tu ficha de Google]' : `exactamente este enlace: ${destino}`}.
+- mensajeWhatsapp: listo para copiar y mandar por WhatsApp; incluye ${tipoDestino === 'pendiente' ? `el marcador ${MARCADOR_ENLACE} tal cual (todavía no hay enlace: no escribas ninguno)` : `exactamente este enlace: ${destino}`}.
 - NO inventes descuentos ni premios a cambio de reseñas (Google prohíbe pagar o regalar cosas por reseñas).
 
 ${REGLAS_COMUNES_F}`;
 
   const entrada = construirResumenDatos(
     ctx,
-    `Enlace de destino del QR (${tipoDestino}): ${destino}`,
+    tipoDestino === 'pendiente'
+      ? `Todavía no hay una ficha de Google confirmada como suya, así que no hay enlace para el QR. El mensaje lleva el marcador ${MARCADOR_ENLACE}.`
+      : `Enlace de destino del QR (${tipoDestino}): ${destino}`,
   );
 
   const respaldo = construirSimulado(ctx, destino, tipoDestino);
@@ -437,6 +451,12 @@ ${REGLAS_COMUNES_F}`;
   };
   // Nada de premios ni descuentos a cambio de reseñas (Google lo prohíbe).
   if (/descuento|regalo|gratis|premio|promoci|cup[oó]n/i.test(dato.mensajeWhatsapp)) dato.mensajeWhatsapp = respaldo.mensajeWhatsapp;
+  // El único enlace posible es el destino confirmado; sin destino, ninguno (solo el marcador).
+  const enlacesDelMensaje = dato.mensajeWhatsapp.match(/https?:\/\/\S+/gi) ?? [];
+  if (enlacesDelMensaje.some((u) => !destino || !u.startsWith(destino.slice(0, 40)))) dato.mensajeWhatsapp = respaldo.mensajeWhatsapp;
+  if (tipoDestino === 'pendiente' && !dato.mensajeWhatsapp.includes(MARCADOR_ENLACE)) dato.mensajeWhatsapp = `${dato.mensajeWhatsapp.trim()} ${MARCADOR_ENLACE}`;
+
+  if (tipoDestino === 'pendiente') return entregarSinFicha(ctx, dato, ia.fallo, ia.deIA);
 
   await ctx.avance('Dibujando tu QR y tarjeta…', 0.55);
 
@@ -459,10 +479,7 @@ ${REGLAS_COMUNES_F}`;
   );
   const tarjetaPdf = await construirTarjetaPdf(tarjetaPng, nombre);
 
-  const mensajeFinal =
-    tipoDestino !== 'temporal' && !dato.mensajeWhatsapp.includes(destino)
-      ? `${dato.mensajeWhatsapp.trim()}\n${destino}`
-      : dato.mensajeWhatsapp.trim();
+  const mensajeFinal = !dato.mensajeWhatsapp.includes(destino) ? `${dato.mensajeWhatsapp.trim()}\n${destino}` : dato.mensajeWhatsapp.trim();
 
   const textoArchivo = [
     `QR Y MENSAJE PARA PEDIR RESEÑAS — ${nombre.toUpperCase()}`,
@@ -471,9 +488,7 @@ ${REGLAS_COMUNES_F}`;
     `Enlace del QR: ${destino}`,
     tipoDestino === 'writereview'
       ? '(Lleva directo al cuadro de escribir reseña en Google)'
-      : tipoDestino === 'ficha'
-        ? '(Lleva a tu ficha en Google Maps; ahí tocan "Opiniones" → "Escribir una opinión")'
-        : '(Enlace temporal: en cuanto tengas tu ficha de Google, péganos la liga para actualizar el QR)',
+      : '(Lleva a tu ficha en Google Maps; ahí tocan "Opiniones" → "Escribir una opinión")',
     '',
     'MENSAJE LISTO PARA WHATSAPP:',
     mensajeFinal,
@@ -501,14 +516,7 @@ ${REGLAS_COMUNES_F}`;
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
 
-  if (tipoDestino === 'temporal') {
-    vista.push({
-      tipo: 'aviso',
-      tono: 'riesgo',
-      texto:
-        'Todavía no encontré tu ficha de Google, así que este QR por ahora solo busca tu nombre en Google y no lleva a dejar reseña. No lo imprimas todavía: primero crea tu ficha (te la dejé lista en "Tu ficha de Google") y pégame su enlace aquí; en ese momento te rehago el QR y la tarjeta.',
-    });
-  } else if (tipoDestino === 'ficha') {
+  if (tipoDestino === 'ficha') {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
@@ -562,17 +570,6 @@ ${REGLAS_COMUNES_F}`;
     },
   );
 
-  const preguntas =
-    tipoDestino === 'temporal'
-      ? [
-          {
-            texto: 'Cuando tengas lista tu ficha de Google Maps, pégame aquí su enlace y te actualizo el QR y la tarjeta para que lleven directo a reseñas.',
-            botones: [{ valor: 'despues', texto: 'Te lo paso después' }],
-            pide: { tipo: 'dato' as const, texto: 'Enlace de tu ficha de Google Maps' },
-          },
-        ]
-      : undefined;
-
   await ctx.avance('Tu QR y tarjeta están listos', 1);
 
   return {
@@ -582,10 +579,106 @@ ${REGLAS_COMUNES_F}`;
     archivos: [archQr, archTarjetaPng, archTarjetaPdf, archTxt],
     miniatura,
     salidas: { descargar: true, conectar: 'no' },
-    preguntas,
     inspeccion: {
       rubrica:
         'QR real escaneable con el enlace confirmado (sin placeId inventado), mensaje cálido para WhatsApp sin ofrecer descuentos a cambio de reseñas, tarjeta imprimible con los colores del negocio en PNG y PDF.',
     },
   };
 };
+
+/**
+ * Sin ficha confirmada como suya: no hay QR (no queremos que sus clientes terminen reseñando otro lugar).
+ * Se entrega el mensaje para pedir reseñas, cómo sacar su enlace y la promesa clara de hacer el QR y la
+ * tarjeta en cuanto lo pegue en el chat.
+ */
+async function entregarSinFicha(ctx: ContextoConstruccion, dato: DatoQr, falloIA: boolean, deIA: boolean): Promise<ResultadoConstruccion> {
+  const base = datosBase(ctx);
+  const parecida = fichaSinConfirmar(ctx);
+  const mensaje = dato.mensajeWhatsapp.trim();
+  const pasos = [
+    {
+      titulo: 'Crea tu ficha de Google (o ábrela si ya tienes una)',
+      detalle: 'Te la dejé lista para copiar en «Tu ficha de Google», aquí mismo. Es gratis.',
+      enlace: { texto: 'Ir a Google Business', url: 'https://business.google.com/' },
+    },
+    {
+      titulo: 'Toca «Pedir opiniones»',
+      detalle: 'En tu perfil de negocio busca «Pedir opiniones» (a veces dice «Obtener más opiniones») y copia el enlace que te da Google.',
+    },
+    {
+      titulo: 'Pégame ese enlace aquí en el chat',
+      detalle: 'Con él te hago el código QR y la tarjeta para imprimir, con tus colores, y lo pongo en tu mensaje.',
+    },
+  ];
+
+  const textoArchivo = [
+    `CÓMO PEDIR RESEÑAS${base.tieneNombre ? ` — ${base.nombre.toUpperCase()}` : ''}`,
+    '='.repeat(56),
+    '',
+    'Todavía no tengo una ficha de Google confirmada como tuya, así que no armé un código QR: no quiero que tus clientes terminen reseñando otro lugar.',
+    '',
+    'CÓMO SACAR TU ENLACE PARA PEDIR RESEÑAS:',
+    ...pasos.map((p, i) => `${i + 1}. ${p.titulo} — ${p.detalle}${p.enlace ? ` (${p.enlace.url})` : ''}`),
+    '',
+    `MENSAJE LISTO PARA WHATSAPP (cambia ${MARCADOR_ENLACE} por tu enlace):`,
+    mensaje,
+    '',
+    'CUÁNDO PEDIRLA:',
+    dato.consejoCuandoPedir,
+    '',
+  ].join('\n');
+
+  await ctx.avance('Guardando tu mensaje…', 0.85);
+  const [archTxt, miniatura] = await Promise.all([
+    guardarArchivoTexto(ctx, 'como-pedir-resenas.txt', textoArchivo),
+    crearMiniaturaMarca(ctx, 'miniatura-qr-resenas.png', 'Pedir reseñas', 'Tu mensaje listo'),
+  ]);
+
+  const vista: BloqueVista[] = [];
+  if (falloIA) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  vista.push({
+    tipo: 'aviso',
+    tono: 'info',
+    texto:
+      'Todavía no tengo una ficha de Google confirmada como tuya, así que no armé un código QR: no quiero que tus clientes terminen reseñando otro lugar. En cuanto tengas tu ficha, pégame aquí tu enlace para pedir opiniones y te hago el QR y la tarjeta para imprimir.',
+  });
+  if (parecida) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: `En Google Maps vi una ficha con un nombre parecido (${describirFichaParecida(parecida)}), pero no coincide con tus datos, así que no la usé. Si sí es tuya, pégame su enlace y con ese te hago el QR.`,
+    });
+  }
+  vista.push(
+    { tipo: 'pasos', titulo: 'Cómo sacar tu enlace para pedir reseñas', pasos },
+    {
+      tipo: 'campos',
+      titulo: 'Tu mensaje para pedir reseñas',
+      campos: [
+        { etiqueta: `Mensaje para WhatsApp (cambia ${MARCADOR_ENLACE} por tu enlace)`, valor: mensaje, copiable: true },
+        { etiqueta: 'Cuándo pedirla', valor: dato.consejoCuandoPedir, copiable: false },
+      ],
+    },
+  );
+
+  await ctx.avance('Tu mensaje para pedir reseñas está listo', 1);
+  return {
+    titulo: 'Tu mensaje para pedir reseñas',
+    contenido: { ...dato, destino: null, tipoDestino: 'pendiente', mensajeFinal: mensaje, fichaParecidaSinConfirmar: parecida ? describirFichaParecida(parecida) : null, deIA },
+    vista,
+    archivos: [archTxt],
+    miniatura,
+    salidas: { descargar: true, conectar: 'no' },
+    preguntas: [
+      {
+        texto: 'Cuando tengas tu ficha de Google, pégame aquí tu enlace para pedir opiniones (o el de tu ficha en Google Maps) y te hago el QR y la tarjeta para imprimir.',
+        botones: [{ valor: 'despues', texto: 'Te lo paso después' }],
+        pide: { tipo: 'dato', texto: 'Tu enlace para pedir opiniones en Google (o el de tu ficha de Maps)' },
+      },
+    ],
+    inspeccion: {
+      rubrica:
+        'Sin ficha de Google confirmada como suya NO debe haber código QR ni enlace a otro lugar (ni a una ficha parecida ni a una búsqueda de su nombre): mensaje cálido con el marcador para su enlace, pasos claros para sacar su enlace de "Pedir opiniones", sin ofrecer descuentos a cambio de reseñas. Español de México de tú, sin tecnicismos.',
+    },
+  };
+}

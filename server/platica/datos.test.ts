@@ -15,9 +15,11 @@ import {
   redesDeTexto,
   revisarDatos,
   siNo,
+  sinRisasNiMuletillas,
   telefonoDeTexto,
   tipoYNombre,
 } from './datos';
+import { interpretar } from './reglas';
 
 describe('ciudad', () => {
   it('H-01: de "Estamos en Puebla, en la colonia La Paz" solo guarda Puebla', () => {
@@ -369,5 +371,35 @@ describe('B3 · más frases del dueño', () => {
     expect(ciudadDeFrase('Consultorio dental Sonrisas, en la colonia Del Valle de la CDMX')).toBe('Ciudad de México');
     expect(direccionDeTexto('Consultorio dental Sonrisas, en la colonia Del Valle de la CDMX', 'Ciudad de México')).toBe('Colonia Del Valle, Ciudad de México');
     expect(ciudadDeFrase('Vivo en la calle de la Paz')).toBeNull();
+  });
+});
+
+describe('B3 · risas y muletillas (prueba con IA real: "Más que nada a novias jaja…")', () => {
+  it('no llegan al giro, a lo que vende ni al público', () => {
+    expect(giroDeFrase('Vendo pasteles jaja, se llama Dulce Lupita')?.giro).toBe('Pasteles');
+    expect(giroDeFrase('Pues vendo pasteles para bodas jeje')?.giro).toBe('Pasteles para bodas');
+    expect(giroDeFrase('hago pasteles xd')?.queVende).toBe('Pasteles');
+    expect(limpiarGiro('Pasteles jaja')).toBe('Pasteles');
+    expect(limpiarGiro('jajaja')).toBeNull();
+    const r = revisarDatos(
+      { publico: 'Más que nada a novias jaja, a veces a empresas', queVende: 'Pues pasteles para bodas jaja', fuente: 'dueno' } as never,
+      { textosDueno: ['Más que nada a novias jaja, a veces a empresas', 'Pues pasteles para bodas jaja'], fuenteEsDueno: true, conAdjuntos: false },
+    );
+    expect(r.perfil).toMatchObject({ publico: 'Novias, a veces a empresas', queVende: 'Pasteles para bodas' });
+    expect(r.rechazos).toEqual([]);
+  });
+
+  it('con botón de cliente contestado a mano: cliente y público limpios', () => {
+    const x = interpretar('cliente', null, 'Más que nada a novias jaja, a veces a empresas para sus eventos');
+    expect(x?.negocio?.cliente).toBe('ambos');
+    expect(x?.perfil?.publico).toBe('Novias, a veces a empresas para sus eventos');
+  });
+
+  it('no toca palabras de verdad', () => {
+    expect(sinRisasNiMuletillas('Este es para novias')).toBe('Este es para novias');
+    expect(sinRisasNiMuletillas('Bueno y bonito')).toBe('Bueno y bonito');
+    expect(sinRisasNiMuletillas('Jajalpa y alrededores')).toBe('Jajalpa y alrededores');
+    expect(sinRisasNiMuletillas('Mira, a novias')).toBe('a novias');
+    expect(sinRisasNiMuletillas('La verdad es que a novias jeje')).toBe('a novias');
   });
 });

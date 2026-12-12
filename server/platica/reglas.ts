@@ -18,6 +18,8 @@ import {
   plano,
   redesDeTexto,
   siNo,
+  sinEmojis,
+  sinRisasNiMuletillas,
   telefonoDeTexto,
   textoSospechoso,
 } from './datos';
@@ -462,9 +464,8 @@ function porTexto(clave: ClavePendiente, libre: string): ParcheDatos | null {
 
 /** "A novias que se van a casar" → "Novias que se van a casar". null si solo dijo "a personas" o no se puede usar. */
 function publicoDeTexto(libre: string): string | null {
-  const t = libre
-    .trim()
-    .replace(/^(?:(?:pues|bueno|mmm+|este)[,\s]+)*/i, '')
+  // Sin emojis, risas ni muletillas ("Más que nada a novias jaja, …"): va tal cual a sus entregables.
+  const t = sinRisasNiMuletillas(sinEmojis(libre))
     .replace(/^(?:a|al|a\s+la|a\s+los|a\s+las)\s+/i, '')
     .replace(/[.!]+$/, '')
     .trim();

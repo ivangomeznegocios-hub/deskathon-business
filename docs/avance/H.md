@@ -1,7 +1,7 @@
 # Carril H · avance
-Actualizado: 20:28
+Actualizado: 20:48
 
-**Graves abiertos: 0 · Medios: 3 (1 de ellos solo sin llave) · Detalles: 12 · Arreglados: 21 · Última pasada completa: 17:24–17:39 (IA real: celular y panel) · 17:00 (IA simulada: celular y panel)**
+**Graves abiertos: 0 · Medios: 4 · Detalles: 12 · Arreglados: 25 · Última pasada completa: 20:28–20:43 (IA simulada: celular y panel) · 17:24–17:39 (IA real: celular y panel)**
 
 ## Tareas de segunda vuelta abiertas por H (16:10, viernes 11)
 - **T-15** · D2 · Landing, segunda vuelta — cuenta Igv · claude-opus-5-5 · max
@@ -19,6 +19,12 @@ seguir con lo de D2 y F2, así que H no abre ninguna tarea más.
 Los levanté otra vez a las 20:28 y repito la 4.ª pasada desde la plática.
 
 ## Ya funciona (visto con mis ojos; detalle en `docs/pruebas/hallazgos.md`)
+- 4.ª pasada (20:28–20:43, IA simulada, código de las 18:07): "Pastelería Doña Chela" desde la pantalla de inicio en
+  celular tocando como el dueño (frase, 6 respuestas, número de WhatsApp escrito, logo "No tengo todavía"), llamado,
+  hormiguero, escaneo de las 24 fichas en celular y en panel (sin nada roto, fuera de pantalla ni palabras prohibidas),
+  47 archivos revisados, página aprobada y publicada en mi servidor local, liga única. Nuevos: H-38, H-40 y H-41
+  (medios), H-39 y H-42 (detalles); H-19 quedó arreglado. Mi herramienta de toques fallaba con las últimas cámaras
+  (tocaba antes de que la pantalla se asentara); ya la corregí y no era del producto.
 - Celular 390 × 844 (IA simulada): inicio, plática, llamado, hormiguero, fichas, logo (elegir, Me gusta, Descárgalo,
   Después y Retomar), landing (vista previa, confirmación, publicar, página pública con menú y cotizador), mini-chat
   (asesor y foto), resumen (antes → ahora, orden de ataque, asesor), paquete ZIP (51 archivos), revisión mensual

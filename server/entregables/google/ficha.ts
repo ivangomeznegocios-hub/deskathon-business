@@ -9,12 +9,15 @@
  * - Teléfono: si en internet aparecen números distintos, se marca pendiente y se dice dónde está cada uno.
  * - Dirección: si solo sabemos la ciudad, se dice así (y cómo usar "zona de servicio").
  * - La IA solo redacta la descripción; si falla, se arma por código con los datos confirmados.
+ * - Solo se habla de "tu ficha" si está confirmada como suya (activo, enlace del dueño o lectura confirmada).
+ *   Si no, se entrega lista para crear; una ficha parecida que no coincide se menciona, nunca se da por suya.
  */
 import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
-import type { Constructora, ContextoConstruccion } from '../../tipos';
+import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, truncar, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
+import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar } from '../redes/fichaPropia';
 import { type DatosBase, categoriaGoogleSugerida, datosBase, telefonoDelDueno, telefonosLeidos } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
@@ -78,8 +81,10 @@ export const construirFichaGoogle: Constructora = async (ctx) => {
   await ctx.avance('Armando tu ficha de Google…', 0.2);
 
   const base = datosBase(ctx);
+  // `ctx.lecturas.google` ya viene solo si la ficha es suya (ver `conFichaPropia`).
   const g = ctx.lecturas.google;
-  const tieneFicha = Boolean(g || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si'));
+  const parecida = fichaSinConfirmar(ctx);
+  const tieneFicha = Boolean(g || enlacesMapsDelDueno(ctx).length > 0 || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si'));
   const fichaEnGris = ctx.camaras.some((c) => c.clave === 'visibilidad.ficha' && c.semaforo === 'gris');
   // Sin nombre (H-26) no hay nada que copiar en "Nombre": Google pide el nombre real y no se inventa.
   const nombre = g?.nombre?.trim() || (base.tieneNombre ? base.nombre : null);
@@ -109,7 +114,7 @@ ${REGLAS_COMUNES_F}`;
     `=== TU ENCARGO ===
 Qué hace, en corto: ${base.ofertaTitulo}${base.enCiudad}.
 Categoría principal que ya decidí: ${categoria}.
-${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.' : 'Todavía no tiene ficha en Google: la descripción es para crearla.'}`,
+${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.' : 'No tiene una ficha de Google confirmada como suya: la descripción es para crearla.'}`,
   );
 
   const respaldo = (): DatoFicha => ({ descripcion: descripcionPorCodigo(ctx, base), categoriasSecundarias: [] });
@@ -214,6 +219,9 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
   );
 
   const consejoFotos = consejoFotosDe(base);
+  const pasoCrear = parecida
+    ? 'Entra con tu correo de Gmail y escribe el nombre exacto de tu negocio. Si Google te sugiere una ficha que no es la tuya, elige «Agregar tu negocio» y crea la tuya.'
+    : 'Entra con tu correo de Gmail y escribe el nombre exacto de tu negocio.';
   const pasos = tieneFicha
     ? [
         { titulo: 'Abre tu perfil de negocio en Google', detalle: 'Entra con el correo de Gmail con el que administras tu ficha.', enlace: { texto: 'Ir a Google Business', url: 'https://business.google.com/' } },
@@ -221,14 +229,14 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
         { titulo: 'Completa lo pendiente y sube tus fotos', detalle: consejoFotos },
       ]
     : [
-        { titulo: 'Crea gratis tu perfil de negocio en Google', detalle: 'Entra con tu correo de Gmail y escribe el nombre exacto de tu negocio.', enlace: { texto: 'Crear mi ficha en Google', url: 'https://business.google.com/' } },
+        { titulo: 'Crea gratis tu perfil de negocio en Google', detalle: pasoCrear, enlace: { texto: 'Crear mi ficha en Google', url: 'https://business.google.com/' } },
         { titulo: 'Pega los campos de arriba', detalle: 'Categoría, descripción y servicios, tal cual te los dejé.' },
         { titulo: 'Verifica tu ficha cuando Google te lo pida', detalle: 'Google suele pedir un video corto de tu negocio o un código a tu teléfono. Eso solo lo puedes hacer tú y toma unos minutos.' },
         { titulo: 'Sube tus fotos reales', detalle: consejoFotos },
       ];
 
   const lineasTxt = [
-    `FICHA DE GOOGLE LISTA PARA COPIAR${nombre ? ` — ${nombre.toUpperCase()}` : ''}`,
+    `FICHA DE GOOGLE ${tieneFicha ? 'LISTA PARA COPIAR' : 'LISTA PARA CREAR'}${nombre ? ` — ${nombre.toUpperCase()}` : ''}`,
     '='.repeat(58),
     '',
     ...campos.map((c) => `${c.etiqueta}:\n${c.valor}\n`),
@@ -244,8 +252,20 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
-  if (fichaEnGris) {
-    vista.push({ tipo: 'aviso', tono: 'info', texto: 'No pude leer tu ficha de Google, así que la armé con lo que me contaste. Si ya tienes una, mándame una captura y la comparo.' });
+  if (parecida) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: `En Google Maps encontré una ficha con un nombre parecido (${describirFichaParecida(parecida)}), pero no coincide con tus datos, así que no la tomé como tuya ni usé su dirección, teléfono, horario ni reseñas. Te dejé la tuya lista para crear con lo que sí es tuyo. Si esa ficha sí es tuya, pégame su enlace aquí y la ajusto.`,
+    });
+  } else if (fichaEnGris) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: tieneFicha
+        ? 'No pude leer tu ficha de Google, así que la armé con lo que me contaste. Si me mandas una captura de tu ficha, la comparo.'
+        : 'No pude revisar Google Maps, así que la armé con lo que me contaste. Si ya tienes ficha, pégame su enlace o mándame una captura y la comparo.',
+    });
   }
   const sinReclamar = Boolean((g as (typeof g & { sinReclamar?: boolean }) | undefined)?.sinReclamar);
   if (sinReclamar) {
@@ -266,23 +286,31 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
           : `Quedaron pendientes ${unirListaEs(faltantes)}: no los tengo confirmados y no invento datos. En cuanto me pases esos datos, los agrego.`,
     });
   }
-  vista.push({ tipo: 'campos', titulo: 'Tu ficha lista para copiar', campos }, { tipo: 'pasos', titulo: tieneFicha ? 'Cómo actualizarla en Google' : 'Cómo crear tu ficha en Google', pasos });
+  vista.push(
+    { tipo: 'campos', titulo: tieneFicha ? 'Tu ficha lista para copiar' : 'Tu ficha lista para crear en Google', campos },
+    { tipo: 'pasos', titulo: tieneFicha ? 'Cómo actualizarla en Google' : 'Cómo crear tu ficha en Google', pasos },
+  );
 
-  const preguntas =
-    faltantes.length > 0
-      ? [
-          {
-            texto: `Para dejar tu ficha de Google completa, ¿me pasas ${unirListaEs(faltantes)}? Si prefieres, lo vemos después.`,
-            botones: [{ valor: 'despues', texto: 'Lo vemos después' }],
-            pide: { tipo: 'dato' as const, texto: `Escribe ${unirListaEs(faltantes)}` },
-          },
-        ]
-      : undefined;
+  const preguntas: NonNullable<ResultadoConstruccion['preguntas']> = [];
+  if (parecida) {
+    preguntas.push({
+      texto: `En Google Maps vi una ficha parecida (${describirFichaParecida(parecida)}), pero no coincide con tus datos. Si es tuya, pégame su enlace y la uso; si no, crea la tuya con lo que te dejé listo.`,
+      botones: [{ valor: 'despues', texto: 'No es mía / después' }],
+      pide: { tipo: 'dato', texto: 'Enlace de tu ficha de Google Maps (si ya tienes una)' },
+    });
+  }
+  if (faltantes.length > 0) {
+    preguntas.push({
+      texto: `Para dejar tu ficha de Google completa, ¿me pasas ${unirListaEs(faltantes)}? Si prefieres, lo vemos después.`,
+      botones: [{ valor: 'despues', texto: 'Lo vemos después' }],
+      pide: { tipo: 'dato', texto: `Escribe ${unirListaEs(faltantes)}` },
+    });
+  }
 
   await ctx.avance('Tu ficha de Google está lista', 1);
 
   return {
-    titulo: 'Tu ficha de Google lista',
+    titulo: tieneFicha ? 'Tu ficha de Google lista' : 'Tu ficha de Google, lista para crear',
     contenido: {
       nombreSugerido: nombre,
       categoriaPrincipal: categoria,
@@ -292,6 +320,7 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
       atributosSugeridos: [],
       consejoFotos,
       tieneFicha,
+      fichaParecidaSinConfirmar: parecida ? describirFichaParecida(parecida) : null,
       faltantes,
       deIA: ia.deIA,
     },
@@ -299,10 +328,10 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     archivos: [archivo],
     miniatura,
     salidas: { descargar: true, conectar: 'pronto' },
-    preguntas,
+    preguntas: preguntas.length > 0 ? preguntas : undefined,
     inspeccion: {
       rubrica:
-        'Nombre real sin relleno; categoría de Google correcta; descripción de 750 caracteres o menos, natural, sin enlaces, teléfonos ni promociones; servicios solo confirmados; horario, teléfono y dirección SOLO si están confirmados (si no, pendientes claros); números distintos marcados; pasos claros. Español de México de tú, sin tecnicismos.',
+        'Nunca afirma que ya tiene ficha si no está confirmada como suya (en ese caso va lista para crear); nada de una ficha parecida (ni su dirección, teléfono, horario o reseñas). Nombre real sin relleno; categoría de Google correcta; descripción de 750 caracteres o menos, natural, sin enlaces, teléfonos ni promociones; servicios solo confirmados; horario, teléfono y dirección SOLO si están confirmados (si no, pendientes claros); números distintos marcados; pasos claros. Español de México de tú, sin tecnicismos.',
     },
   };
 };

@@ -26,6 +26,7 @@ import {
   validarUrl,
 } from './seguridad';
 import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, queVendeComoNombre, tituloCorto, usuarioDeEnlace } from './textos';
+import { copiadoDeFichaAjena, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle } from './ubicacion';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -97,7 +98,11 @@ export function dibujarLigaUnica(
         ? `<div class="logo-svg" aria-hidden="true">${logoSvgLimpio}</div>`
         : `<div class="avatar avatar-monograma" aria-hidden="true">${escaparHtml(iniciales)}</div>`;
 
+  // Una liga guardada antes del candado de ubicación se corrige sola: sin "Cómo llegar" a una dirección
+  // que contradice la ciudad del dueño.
+  const ciudadDueno = negocio.ciudad ?? contenido.ciudad;
   const enlacesValidos = contenido.enlaces
+    .filter((e) => e.tipo !== 'google_maps' || revisarDireccion(e.descripcion, ciudadDueno).coincide !== 'no')
     .map((e) => ({ ...e, urlSegura: e.url.startsWith('/') ? propia(e.url) : validarUrl(e.url) }))
     .filter((e): e is EnlaceLigaUnica & { urlSegura: string } => Boolean(e.urlSegura));
 
@@ -263,7 +268,13 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
   }
   const confirmado = `${ctx.negocio.frase} ${queVende} ${ctx.kit.eslogan ?? ''} ${ciudad ?? ''}`;
   const seguro = (t: string | null | undefined, alterno: string | null) =>
-    t && t.trim() && !pareceInventado(t, confirmado, false) && (whatsapp || !/whats\s*app/i.test(t)) ? t.trim() : alterno;
+    t &&
+    t.trim() &&
+    !pareceInventado(t, confirmado, false) &&
+    (whatsapp || !/whats\s*app/i.test(t)) &&
+    !problemaDeUbicacion(t, { ciudad, direccion: null, telefonos: [whatsapp], horario: [], textoConfirmado: confirmado })
+      ? t.trim()
+      : alterno;
 
   // Ensambla SOLO enlaces reales y confirmados
   const enlaces: EnlaceLigaUnica[] = [];
@@ -314,16 +325,22 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     if (esRed && enlaces.length > antes) tiposVistos.add(a.tipo);
   }
 
-  if (ctx.lecturas.google?.url) {
+  // Google Maps solo si la ficha es suya (un nombre parecido no basta) y su dirección no contradice su ciudad.
+  const { ficha, ajena } = revisarFichaGoogle({ negocio: ctx.negocio, activos: ctx.activos, lecturas: ctx.lecturas, hilo: ctx.hilo });
+  const perfil = ctx.negocio.perfil;
+  const direccionPerfil = perfil.direccion && !copiadoDeFichaAjena('direccion', perfil.direccion, ajena) ? perfil.direccion.trim() : null;
+  const direccionCandidata = direccionPerfil || ficha?.direccion?.trim() || null;
+  const direccion = direccionCandidata && revisarDireccion(direccionCandidata, ctx.negocio.ciudad).coincide !== 'no' ? direccionCandidata : null;
+  if (ficha?.url && (direccion || !direccionCandidata)) {
     agregar({
       etiqueta: 'Cómo llegar (Google Maps)',
-      descripcion: ctx.negocio.perfil.direccion || ctx.lecturas.google.direccion || 'Ver ubicación y reseñas',
-      url: ctx.lecturas.google.url,
+      descripcion: direccion || 'Ver ubicación y reseñas',
+      url: ficha.url,
       tipo: 'google_maps',
     });
   }
 
-  const tel = ctx.negocio.perfil.telefono || ctx.lecturas.google?.telefono;
+  const tel = (perfil.telefono && !copiadoDeFichaAjena('telefono', perfil.telefono, ajena) ? perfil.telefono : null) || ficha?.telefono;
   if (tel) {
     agregar({ etiqueta: 'Llamar por teléfono', descripcion: formatearTelefonoVisible(tel), url: `tel:${tel.replace(/[^0-9+]/g, '')}`, tipo: 'telefono' });
   }

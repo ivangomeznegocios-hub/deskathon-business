@@ -17,3 +17,14 @@ export function datosABlob(url: string): Blob {
   }
   return new Blob([decodeURIComponent(datos)], { type: tipo });
 }
+
+/**
+ * H-42 · Ya publicada, la ficha enseña la dirección pública y no la del borrador. Solo se cambia la del mismo
+ * tipo ("/s/borrador/…" por "/s/tu-negocio"; "/l/borrador/…" por "/l/tu-negocio").
+ */
+export function rutaVigente(url: string, publicadoUrl?: string | null): string {
+  if (!publicadoUrl) return url;
+  const borrador = /^(?:https?:\/\/[^/]+)?\/([sl])\/borrador\//i.exec(url);
+  const publica = /^(?:https?:\/\/[^/]+)?\/([sl])\/[^/]+/i.exec(publicadoUrl);
+  return borrador && publica && borrador[1].toLowerCase() === publica[1].toLowerCase() ? publicadoUrl : url;
+}

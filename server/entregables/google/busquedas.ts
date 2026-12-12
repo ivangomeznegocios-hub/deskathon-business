@@ -31,14 +31,19 @@ function minus(t: string): string {
   return /^[A-ZÁÉÍÓÚÑ]{2,}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
 }
 
+/** Tiene ficha de Google confirmada como suya (`ctx.lecturas.google` ya llega solo si es suya). */
+function tieneFichaPropia(ctx: ContextoConstruccion): boolean {
+  return Boolean(ctx.lecturas.google) || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
+}
+
 function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
   const base = datosBase(ctx);
-  const tieneFicha = Boolean(ctx.lecturas.google) || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
+  const tieneFicha = tieneFichaPropia(ctx);
   const { categoria } = categoriaGoogleSugerida(ctx, base);
   const cat = minus(categoria);
   const en = base.enCiudad;
   const hallazgoGoogle = ctx.hallazgos.find((h) => /google|aparec|busc/i.test(h.resumen));
-  const estadoGiro = hallazgoGoogle ? truncar(hallazgoGoogle.resumen, 110) : tieneFicha ? 'Por comprobar: con tu ficha completa es más fácil salir.' : 'Hoy es difícil que salgas: todavía no tienes ficha en Google.';
+  const estadoGiro = hallazgoGoogle ? truncar(hallazgoGoogle.resumen, 110) : tieneFicha ? 'Por comprobar: con tu ficha completa es más fácil salir.' : 'Hoy es difícil que salgas sin tu ficha de Google.';
 
   const lista: DatoBusquedas['busquedas'] = [];
   // Sin nombre todavía no hay búsqueda por nombre (H-26): se agrega cuando el dueño lo elija.
@@ -129,7 +134,8 @@ ${REGLAS_COMUNES_F}`;
 
   const entrada = construirResumenDatos(
     ctx,
-    'Genera de 5 a 8 búsquedas objetivo y 2 a 4 frases listas para copiar en su página y ficha de Google.',
+    `Genera de 5 a 8 búsquedas objetivo y 2 a 4 frases listas para copiar en su página y ficha de Google.
+Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : 'no hay una confirmada como suya (no digas que ya tiene ficha ni que ya sale en Google Maps).'}`,
   );
 
   const respaldo = construirSimulado(ctx);

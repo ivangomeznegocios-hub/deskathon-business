@@ -11,11 +11,13 @@ import { urlCorta } from '../../ui/formato';
 import { IconoExterno } from '../../ui/iconos';
 import { TituloBloque, type B } from './basicos';
 import { direccionCompleta } from '../descargas';
+import { rutaVigente } from '../datos';
 
-export function BloqueSitio({ b }: { b: B<'sitio'> }) {
+export function BloqueSitio({ b, publicadoUrl }: { b: B<'sitio'>; publicadoUrl?: string | null }) {
   const lienzo = useRef<HTMLDivElement>(null);
   const [sinVista, setSinVista] = useState(false);
-  const url = urlPropia(b.url);
+  const ruta = rutaVigente(b.url, publicadoUrl);
+  const url = urlPropia(ruta);
   const alto = Math.max(320, Math.min(b.alto ?? 560, 900));
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export function BloqueSitio({ b }: { b: B<'sitio'> }) {
   }, [url]);
 
   const abrir = () => plataforma.abrirEnlace(url);
-  const direccion = /^https?:\/\//i.test(b.url) ? urlCorta(b.url, 40) : urlCorta(direccionCompleta(b.url), 40);
+  const direccion = /^https?:\/\//i.test(ruta) ? urlCorta(ruta, 40) : urlCorta(direccionCompleta(ruta), 40);
 
   return (
     <section className="bloque bloque-sitio">

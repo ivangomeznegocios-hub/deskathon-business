@@ -177,7 +177,10 @@ La Inspectora (carril B) es lo que más pesa en tiempo y costo, no Marca.
   `--aprobar` aprueba el logo sin elegir opción. Por eso en mis recorridos el manual y las plantillas no se armaron
   dentro del producto; los revisé con el arnés y las pruebas. Pedido 20:34.
 - Ver la ficha dentro de la interfaz en 390×844 y 1100×720: el panel de vista previa no da capturas; lo recorrí por el
-  servidor (puerto 8786) y revisé los archivos que entrega.
+  servidor (puerto 8786) y revisé los archivos que entrega. A las 20:45 la máquina tenía 0.8 GB libres, así que no
+  levanté servidores para no provocar otro bloqueo. Si alguien con capturas lo recorre: el manual sin nombre debe salir
+  como "Tu manual, en cuanto tenga nombre" con un aviso y sin botón de descargar (es a propósito).
+- No tengo servidores prendidos (8786 y 5187 libres).
 - El PDF del manual lo reviso por su vista PNG (mismo diseño); no hay programa para pasar PDF a imagen aquí.
 
 ## Decisiones (para D2, F2, A2 y coordinador)

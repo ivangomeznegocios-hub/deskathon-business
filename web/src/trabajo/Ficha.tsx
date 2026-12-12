@@ -238,6 +238,7 @@ function TuSolucion({ camara, entregable, companeras, negocio }: PropsSolucion) 
           contexto={{
             negocio,
             alElegir: puedeElegir ? (opcion) => void acciones.accionEntregable(entregable.id, { accion: 'elegir', opcion }) : undefined,
+            publicadoUrl: entregable.estado === 'publicado' ? entregable.publicadoUrl : null,
           }}
         />
         <Version entregable={entregable} />

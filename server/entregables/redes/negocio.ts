@@ -8,6 +8,7 @@
  */
 import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { CONTEXTOS_SIN_NOMBRE, enlaceWhatsapp, formatearTelefonoMx, urlPrincipalNegocio } from './comun';
+import { conFichaPropia } from './fichaPropia';
 
 export type Arquetipo = 'comida' | 'belleza' | 'salud' | 'servicio' | 'educacion' | 'a_pedido' | 'tienda' | 'empresas' | 'general';
 
@@ -396,6 +397,15 @@ export function conNombreSeguro(fn: Constructora, opciones: { aviso?: boolean } 
     }
     return res;
   };
+}
+
+/**
+ * Lo que usan los `index.ts` del carril F: primero quita la ficha de Google que no es del dueño (con su
+ * lugar, reseñas, dirección, teléfono y horario) y luego resuelve el nombre provisional si no tiene nombre.
+ * El orden importa: sin nombre, el de una ficha ajena no debe tomarse como el suyo.
+ */
+export function conDatosSeguros(fn: Constructora, opciones: { aviso?: boolean } = {}): Constructora {
+  return conFichaPropia(conNombreSeguro(fn, opciones));
 }
 
 export function datosBase(ctx: ContextoConstruccion): DatosBase {

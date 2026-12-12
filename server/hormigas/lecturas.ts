@@ -9,10 +9,11 @@ import { kitNeutro, mezclarKit } from '../nucleo/kit';
 import { normalizarUrl } from '../nucleo/evidencia';
 import type { KitMarca, LecturaPerfil, PerfilNegocio } from '../tipos';
 import { buscarFichas, fichaCoincide, hayApify, leerPerfilConMotivo, type LecturaFichaAmplia, type LecturaPerfilAmplia, type RedApify } from '../herramientas/apify';
+import { lugarDeFicha } from '../herramientas/lugares';
 import { clasificarRed, leerPagina, type LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope, fechaCorta, rastro } from '../herramientas/red';
-import { formatoTelefono, parecido, telefonoMx } from '../herramientas/texto';
-import type { Revision } from './comun';
+import { formatoTelefono, parecido, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
+import { nombreReal, type Revision } from './comun';
 
 const FRESCO_MS = 6 * 3_600_000;
 /** Si hoy no se puede volver a leer, una lectura de hasta 7 días sirve (y se dice de cuándo es). */
@@ -27,6 +28,24 @@ function misma(a: string | null | undefined, b: string | null | undefined): bool
   const x = a ? normalizarUrl(a) : null;
   const y = b ? normalizarUrl(b) : null;
   return !!x && x === y;
+}
+
+/** Identificador de una ficha en su enlace de Google Maps (cid, place_id o ftid). */
+export function idDeFicha(u: string | null | undefined): string | null {
+  if (!u) return null;
+  const m = /[?&]cid=(\d+)/i.exec(u) ?? /query_place_id=([\w-]+)/i.exec(u) ?? /place_id[:=]([\w-]+)/i.exec(u) ?? /[?&]ftid=(0x[\da-f]+:0x[\da-f]+)/i.exec(u) ?? /!1s(0x[\da-f]+:0x[\da-f]+)/i.exec(u);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/**
+ * ¿Dos enlaces de Google Maps son la misma ficha? Por su identificador; si no traen, por su ruta completa (dos
+ * enlaces que solo cambian en "?cid=…" no son la misma ficha aunque su ruta sea igual).
+ */
+export function mismaFicha(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = idDeFicha(a);
+  const y = idDeFicha(b);
+  if (x || y) return !!x && x === y;
+  return misma(a, b) && /\/.+/.test(normalizarUrl(a ?? '') ?? '') && !/google\.[a-z.]+\/maps\/search$/.test(normalizarUrl(a ?? '') ?? '');
 }
 
 /** Activos que salieron de un enlace que el dueño pegó en el chat de esta hormiguita. */
@@ -49,7 +68,8 @@ export function enlacesDelHilo(r: Revision): Activo[] {
       const tipo: TipoActivo | null = red && ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'x', 'pinterest'].includes(red.red) ? (red.red as TipoActivo) : /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|g\.page\//i.test(url) ? 'google_maps' : null;
       if (!tipo) continue;
       const limpia = red?.url ?? url;
-      if (res.some((a) => a.url === limpia) || r.ctx.activos.some((a) => misma(a.url, limpia))) continue;
+      const igual = (a: Activo) => (tipo === 'google_maps' ? a.tipo === 'google_maps' && (a.url === limpia || mismaFicha(a.url, limpia)) : misma(a.url, limpia));
+      if (res.some((a) => a.url === limpia) || r.ctx.activos.some(igual)) continue;
       const a: Activo = { id: `hilo-${res.length + 1}`, tipo, url: limpia, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null };
       DEL_HILO.add(a);
       res.push(a);
@@ -249,6 +269,17 @@ export async function asegurarRed(r: Revision, red: RedApify, o: { sitio?: Promi
   return { red, activo, lectura: l, motivo: null };
 }
 
+/**
+ * La lectura guardada de una red, solo si sigue siendo de un perfil suyo (confirmado, pegado en su chat o enlazado
+ * desde su página) o salió de su propia captura. Lo que no, no se usa como suyo.
+ */
+export function lecturaRedVigente(r: Revision, red: RedApify): LecturaPerfilAmplia | null {
+  const l = r.ctx.lecturas[red] as LecturaPerfilAmplia | undefined;
+  if (!l) return null;
+  if (l.comoSeLeyo === 'captura') return l;
+  return activosDe(r, red).some((a) => misma(a.url, l.url)) ? l : null;
+}
+
 function registrarPerfil(r: Revision, l: LecturaPerfil): void {
   if (l.comoSeLeyo === 'captura') return;
   r.leida(l.url, l.nombre);
@@ -293,23 +324,176 @@ export interface FichaLeida {
   busqueda: string | null;
 }
 
+/** Claves de lecturas propias del carril C (aparte de las del contrato). */
+const DESCARTADAS = 'fichasDescartadas';
+const ORIGEN = 'origenPerfil';
+
+type CampoPerfil = 'telefono' | 'direccion' | 'horario' | 'correo';
+
+/** De dónde salió cada dato que las revisoras completaron en su perfil ("ficha", "sitio", "facebook"). */
+function origenPerfil(r: Revision): Partial<Record<CampoPerfil, string>> {
+  const o = r.ctx.lecturas[ORIGEN];
+  return o && typeof o === 'object' ? { ...(o as Partial<Record<CampoPerfil, string>>) } : {};
+}
+
+/** Cómo reconocer una ficha aunque cambie la dirección con que se abrió. */
+function clavesFicha(f: LecturaFichaAmplia): string[] {
+  return [f.placeId ? `place:${f.placeId}` : null, f.cid ? `cid:${f.cid}` : null, f.url ? `url:${normalizarUrl(f.url) ?? f.url}` : null].filter((x): x is string => !!x);
+}
+
+function descartada(r: Revision, f: LecturaFichaAmplia): boolean {
+  const lista = r.ctx.lecturas[DESCARTADAS];
+  if (!Array.isArray(lista)) return false;
+  return clavesFicha(f).some((k) => lista.includes(k));
+}
+
+export interface DatosConfirmados {
+  nombre: string | null;
+  /** Su WhatsApp, lo de su página confirmada y lo de sus perfiles confirmados. */
+  telefonos: string[];
+  /** El teléfono de su perfil, aparte: si se copió de una ficha de Google no sirve para confirmar otra. */
+  telefonoPerfil: string | null;
+  /** Su página y sus perfiles confirmados (una ficha que enlaza a ellos es suya). */
+  sitios: string[];
+}
+
+/**
+ * Lo que SÍ sabemos que es del negocio, para confirmar una ficha que se encontró buscando: su WhatsApp, su
+ * página confirmada (teléfonos, WhatsApp, dirección web) y sus perfiles confirmados. Nunca lo que salió de otra
+ * ficha de Google (sería confirmarla consigo misma).
+ */
+export function datosConfirmados(r: Revision, o: { telefonos?: (string | null | undefined)[]; sitios?: (string | null | undefined)[] } = {}): DatosConfirmados {
+  const n = r.ctx.negocio;
+  const sitio = sitioDeLaCorrida.get(r) ?? null;
+  const s = sitio?.abre ? sitio : null;
+  const perfiles = (['instagram', 'facebook', 'tiktok'] as const).map((red) => lecturaRedVigente(r, red)).filter((x): x is LecturaPerfilAmplia => !!x && x.comoSeLeyo !== 'captura');
+  const telefonos = [
+    n.whatsapp,
+    ...(o.telefonos ?? []),
+    s?.datosNegocio?.telefono,
+    ...(s?.telefonos ?? []),
+    ...(s?.enlacesWhatsapp ?? []),
+    s?.whatsapp,
+    ...perfiles.flatMap((p) => [p.telefono, ...telefonosEnTexto(p.descripcion ?? '')]),
+  ]
+    .map((t) => (typeof t === 'string' ? (telefonoMx(t) ?? (/wa\.me|whatsapp/i.test(t) ? telefonoMx(t.replace(/\D/g, '')) : null)) : null))
+    .filter((x): x is string => !!x);
+  // El teléfono del perfil no confirma si salió de una ficha de Google (antes del 11 dic se copiaba de fichas que
+  // solo se parecían por nombre): ni si así quedó anotado, ni si es igual al de una ficha que se encontró buscando.
+  const telPerfil = telefonoMx(n.perfil.telefono);
+  const g = r.ctx.lecturas.google as LecturaFichaAmplia | undefined;
+  const origen = origenPerfil(r).telefono;
+  const copiado = origen === 'ficha' || (!origen && !!g?.busqueda && telefonoMx(g.telefono) === telPerfil);
+  const sitios = [
+    ...activosDe(r, ['sitio', 'instagram', 'facebook', 'tiktok', 'youtube', 'linkedin']).map((a) => a.url),
+    s ? (s.urlFinal ?? s.url) : null,
+    ...(o.sitios ?? []),
+  ].filter((x): x is string => !!x);
+  return { nombre: nombreReal(r), telefonos: [...new Set(telefonos)], telefonoPerfil: copiado ? null : telPerfil, sitios: [...new Set(sitios)] };
+}
+
+/**
+ * ¿Una ficha encontrada buscando es suya? Solo si coincide su teléfono o su página con datos confirmados. Si solo
+ * coincide con el teléfono de su perfil y la ficha es de otro estado (o ya se había descartado), no basta: ese
+ * teléfono pudo copiarse de ella.
+ */
+export function confirmarFicha(r: Revision, f: LecturaFichaAmplia, d: DatosConfirmados): { suya: boolean; por: string[] } {
+  const firme = fichaCoincide(f, { nombre: d.nombre, telefonos: d.telefonos, sitios: d.sitios });
+  if (firme.coincide) return { suya: true, por: firme.por };
+  if (!d.telefonoPerfil) return { suya: false, por: firme.por };
+  const conPerfil = fichaCoincide(f, { telefonos: [d.telefonoPerfil] });
+  if (!conPerfil.coincide || descartada(r, f) || lugarDeFicha(f, r.ctx.negocio.ciudad).otroEstado === true) return { suya: false, por: firme.por };
+  return { suya: true, por: [...new Set(['teléfono', ...firme.por])] };
+}
+
+/** Qué hacer con la ficha que ya estaba guardada. */
+type FichaGuardada = { que: 'usar'; por: string[] } | { que: 'releer' } | { que: 'descartar'; motivo: string };
+
+function revisarFichaGuardada(r: Revision, previa: LecturaFichaAmplia, activo: Activo | null, d: DatosConfirmados): FichaGuardada {
+  if (previa.comoSeLeyo === 'captura') return { que: 'usar', por: previa.confirmadaPor ?? ['tu captura'] };
+  if (activo) {
+    const id = idDeFicha(activo.url);
+    const esLaSuya = mismaFicha(previa.abiertaDesde, activo.url) || mismaFicha(previa.url, activo.url) || (!!id && [previa.placeId, previa.cid].some((x) => !!x && x.toLowerCase() === id));
+    if (esLaSuya) return { que: 'usar', por: previa.confirmadaPor ?? ['enlace del dueño'] };
+    // Una que se encontró buscando y no es la de su enlace ya no se usa (aunque hoy no se pueda abrir la suya).
+    return previa.busqueda ? { que: 'descartar', motivo: 'no es la ficha de tu enlace' } : { que: 'releer' };
+  }
+  // Se abrió con un enlace (de su página) y no buscando: sigue valiendo.
+  if (!previa.busqueda) return { que: 'usar', por: previa.confirmadaPor ?? ['su página la enlaza'] };
+  const c = confirmarFicha(r, previa, d);
+  return c.suya ? { que: 'usar', por: c.por.filter((x) => x !== 'nombre') } : { que: 'descartar', motivo: 'ni tu teléfono ni tu página coinciden' };
+}
+
+/**
+ * La ficha guardada, solo si es suya (para las ramas que no leen Google Maps, como Marca). Las que se tomaron solo
+ * por el nombre no cuentan.
+ */
+export function fichaGuardadaSuya(r: Revision): LecturaFichaAmplia | null {
+  const previa = r.ctx.lecturas.google as LecturaFichaAmplia | undefined;
+  if (!previa) return null;
+  const v = revisarFichaGuardada(r, previa, activosDe(r, 'google_maps')[0] ?? null, datosConfirmados(r));
+  if (v.que !== 'usar') return null;
+  previa.confirmadaPor = v.por;
+  return previa;
+}
+
+/**
+ * Una ficha que se había tomado como suya y no lo es: se borra de las lecturas (para que nadie la use), se anota
+ * para no volver a confirmarla con el teléfono del perfil, y se quita del perfil lo que se copió de ella.
+ */
+async function descartarFicha(r: Revision, f: LecturaFichaAmplia, motivo: string): Promise<void> {
+  r.nota(`Google Maps: la ficha guardada "${f.nombre ?? 'sin nombre'}" (${f.direccion ?? 'sin dirección'}) no es tuya (${motivo}): ya no la uso.`);
+  await r.guardarLectura('google', undefined);
+  const antes = r.ctx.lecturas[DESCARTADAS];
+  const lista = Array.isArray(antes) ? antes.filter((x): x is string => typeof x === 'string') : [];
+  for (const k of clavesFicha(f)) if (!lista.includes(k)) lista.push(k);
+  await r.guardarLectura(DESCARTADAS, lista.slice(-30));
+  // Del perfil, solo lo que se copió de ella (nunca lo que dijo el dueño).
+  const p = r.ctx.negocio.perfil;
+  const origen = origenPerfil(r);
+  const parche: Partial<Record<CampoPerfil, null>> = {};
+  if (p.direccion && f.direccion && (origen.direccion === 'ficha' || p.direccion.trim() === f.direccion.trim())) parche.direccion = null;
+  if (p.horario && f.horario?.length && (origen.horario === 'ficha' || p.horario === f.horario.join('; '))) parche.horario = null;
+  if (p.telefono && telefonoMx(p.telefono) && telefonoMx(p.telefono) === telefonoMx(f.telefono) && (origen.telefono === 'ficha' || lugarDeFicha(f, r.ctx.negocio.ciudad).otroEstado === true)) parche.telefono = null;
+  const campos = Object.keys(parche) as CampoPerfil[];
+  if (campos.length === 0) return;
+  await r.guardarPerfil(parche as unknown as Partial<PerfilNegocio>);
+  for (const c of campos) delete origen[c];
+  await r.guardarLectura(ORIGEN, origen);
+  r.nota(`Perfil: quité ${campos.join(', ')}, que se habían copiado de esa ficha.`);
+}
+
 export async function asegurarFicha(
   r: Revision,
-  o: { buscar: boolean; telefonos?: (string | null | undefined)[]; sitios?: (string | null | undefined)[]; desdeSitio?: string[] },
+  o: {
+    buscar: boolean;
+    telefonos?: (string | null | undefined)[];
+    sitios?: (string | null | undefined)[];
+    desdeSitio?: string[];
+    /** Lecturas que conviene esperar antes de confirmar una ficha encontrada buscando (sus perfiles, con su teléfono). */
+    antesDeConfirmar?: Promise<unknown>;
+  },
 ): Promise<FichaLeida> {
   const activo = activosDe(r, 'google_maps')[0] ?? null;
-  const previa = r.ctx.lecturas.google as LecturaFichaAmplia | undefined;
   const vacia: FichaLeida = { activo, ficha: null, como: null, coincidePor: [], dudosas: [], motivo: null, busqueda: null };
-  if (previa && fresca(previa.leidoEn) && (!activo || misma(previa.url, activo.url) || previa.comoSeLeyo === 'captura')) {
-    if (previa.comoSeLeyo !== 'captura') r.leida(previa.url, previa.nombre);
-    r.nota('Google Maps: uso la lectura de hace un rato.');
-    return { ...vacia, ficha: previa, como: activo ? 'enlace' : 'busqueda', busqueda: previa.busqueda ?? null };
+  let datos = datosConfirmados(r, { telefonos: o.telefonos, sitios: o.sitios });
+  const previa = r.ctx.lecturas.google as LecturaFichaAmplia | undefined;
+  if (previa) {
+    const v = revisarFichaGuardada(r, previa, activo, datos);
+    if (v.que === 'descartar') await descartarFicha(r, previa, v.motivo);
+    else if (v.que === 'usar' && fresca(previa.leidoEn)) {
+      previa.confirmadaPor = v.por;
+      if (previa.comoSeLeyo !== 'captura') r.leida(previa.url, previa.nombre);
+      r.nota('Google Maps: uso la lectura de hace un rato.');
+      return { ...vacia, ficha: previa, como: previa.busqueda ? 'busqueda' : 'enlace', coincidePor: previa.busqueda ? v.por : [], busqueda: previa.busqueda ?? null };
+    }
   }
   if (!hayApify()) {
     r.nota('Google Maps: hoy no tengo con qué leer tu ficha por mi cuenta.');
     return { ...vacia, motivo: 'Hoy no pude leer Google Maps por mi cuenta.' };
   }
   const n = r.ctx.negocio;
+  const nombre = nombreReal(r);
   if (activo) {
     await r.avance('Abriendo tu ficha de Google…');
     const res = await conTope(buscarFichas({ url: activo.url }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 1 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
@@ -318,25 +502,25 @@ export async function asegurarFicha(
       r.nota(`Google Maps (${activo.url}): no se pudo leer (${res.motivo}).`);
       return { ...vacia, motivo: res.motivo };
     }
+    f.confirmadaPor = [esDelHilo(activo) ? 'el enlace que pegaste' : 'enlace del dueño'];
+    f.abiertaDesde = activo.url;
     r.leida(f.url, f.nombre);
     r.leida(activo.url, f.nombre);
     await r.guardarLectura('google', f);
     r.nota(`Google Maps: ficha "${f.nombre}" leída. ${f.calificacion ?? '?'} ★ con ${f.totalResenas ?? '?'} reseñas; ${f.resenas.length} reseñas recientes leídas.`);
     return { ...vacia, ficha: f, como: 'enlace' };
   }
-  const datosNegocio = {
-    nombre: n.nombre,
-    telefonos: [r.ctx.negocio.perfil.telefono, r.ctx.negocio.whatsapp, ...(o.telefonos ?? [])],
-    sitios: [...activosDe(r, 'sitio').map((a) => a.url), ...(o.sitios ?? [])],
-  };
-  // Su propia página enlaza a Google Maps: se abre ese enlace y se confirma que la ficha coincide con sus datos.
+  // Su propia página enlaza a Google Maps: se abre ese enlace y se confirma que la ficha es la suya (su página la
+  // presenta como suya; además debe coincidir con su nombre, su teléfono o su página).
   const enlaceSitio = (o.desdeSitio ?? []).find((u) => !/\/maps\/embed|output=embed/i.test(u)) ?? null;
   if (enlaceSitio) {
     await r.avance('Abriendo tu ficha de Google…');
     const res = await conTope(buscarFichas({ url: enlaceSitio }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 1 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
     const f = res.fichas[0] ?? null;
-    const c = f ? fichaCoincide(f, datosNegocio) : null;
-    if (f && c?.coincide) {
+    const c = f ? fichaCoincide(f, { nombre, telefonos: [...datos.telefonos, datos.telefonoPerfil], sitios: datos.sitios }) : null;
+    if (f && c && (c.coincide || c.por.includes('nombre'))) {
+      f.confirmadaPor = ['su página la enlaza', ...c.por];
+      f.abiertaDesde = enlaceSitio;
       r.leida(f.url, f.nombre);
       await r.guardarLectura('google', f);
       r.nota(`Google Maps: abrí el enlace de tu página y la ficha "${f.nombre}" coincide por ${c.por.join(' y ')}.`);
@@ -344,27 +528,37 @@ export async function asegurarFicha(
     }
     if (f) r.nota(`Google Maps: el enlace de tu página lleva a "${f.nombre}", pero no coincide con tus datos.`);
   }
-  if (!o.buscar || !n.nombre) return { ...vacia, motivo: 'No hay una ficha de Google confirmada como tuya.' };
-  const busqueda = [n.nombre, n.ciudad].filter(Boolean).join(' ');
+  if (!o.buscar || !nombre) return { ...vacia, motivo: 'No hay una ficha de Google confirmada como tuya.' };
+  const busqueda = [nombre, n.ciudad].filter(Boolean).join(' ');
   await r.avance('Buscándote en Google Maps…');
-  const res = await conTope(buscarFichas({ nombre: n.nombre, ciudad: n.ciudad }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 2 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
+  const res = await conTope(buscarFichas({ nombre, ciudad: n.ciudad }, { tiempoMs: tiempoLectura(r, 85_000), cuantas: 2 }), tiempoLectura(r, 90_000), { fichas: [], motivo: 'El lector tardó demasiado.' });
   if (res.fichas.length === 0) {
     r.nota(`Google Maps: busqué "${busqueda}" y ${res.motivo ?? 'no encontré fichas'}.`);
     // Solo es "no existe" si la búsqueda sí corrió; si el lector falló, no sabemos.
     const corrio = !!res.motivo && res.motivo.startsWith('No encontré');
     return { ...vacia, busqueda: corrio ? busqueda : null, motivo: res.motivo };
   }
-  for (const f of res.fichas) {
-    const c = fichaCoincide(f, datosNegocio);
-    if (c.coincide) {
-      r.leida(f.url, f.nombre);
-      await r.guardarLectura('google', f);
-      r.nota(`Google Maps: encontré "${f.nombre}" al buscar "${busqueda}" y coincide por ${c.por.join(' y ')}.`);
-      return { ...vacia, ficha: f, como: 'busqueda', coincidePor: c.por, busqueda };
-    }
+  // Sus perfiles pueden traer el teléfono que confirma la ficha: se esperan un poco (casi siempre ya terminaron).
+  if (o.antesDeConfirmar) {
+    await conTope(o.antesDeConfirmar.catch(() => undefined), Math.max(0, Math.min(30_000, r.ctx.quedaMs() - 100_000)), undefined);
+    datos = datosConfirmados(r, { telefonos: o.telefonos, sitios: o.sitios });
   }
-  for (const f of res.fichas) r.leida(f.url, f.nombre);
-  r.nota(`Google Maps: al buscar "${busqueda}" salieron fichas que no pude confirmar como tuyas: ${res.fichas.map((f) => `"${f.nombre}"`).join(', ')}.`);
+  for (const f of res.fichas) {
+    const c = confirmarFicha(r, f, datos);
+    if (!c.suya) continue;
+    const por = c.por.filter((x) => x !== 'nombre');
+    f.confirmadaPor = por;
+    r.leida(f.url, f.nombre);
+    await r.guardarLectura('google', f);
+    r.nota(`Google Maps: encontré "${f.nombre}" al buscar "${busqueda}" y coincide por ${por.join(' y ')}.`);
+    return { ...vacia, ficha: f, como: 'busqueda', coincidePor: por, busqueda };
+  }
+  // Ninguna se puede confirmar: no se guarda, no llena su perfil y no se califica como suya; se le pregunta.
+  r.nota(
+    `Google Maps: al buscar "${busqueda}" salieron fichas que no puedo confirmar como tuyas (ni tu teléfono ni tu página coinciden; un nombre parecido no basta): ${res.fichas
+      .map((f) => `"${f.nombre}" (${lugarDeFicha(f, n.ciudad).donde ?? f.direccion ?? 'sin dirección'})`)
+      .join(', ')}. No las tomo como tuyas.`,
+  );
   return { ...vacia, dudosas: res.fichas, busqueda };
 }
 
@@ -391,33 +585,57 @@ export function marcaDetectada(nombre: string | null, sitio: LecturaPaginaAmplia
   );
 }
 
-/** Llena lo que falte del perfil con lo leído de fuentes confirmadas. Nunca pisa lo que ya había. */
+/**
+ * Llena lo que falte del perfil con lo leído de fuentes CONFIRMADAS: su página confirmada, sus perfiles
+ * confirmados (no capturas) y una ficha de Google confirmada como suya (por su enlace, por su página o por
+ * coincidir su teléfono o su página; nunca una que solo se parece por nombre). Nunca pisa lo que ya había, y anota
+ * de dónde salió cada dato (`origenPerfil`) para no usarlo después como si lo hubiera dicho el dueño.
+ */
 export async function completarPerfil(
   r: Revision,
   l: { sitio?: LecturaPaginaAmplia | null; ficha?: LecturaFichaAmplia | null; redes?: (LecturaPerfilAmplia | null)[] },
 ): Promise<void> {
   const p: PerfilNegocio = r.ctx.negocio.perfil;
   const parche: Partial<PerfilNegocio> = {};
-  const redes = (l.redes ?? []).filter((x): x is LecturaPerfilAmplia => !!x && x.comoSeLeyo !== 'captura');
-  const sitio = l.sitio?.abre ? l.sitio : null;
-  const ficha = l.ficha ?? null;
+  const origen = origenPerfil(r);
+  // Solo perfiles suyos (los que se leyeron hoy de un activo suyo o siguen siéndolo); nunca una captura.
+  const redes = (l.redes ?? []).filter((x): x is LecturaPerfilAmplia => !!x && x.comoSeLeyo !== 'captura' && activosDe(r, x.red as TipoActivo).some((a) => misma(a.url, x.url)));
+  const sitio = l.sitio?.abre && activosDe(r, 'sitio').length ? l.sitio : null;
+  const ficha = l.ficha && l.ficha.comoSeLeyo !== 'captura' && l.ficha.confirmadaPor?.length ? l.ficha : null;
+  if (l.ficha && !ficha) r.nota('Perfil: no tomo datos de una ficha de Google que no está confirmada como tuya.');
   const fb = redes.find((x) => x.red === 'facebook') ?? null;
+  const primero = (opciones: [string | null | undefined, string][]): [string, string] | null => {
+    const x = opciones.find(([v]) => !!v?.trim());
+    return x ? [x[0]!.trim(), x[1]] : null;
+  };
 
   if (!p.telefono) {
-    const t = telefonoMx(ficha?.telefono) ?? telefonoMx(sitio?.datosNegocio?.telefono) ?? telefonoMx(sitio?.telefonos[0]) ?? telefonoMx(fb?.telefono);
-    if (t) parche.telefono = formatoTelefono(t);
+    const t = primero([[telefonoMx(ficha?.telefono), 'ficha'], [telefonoMx(sitio?.datosNegocio?.telefono), 'sitio'], [telefonoMx(sitio?.telefonos[0]), 'sitio'], [telefonoMx(fb?.telefono), 'facebook']]);
+    if (t) {
+      parche.telefono = formatoTelefono(t[0]);
+      origen.telefono = t[1];
+    }
   }
   if (!p.direccion) {
-    const d = ficha?.direccion ?? sitio?.datosNegocio?.direccion ?? fb?.direccion ?? null;
-    if (d) parche.direccion = d;
+    const d = primero([[ficha?.direccion, 'ficha'], [sitio?.datosNegocio?.direccion, 'sitio'], [fb?.direccion, 'facebook']]);
+    if (d) {
+      parche.direccion = d[0];
+      origen.direccion = d[1];
+    }
   }
   if (!p.horario) {
-    const h = ficha?.horario?.length ? ficha.horario.join('; ') : sitio?.datosNegocio?.horario.length ? sitio.datosNegocio.horario.join('; ') : null;
-    if (h) parche.horario = h;
+    const h = primero([[ficha?.horario?.length ? ficha.horario.join('; ') : null, 'ficha'], [sitio?.datosNegocio?.horario.length ? sitio.datosNegocio.horario.join('; ') : null, 'sitio']]);
+    if (h) {
+      parche.horario = h[0];
+      origen.horario = h[1];
+    }
   }
   if (!p.correo) {
-    const c = sitio?.correos[0] ?? fb?.correo ?? null;
-    if (c) parche.correo = c;
+    const c = primero([[sitio?.correos[0], 'sitio'], [fb?.correo, 'facebook']]);
+    if (c) {
+      parche.correo = c[0];
+      origen.correo = c[1];
+    }
   }
   const fotos = redes.flatMap((x) => x.publicaciones.map((pub) => pub.imagenId)).filter((x): x is string => !!x);
   if (fotos.length) {

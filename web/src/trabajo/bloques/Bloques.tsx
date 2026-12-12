@@ -19,6 +19,8 @@ export interface ContextoBloques {
   ocupado?: boolean;
   /** Nombre del negocio (vista del anuncio). */
   negocio?: string | null;
+  /** Ya publicada: la vista previa enseña (y abre) la dirección pública, no la del borrador (H-42). */
+  publicadoUrl?: string | null;
 }
 
 export function Bloque({ bloque, contexto = {} }: { bloque: BloqueVista; contexto?: ContextoBloques }) {
@@ -54,7 +56,7 @@ export function Bloque({ bloque, contexto = {} }: { bloque: BloqueVista; context
     case 'qr':
       return <BloqueQr b={bloque} />;
     case 'sitio':
-      return <BloqueSitio b={bloque} />;
+      return <BloqueSitio b={bloque} publicadoUrl={contexto.publicadoUrl} />;
     case 'anuncio':
       return <BloqueAnuncio b={bloque} negocio={contexto.negocio} />;
     case 'archivo':

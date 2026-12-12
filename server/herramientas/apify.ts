@@ -271,6 +271,17 @@ export interface LecturaFichaAmplia extends LecturaFichaGoogle {
   distribucion: { una: number; dos: number; tres: number; cuatro: number; cinco: number } | null;
   /** Lo que se buscó, si se encontró por búsqueda (no por enlace). */
   busqueda: string | null;
+  /** Ciudad y estado que trae la ficha ("Cuauhtémoc, Ciudad de México" · "Cd. de México"), para compararlos con los del dueño. */
+  ciudad?: string | null;
+  estado?: string | null;
+  codigoPostal?: string | null;
+  /**
+   * Por qué se tomó como suya (solo las confirmadas se guardan como lectura): "enlace del dueño", "su página la
+   * enlaza", "teléfono", "página". Un parecido de nombre nunca basta.
+   */
+  confirmadaPor?: string[];
+  /** El enlace con que se abrió (el del dueño o el de su página), para reconocerla en la siguiente revisión. */
+  abiertaDesde?: string | null;
 }
 
 /* ───────────── Utilidades ───────────── */
@@ -519,6 +530,9 @@ export function mapearFicha(item: Record<string, any>, busqueda: string | null):
     imagenUrl: txt(item.imageUrl),
     distribucion: d && typeof d === 'object' ? { una: num(d.oneStar) ?? 0, dos: num(d.twoStar) ?? 0, tres: num(d.threeStar) ?? 0, cuatro: num(d.fourStar) ?? 0, cinco: num(d.fiveStar) ?? 0 } : null,
     busqueda,
+    ciudad: txt(item.city),
+    estado: txt(item.state),
+    codigoPostal: txt(item.postalCode),
   };
 }
 
@@ -651,25 +665,54 @@ export async function buscarFichas(
   return { fichas, motivo: fichas.length ? null : busqueda ? `No encontré una ficha en Google Maps al buscar "${busqueda}".` : 'Google Maps no dejó leer la ficha.' };
 }
 
-/** ¿Esta ficha es del negocio? Compara nombre, teléfono y sitio con lo confirmado. */
+/** El teléfono de una liga de WhatsApp (wa.me/52…, api.whatsapp.com/send?phone=…), a 10 dígitos. */
+export function telefonoDeWhatsapp(u: string | null | undefined): string | null {
+  if (!u) return null;
+  const m = /(?:wa\.me\/|whatsapp\.com\/send\/?\?(?:.*&)?phone=)\+?(\d{10,13})/i.exec(u);
+  return m ? telefonoMx(m[1]) : null;
+}
+
+/** Plataformas que comparten dominio entre muchos negocios: ahí también tiene que coincidir el primer tramo (el usuario). */
+const DOMINIO_COMPARTIDO = /(^|\.)(facebook\.com|fb\.com|instagram\.com|tiktok\.com|youtube\.com|twitter\.com|x\.com|pinterest\.com|linkedin\.com|linktr\.ee|beacons\.ai|taplink\.cc|linkin\.bio|bio\.link|sites\.google\.com|google\.com|goo\.gl|g\.page|bit\.ly|wixsite\.com|blogspot\.com|wordpress\.com|mercadolibre\.com\.mx|wa\.me|whatsapp\.com)$/i;
+
+function partesDeUrl(u: string): { host: string; tramo: string } | null {
+  try {
+    const x = new URL(/^https?:\/\//i.test(u.trim()) ? u.trim() : `https://${u.trim()}`);
+    const host = x.hostname.replace(/^(www|m|mobile|web)\./i, '').toLowerCase();
+    let tramo = (x.pathname.split('/').filter(Boolean)[0] ?? '').toLowerCase().replace(/^@/, '');
+    if (tramo === 'profile.php') tramo = `id=${x.searchParams.get('id') ?? ''}`;
+    return host ? { host, tramo } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ¿Las dos direcciones son la misma página? (en Facebook, Instagram, Linktree… también el mismo usuario). */
+export function mismoSitio(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = a ? partesDeUrl(a) : null;
+  const y = b ? partesDeUrl(b) : null;
+  if (!x || !y || x.host !== y.host) return false;
+  if (!DOMINIO_COMPARTIDO.test(x.host)) return true;
+  return !!x.tramo && x.tramo !== 'id=' && x.tramo === y.tramo;
+}
+
+/**
+ * ¿Esta ficha es del negocio? Solo si coincide su TELÉFONO o su PÁGINA con datos confirmados del negocio (su
+ * WhatsApp, su página, sus perfiles confirmados). Un nombre parecido nunca basta, por exacto que sea: hay muchos
+ * negocios con el mismo nombre (11 dic 2026: "dulce lupita" de la CDMX se dio por la pastelería de Puebla).
+ * `por` incluye "nombre" solo como dato.
+ */
 export function fichaCoincide(
   f: Pick<LecturaFichaGoogle, 'nombre' | 'telefono' | 'sitioWeb'>,
   d: { nombre?: string | null; telefonos?: (string | null | undefined)[]; sitios?: (string | null | undefined)[] },
 ): { coincide: boolean; por: string[] } {
   const por: string[] = [];
-  const tel = telefonoMx(f.telefono);
-  if (tel && (d.telefonos ?? []).some((t) => telefonoMx(t) === tel)) por.push('teléfono');
-  const host = (u: string | null | undefined) => {
-    try {
-      return u ? new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase() : null;
-    } catch {
-      return null;
-    }
-  };
-  const h = host(f.sitioWeb);
-  if (h && (d.sitios ?? []).some((s) => host(s) === h)) por.push('página');
+  const mios = new Set((d.telefonos ?? []).map((t) => telefonoMx(t) ?? telefonoDeWhatsapp(t)).filter((x): x is string => !!x));
+  const deLaFicha = [telefonoMx(f.telefono), telefonoDeWhatsapp(f.sitioWeb)].filter((x): x is string => !!x);
+  if (deLaFicha.some((t) => mios.has(t))) por.push('teléfono');
+  if (f.sitioWeb && !telefonoDeWhatsapp(f.sitioWeb) && (d.sitios ?? []).some((s) => mismoSitio(s, f.sitioWeb))) por.push('página');
   if (d.nombre && f.nombre && parecido(d.nombre, f.nombre) >= 0.6) por.push('nombre');
-  return { coincide: por.includes('teléfono') || por.includes('página') || (por.includes('nombre') && parecido(d.nombre, f.nombre) >= 0.8), por };
+  return { coincide: por.includes('teléfono') || por.includes('página'), por };
 }
 
 /* ───────────── Búsqueda en Google ───────────── */

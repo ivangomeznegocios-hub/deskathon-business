@@ -73,6 +73,28 @@ export function esRisaORelleno(t: string): boolean {
   return !p || /^(?:j[aeiou]){2,}j?$|^(?:[aeiou]?j){2,}[aeiou]?$|^(?:h[aeiou]){2,}h?$|^x+d+$|^(?:lol|ok|okay|oki|va|sale|hola|gracias|nada|ninguno|equis|x)$/.test(p);
 }
 
+/** Risas sueltas dentro de una frase ("a novias jaja, …", "pasteles xd"). */
+const RE_RISA_SUELTA = /(^|[\s,.;:!¡¿?(])(?:(?:j[aeiou]){2,}j?|(?:[aeiou]?j){2,}[aeiou]?|js(?:js)+j?|x+d+|lol)(?=$|[\s,.;:!?)])/giu;
+
+/** Muletillas al principio de una respuesta. "Este", "bueno" y "mira" solo con coma o puntos ("Este, a novias"). */
+const RE_MULETILLA_INICIO = /^(?:(?:pues|m+h*m+|eh+|ah+|o sea|m[aá]s que nada|la verdad(?: es que)?|f[ií]jate que)(?![\p{L}])[,.…\s]*|(?:bueno|este|mira|oye)\s*[,.…]+\s*)+/iu;
+
+/** "Pasteles jaja, para bodas" → "Pasteles, para bodas". */
+export function sinRisas(t: string): string {
+  return t
+    .replace(RE_RISA_SUELTA, '$1')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,;:.\s]+|[,;:\s]+$/g, '')
+    .trim();
+}
+
+/** "Más que nada a novias jaja, a veces a empresas" → "a novias, a veces a empresas". */
+export function sinRisasNiMuletillas(t: string): string {
+  return sinRisas(sinRisas(t).replace(RE_MULETILLA_INICIO, ''));
+}
+
 /** Quita comillas, espacios de más y caracteres de control. null si queda vacío, sin letras o más largo que `max`. */
 export function textoLimpio(v: string | null | undefined, max: number): string | null {
   if (typeof v !== 'string') return null;
@@ -143,7 +165,7 @@ const CIUDADES: (string | string[])[] = [
   'Pachuca', 'Tulancingo',
   'Tlaxcala', 'Apizaco', 'Huamantla',
   'Durango', 'Zacatecas', 'Fresnillo', 'Tepic', 'Puerto Vallarta', 'Bahía de Banderas', 'Colima', 'Manzanillo',
-  'Villahermosa', 'Tuxtla Gutiérrez', 'San Cristóbal de las Casas', 'Tapachula', 'Comitán', 'Palenque',
+  'Villahermosa', ['Tuxtla Gutiérrez', 'tuxtla'], ['San Cristóbal de las Casas', 'san cristobal', 'sancris'], 'Tapachula', 'Comitán', 'Palenque',
   'Campeche', 'Ciudad del Carmen', 'La Paz', ['Los Cabos', 'cabo san lucas', 'san jose del cabo'],
   'Reynosa', 'Matamoros', 'Nuevo Laredo', 'Tampico', 'Ciudad Madero', ['Ciudad Victoria', 'cd victoria'],
   'Ciudad Guzmán', 'Lagos de Moreno', 'Tepatitlán', 'Ocotlán',
@@ -438,7 +460,14 @@ const RE_MODIFICADOR = new RegExp(
 /** "Mecánico", "DENTAL": estas sí, con o sin mayúscula (son palabras que nunca son el nombre). */
 const RE_MODIFICADOR_PALABRA = new RegExp(`^\\s+(?:${PALABRA_MODIFICADORA})(?![\\p{L}])`, 'iu');
 /** El nombre propio, con mayúscula inicial o entre comillas (sin bandera "i": la mayúscula la puso el dueño). */
-const RE_NOMBRE_PROPIO = /^\s+((?:["“«][^"”»\n]{2,40}["”»])|(?:[A-ZÁÉÍÓÚÑ][\p{L}'’.&-]*(?:\s+(?:de|del|la|las|los|el|y|e|[A-ZÁÉÍÓÚÑ0-9][\p{L}\p{N}'’.&-]*))*))/u;
+const RE_NOMBRE_PROPIO = /^\s+((?:["“«][^"”»\n]{2,40}["”»])|(?:['‘][^'’\n]{2,40}['’])|(?:[A-ZÁÉÍÓÚÑ][\p{L}'’.&-]*(?:\s+(?:de|del|la|las|los|el|y|e|[A-ZÁÉÍÓÚÑ0-9][\p{L}\p{N}'’.&-]*))*))/u;
+/** Títulos de persona: "Dra. Pérez", "Lic. Ramírez" dicen de quién es el negocio, no su nombre. */
+const RE_TITULO_PERSONA = /^(?:dra|dr|lic|licda|ing|arq|sra|srta|sr|mtra|mtro|profa|prof|doctora?|licenciad[oa]|ingenier[oa]|maestr[oa])\.?(?![\p{L}])/iu;
+/** "Dra. Pérez" → "Dra Pérez": el punto de un título no corta la frase. */
+const RE_TITULO_CON_PUNTO = /(^|[^\p{L}])(dra|dr|lic|licda|ing|arq|sra|srta|sr|mtra|mtro|profa|prof|hnos|hnas|c[ií]a)\./giu;
+function sinPuntoDeTitulo(t: string): string {
+  return t.replace(RE_TITULO_CON_PUNTO, '$1$2');
+}
 /** Si el "nombre" empieza con algo que describe al tipo ("Taller Mecánico Hermanos…"), no se sabe dónde acaba el tipo. */
 const RE_EMPIEZA_MODIFICADOR = new RegExp(`^(?:${PALABRA_MODIFICADORA}|de|del|para)(?![\\p{L}])`, 'iu');
 
@@ -469,12 +498,14 @@ export function tipoYNombre(texto: string): TipoYNombre | null {
   const propio = RE_NOMBRE_PROPIO.exec(resto);
   if (!propio) return null;
   const crudo = propio[1].trim();
-  const comillas = /^["“«]([^"”»]+)["”»]/.exec(crudo);
+  const comillas = /^["“«'‘]([^"”»'’]+)["”»'’]/.exec(crudo);
   if (!comillas && RE_EMPIEZA_MODIFICADOR.test(crudo)) return null;
   let nombre = comillas ? comillas[1] : crudo.replace(/(?:\s+(?:de|del|la|las|los|el|y|e))+$/i, '');
   nombre = cortarEnLugar(nombre).replace(CORTE_NOMBRE, '').trim();
   const limpio = limpiarNombre(nombre);
   if (!limpio || lugarConocido(limpio) || esRisaORelleno(limpio)) return null;
+  // "Consultorio de nutrición de la Dra. Pérez": eso dice de quién es, no cómo se llama el negocio.
+  if (RE_TITULO_PERSONA.test(limpio)) return null;
   const tipoBonito = mayusculaInicial(tipo.replace(/\s+/g, ' ').trim().toLowerCase());
   // Un nombre de una sola palabra se queda con su tipo, tal como lo escribió: "Florería Rosita", "Consultorio dental Sonrisas".
   const soloUna = limpio.split(/\s+/).length === 1 && !comillas;
@@ -495,9 +526,40 @@ function tipoYNombreEnFrase(frase: string): TipoYNombre | null {
   return null;
 }
 
+/** Primeras palabras que dicen dónde o cuándo, no cómo se llama ("…, Centro Histórico", "…, Lunes a Viernes"). */
+const NO_NOMBRE_AL_FINAL = new Set([
+  'centro', 'colonia', 'col', 'fraccionamiento', 'fracc', 'barrio', 'zona', 'avenida', 'av', 'calle', 'plaza', 'esquina', 'carretera',
+  'km', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo', 'abierto', 'abiertos', 'horario', 'whatsapp', 'tel',
+  'telefono', 'cel', 'celular', 'mexico', 'municipio', 'estado', 'cerca', 'frente', 'junto', 'atras', 'entre',
+]);
+
+/**
+ * "Somos una taquería en Monterrey, Tacos El Güero" → "Tacos El Güero": un nombre propio solo, al final, justo
+ * después de la ciudad ("…en León, Muebles Ortega", "…en Chihuahua: Viajes Sol"). Sin la ciudad antes no se
+ * adivina ("Vendo pasteles, XV Años y Bautizos" no es un nombre).
+ */
+function nombreAlFinal(frase: string): string | null {
+  const m = /^(.*\S)\s*[,:]\s*([^,:;.!?\n]+?)\s*[.!]?\s*$/su.exec(frase.trim());
+  if (!m) return null;
+  const [, antes, parte] = m;
+  const ps = palabrasDe(antes);
+  const tras = hallarLugares(ps).find(
+    (h) => !h.esCalle && h.hasta === ps.length && h.desde > 0 && ['en', 'de', 'desde'].includes(ps[h.desde - 1].plano),
+  );
+  if (!tras) return null;
+  const palabras = parte.trim().split(/\s+/);
+  if (palabras.length < 2 || palabras.length > 5) return null;
+  const conMayuscula = palabras.every((p, i) => /^[\p{Lu}\d"“'‘«]/u.test(p) || (i > 0 && /^(?:de|del|la|las|los|el|y|e)$/.test(p)));
+  if (!conMayuscula || RE_TIPO_CABEZA.test(parte.trim())) return null;
+  if (NO_NOMBRE.has(plano(palabras[0])) || NO_NOMBRE_AL_FINAL.has(plano(palabras[0])) || RE_TITULO_PERSONA.test(parte.trim())) return null;
+  const limpio = limpiarNombre(parte);
+  if (!limpio || lugarConocido(limpio) || ciudadDeTexto(parte)) return null;
+  return limpio;
+}
+
 /** "…se llama Dulce Lupita" → "Dulce Lupita". "Me llamo Juan" NO cuenta: es el nombre del dueño, no del negocio. */
 export function nombreDeFrase(fraseOriginal: string): string | null {
-  const frase = sinEmojis(fraseOriginal);
+  const frase = sinPuntoDeTitulo(sinEmojis(fraseOriginal));
   for (const fuerte of frase.matchAll(RE_NOMBRE_FUERTE)) {
     const inicio = (fuerte.index ?? 0) + (/^[\s,.;:¡!¿?(]/.test(fuerte[0]) ? 1 : 0);
     const antes = palabraAntes(frase, inicio);
@@ -515,9 +577,20 @@ export function nombreDeFrase(fraseOriginal: string): string | null {
       if (nombre) return nombre;
     }
   }
+  // "Somos 'La Casita del Pan', panadería…", "'La Casita del Pan', panadería…": entre comillas, al principio.
+  const citado =
+    /^\s*["“'«‘]([^"”'»’\n]{2,50})["”'»’]/.exec(frase) ??
+    /(?:^|[\s,.;:¡!¿?(])(?:somos|soy|tengo|tenemos|es)\s+["“'«‘]([^"”'»’\n]{2,50})["”'»’]/i.exec(frase);
+  if (citado && /^\p{Lu}/u.test(citado[1].trim())) {
+    const nombre = limpiarNombre(citado[1]);
+    if (nombre && !lugarConocido(nombre)) return nombre;
+  }
   // "Panadería La Espiga, pan de fiesta…", "Taller mecánico Hermanos Pérez en Querétaro".
   const tipoNombre = tipoYNombreEnFrase(frase);
   if (tipoNombre) return tipoNombre.nombre;
+  // "Somos una taquería en Monterrey, Tacos El Güero".
+  const alFinal = nombreAlFinal(frase);
+  if (alFinal) return alFinal;
   // "Dulce Lupita: pasteles para bodas" / "Dulce Lupita - pasteles…" (nombre con mayúsculas antes de dos puntos o guion).
   const titulo = /^\s*([A-ZÁÉÍÓÚÑ][^:;\n]{1,40}?)\s*(?::|\s[-–—]\s)/.exec(frase);
   if (titulo && !/^(?:hola|buen[oa]s|mira|oye|qu[eé]|pues|bueno)\b/i.test(titulo[1])) return limpiarNombre(titulo[1]);
@@ -587,6 +660,8 @@ const CORTE_GIRO = [
   /,\s+(?:en|desde|por|con|para|pero|aunque|porque|ya\s+que|y|e|o|tambi[eé]n|cerca|junto|todo|todos|todas|aqu[ií]|ac[aá]|all[aá]|me|nos|mi|su|el|la)(?![a-záéíóúñü])/i,
   /[.!?;:\n()]|\s[-–—]\s/,
   /\s+(?:en|desde)\s+(?:la\s+ciudad|el\s+estado|el\s+municipio|el\s+centro|mi\s+casa|casa)\b/i,
+  // "Consultorio de nutrición de la Dra. Pérez", "Pasteles de doña Lupe": de quién es no va en el giro.
+  /\s+(?:de|del)\s+(?:la\s+|el\s+)?(?:dra|dr|lic|licda|ing|arq|sra|srta|sr|mtra|mtro|profa|prof|doctora?|licenciad[oa]|ingenier[oa]|maestr[oa]|se[ñn]ora?|don|do[ñn]a)(?![\p{L}])/iu,
 ];
 
 const ARTICULO_INICIAL = /^(?:unos|unas|un|una|los|las|el|la|mis|nuestros|nuestras|puros|puras|puro|pura)\s+/i;
@@ -599,7 +674,21 @@ function recortarGiro(x: string): string {
     const m = re.exec(x);
     if (m && m.index < corte) corte = m.index;
   }
-  return cortarEnLugar(x.slice(0, corte)).replace(/[\s,]+$/, '').trim();
+  return cortarEnLugarGiro(x.slice(0, corte)).replace(/[\s,]+$/, '').trim();
+}
+
+/**
+ * Como `cortarEnLugar`, pero "de <lugar>" solo se corta tras un tipo de local ("Pastelería de Puebla" → "Pastelería"):
+ * en un producto es su origen y se queda ("Café de Chiapas", "Mole de Puebla").
+ */
+function cortarEnLugarGiro(texto: string): string {
+  const ps = palabrasDe(texto);
+  const deEsDonde = RE_TIPO_CABEZA.test(texto.trim().replace(ARTICULO_INICIAL, ''));
+  const h = hallarLugares(ps).find(
+    (x) => !x.esCalle && x.desde > 0 && (['en', 'desde'].includes(ps[x.desde - 1].plano) || (deEsDonde && ps[x.desde - 1].plano === 'de')),
+  );
+  if (!h) return texto;
+  return texto.slice(0, ps[h.desde - 1].inicio).trim();
 }
 
 function giroValido(x: string): string | null {
@@ -634,8 +723,11 @@ function conLugaresBienEscritos(t: string): string {
 const RE_CANAL =
   /\s+(?:por|en|a\s+trav[eé]s\s+de|v[ií]a|desde)\s+(?:mi\s+|el\s+|la\s+|las\s+|los\s+)?(?:instagram|insta|facebook|face|fb|tik\s?tok|whats\s?app|whats|internet|redes(?:\s+sociales)?|mercado\s*libre|amazon|l[ií]nea|online|p[aá]gina(?:\s+web)?|tienda\s+en\s+l[ií]nea)(?![\p{L}]).*$/iu;
 
+/** "Uñas acrílicas a domicilio" → "Uñas acrílicas": cómo atiende tampoco es el giro (sí va en lo que vende). */
+const RE_A_DOMICILIO = /\s+(?:y\s+)?(?:con\s+)?(?:servicio\s+)?a\s+domicilio(?![\p{L}]).*$/iu;
+
 function sinCanal(t: string): string {
-  const x = t.replace(RE_CANAL, '').trim();
+  const x = t.replace(RE_CANAL, '').replace(RE_A_DOMICILIO, '').trim();
   return x.length >= 3 ? x : t;
 }
 
@@ -662,12 +754,17 @@ function giroDeVerbo(verbo: string, resto: string): GiroDeFrase | null {
   return { giro: giroCorto(sinCanal(vende)), queVende: vende.length <= 160 ? vende : giroCorto(vende) };
 }
 
+/** "de 6 a 10", "9:00 - 18:00", "8 am", "24 horas". */
+const RE_HORARIO = /\b\d{1,2}(?::\d{2})?\s*(?:a|-|–|y|hasta)\s*\d{1,2}(?::\d{2})?\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm|hrs?|horas?)\b/i;
+
 /** "Panadería La Espiga, pan de fiesta y pasteles, en Tlaxcala" → "Pan de fiesta y pasteles" (lo que sigue al nombre). */
 function queVendeTrasNombre(texto: string): string | null {
   const siguiente = texto.split(/,/)[1]?.trim() ?? '';
   if (!siguiente || !/^[a-záéíóúñü]/.test(siguiente)) return null;
   const primera = plano(siguiente.split(/\s+/)[0] ?? '');
   if (NO_FRASE_NOMINAL.has(primera) || GIRO_DE_VERBO.has(primera)) return null;
+  // "…, abrimos de 6 a 10": un verbo ("abrimos", "atendemos") o un horario no es lo que vende.
+  if (/(?:amos|emos|imos)$/.test(primera) || RE_HORARIO.test(siguiente)) return null;
   const x = giroValido(recortarGiro(siguiente));
   return x && x.split(/\s+/).length <= 8 ? mayusculaInicial(x) : null;
 }
@@ -696,7 +793,9 @@ const PERSONA_NO_GIRO = new Set([
 const RE_Y_VERBO = new RegExp(`\\s+(?:y|e)\\s+(?:${[...GIRO_DE_VERBO.keys()].join('|')})\\b.*$`, 'is');
 
 export function giroDeFrase(frase: string): GiroDeFrase | null {
-  const texto = sinEmojis(frase).replace(new RegExp(RE_URL.source, 'gi'), ' ').replace(new RegExp(RE_CORREO.source, 'gi'), ' ');
+  const texto = sinPuntoDeTitulo(sinRisas(sinEmojis(frase)))
+    .replace(new RegExp(RE_URL.source, 'gi'), ' ')
+    .replace(new RegExp(RE_CORREO.source, 'gi'), ' ');
   // Primero lo que hace ("vendo…", "reparo…"): es lo más concreto.
   const verbo = RE_VERBO.exec(texto);
   if (verbo) {
@@ -705,7 +804,8 @@ export function giroDeFrase(frase: string): GiroDeFrase | null {
   }
   const ser = RE_SER.exec(texto);
   if (ser) {
-    const resto = ser[1].trim();
+    // "Somos 'La Casita del Pan', panadería en Querétaro": el nombre entre comillas no es el giro.
+    const resto = ser[1].trim().replace(/^["“'«‘][^"”'»’\n]{2,50}["”'»’]\s*,?\s*(?=\S)/, '');
     // "Me dedico a vender ropa" → como "vendo ropa".
     const infinitivo = /^(\p{L}+)\s+(.+)$/su.exec(resto);
     if (infinitivo && GIRO_DE_VERBO.has(infinitivo[1].toLowerCase())) {
@@ -736,7 +836,7 @@ export function giroDeFrase(frase: string): GiroDeFrase | null {
 
 /** Valida un giro que propone la IA. "Vendo pasteles" → "Pasteles". null si no parece un giro. */
 export function limpiarGiro(v: string | null | undefined): string | null {
-  const t = textoLimpio(v, 120);
+  const t = textoLimpio(typeof v === 'string' ? sinRisasNiMuletillas(v) : v, 120);
   if (!t) return null;
   const deFrase = /^\s*(?:yo\s+|nosotros\s+)?(\p{L}+)\s+(.+)$/su.exec(t);
   if (deFrase && GIRO_DE_VERBO.has(deFrase[1].toLowerCase())) return giroDeVerbo(deFrase[1], deFrase[2])?.giro ?? null;
@@ -1031,7 +1131,8 @@ export function revisarDatos(d: DatosPropuestos, ref: Referencias): DatosRevisad
   for (const { campo, max, numeros, minimo } of libres) {
     const crudo = d[campo];
     if (!crudo) continue;
-    const v = textoLimpio(crudo, max);
+    // Sin risas ni muletillas ("Más que nada a novias jaja" → "a novias"): va tal cual a sus entregables.
+    const v = textoLimpio(sinRisasNiMuletillas(sinEmojis(crudo)), max);
     if (!v || (campo !== 'direccion' && traeEnlaceOCorreo(v)) || textoSospechoso(v)) {
       r.rechazos.push(`${campo}: escríbelo en corto, con las palabras del dueño y sin enlaces.`);
       continue;
@@ -1040,7 +1141,8 @@ export function revisarDatos(d: DatosPropuestos, ref: Referencias): DatosRevisad
       r.rechazos.push(`${campo} "${v}": no coincide con lo que dijo el dueño. Guarda solo lo que él dijo, con sus palabras y sus números.`);
       continue;
     }
-    r.perfil[campo] = mayusculaInicial(v);
+    // El público sin la "a" de la respuesta ("A novias…" → "Novias…"), como en las reglas.
+    r.perfil[campo] = mayusculaInicial(campo === 'publico' ? v.replace(/^(?:a|al|a\s+la|a\s+los|a\s+las)\s+/i, '') : v);
   }
 
   if (d.quienTieneContrasenas) {

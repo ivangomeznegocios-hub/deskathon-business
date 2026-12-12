@@ -30,6 +30,7 @@ import {
   validarUrl,
 } from './seguridad';
 import { faviconDe, limpiarCiudad } from './textos';
+import { sanearUbicacionLanding } from './ubicacion';
 
 export interface OpcionesDibujoLanding {
   borrador?: boolean;
@@ -175,11 +176,14 @@ const ICONO_PUNTO: Record<IconoBloque, NombreIcono> = {
  * La usan igual `server/rutas/publico.ts` (borrador y publicada) y el archivo descargable.
  */
 export function dibujarLanding(
-  contenido: ContenidoLanding,
+  contenidoGuardado: ContenidoLanding,
   kitOriginal: KitMarca,
   negocio: FilaNegocio,
   opciones: OpcionesDibujoLanding = {},
 ): string {
+  // Una página guardada antes del candado de ubicación (o ya publicada) se corrige sola al dibujarse:
+  // sin dirección que contradiga la ciudad del dueño ni textos que afirmen otro estado o una calle sin confirmar.
+  const contenido = sanearUbicacionLanding(contenidoGuardado, negocio);
   const borrador = Boolean(opciones.borrador) && !opciones.autocontenido;
   const ocultas = new Set(contenido.seccionesOcultas ?? []);
   const nombreNegocio = nombreParaPagina(contenido, kitOriginal, negocio);

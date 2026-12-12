@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { datosABlob } from './datos';
+import { datosABlob, rutaVigente } from './datos';
 
 describe('datosABlob', () => {
   it('decodifica base64 con su tipo', async () => {
@@ -23,5 +23,19 @@ describe('datosABlob', () => {
     const blob = datosABlob('data:,Hola%20mundo');
     expect(blob.type).toBe('text/plain');
     expect(await blob.text()).toBe('Hola mundo');
+  });
+});
+
+describe('rutaVigente (H-42)', () => {
+  it('ya publicada, enseña la dirección pública en vez del borrador', () => {
+    expect(rutaVigente('/s/borrador/ent-abc123', '/s/dulce-lupita')).toBe('/s/dulce-lupita');
+    expect(rutaVigente('http://127.0.0.1:5189/s/borrador/ent-abc123', '/s/dulce-lupita')).toBe('/s/dulce-lupita');
+    expect(rutaVigente('/l/borrador/ent-xyz', '/l/dulce-lupita')).toBe('/l/dulce-lupita');
+  });
+
+  it('sin publicar, o si no es el mismo tipo de página, la deja igual', () => {
+    expect(rutaVigente('/s/borrador/ent-abc123', null)).toBe('/s/borrador/ent-abc123');
+    expect(rutaVigente('/l/borrador/ent-xyz', '/s/dulce-lupita')).toBe('/l/borrador/ent-xyz');
+    expect(rutaVigente('/s/dulce-lupita', '/s/dulce-lupita-2')).toBe('/s/dulce-lupita');
   });
 });

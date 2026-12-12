@@ -10,15 +10,16 @@ import { construirTablaCorrecciones } from './correcciones';
 import { construirFichaGoogle } from './ficha';
 import { construirQrResenas } from './qr';
 import { construirRespuestasResenas } from './resenas';
-import { conNombreSeguro } from '../redes/negocio';
+import { conDatosSeguros } from '../redes/negocio';
 
-// Sin nombre del negocio (H-26): nombre provisional (lo que vende), nunca "Tu negocio". La ficha y las
-// búsquedas piden el nombre en su propio texto, así que no repiten el aviso general.
+// Lugar, reseñas, dirección, teléfono y horario solo de una ficha de Google confirmada como del dueño (nunca
+// de otra con nombre parecido). Sin nombre del negocio (H-26): nombre provisional (lo que vende), nunca
+// "Tu negocio". La ficha y las búsquedas piden el nombre en su propio texto, así que no repiten el aviso general.
 export const CONSTRUCTORAS_GOOGLE: Partial<Record<TipoEntregable, Constructora>> = {
-  ficha_google: conNombreSeguro(construirFichaGoogle, { aviso: false }),
-  respuestas_resenas: conNombreSeguro(construirRespuestasResenas, { aviso: false }),
-  qr_resenas: conNombreSeguro(construirQrResenas),
-  tabla_correcciones: conNombreSeguro(construirTablaCorrecciones, { aviso: false }),
-  busquedas_objetivo: conNombreSeguro(construirBusquedasObjetivo, { aviso: false }),
-  texto_asistentes: conNombreSeguro(construirTextoAsistentes),
+  ficha_google: conDatosSeguros(construirFichaGoogle, { aviso: false }),
+  respuestas_resenas: conDatosSeguros(construirRespuestasResenas, { aviso: false }),
+  qr_resenas: conDatosSeguros(construirQrResenas),
+  tabla_correcciones: conDatosSeguros(construirTablaCorrecciones, { aviso: false }),
+  busquedas_objetivo: conDatosSeguros(construirBusquedasObjetivo, { aviso: false }),
+  texto_asistentes: conDatosSeguros(construirTextoAsistentes),
 };

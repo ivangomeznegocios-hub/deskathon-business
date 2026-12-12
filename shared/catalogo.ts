@@ -71,7 +71,7 @@ export const CATALOGO: ElementoCatalogo[] = [
     clave: 'marca.textos', hormiga: 'marca', titulo: 'Eslogan, descripciones y voz',
     queRevisa: 'Si explica igual y claro a qué se dedica en cada lugar donde aparece.',
     queEntrega: 'Eslogan, descripción corta y larga, y cómo habla la marca.',
-    prioridad: 'P0', peso: 4, impacto: 3, esfuerzo: 1, solucion: 'textos_marca', mobiliario: 'pergamino', aplica: siempre,
+    prioridad: 'P0', peso: 4, impacto: 3, esfuerzo: 1, solucion: 'textos_marca', despuesDe: ['paleta'], mobiliario: 'pergamino', aplica: siempre,
   },
   {
     clave: 'marca.manual', hormiga: 'marca', titulo: 'Uso parejo en todos lados',

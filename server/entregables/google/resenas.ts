@@ -14,6 +14,7 @@ import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, unirListaEs } from '../redes/comun';
+import { fichaSinConfirmar } from '../redes/fichaPropia';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { type DatosBase, datosBase, fechaHumana, loQueRecibio, normalizar, telefonoDelDueno } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
@@ -163,7 +164,9 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
   await ctx.avance('Leyendo tus reseñas reales…', 0.2);
 
   const base = datosBase(ctx);
+  // Solo reseñas de su ficha confirmada (`conFichaPropia` quita la de otro negocio con nombre parecido).
   const g = ctx.lecturas.google;
+  const parecida = fichaSinConfirmar(ctx);
   const realesRaw = (g?.resenas ?? []).filter((r) => r && typeof r.autor === 'string');
   const resenasEnGris = ctx.camaras.some((c) => (c.clave === 'visibilidad.resenas' || c.clave === 'visibilidad.ficha') && c.semaforo === 'gris');
 
@@ -172,7 +175,9 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
     await ctx.avance('Preparando tus respuestas modelo…', 0.6);
     const fichaLeidaSinResenas = Boolean(g) && (g?.totalResenas ?? 0) === 0;
     const plantillas = plantillasSinResenas(ctx, base);
-    const textoAviso = fichaLeidaSinResenas
+    const textoAviso = parecida
+      ? 'En Google Maps encontré una ficha con un nombre parecido, pero no coincide con tus datos, así que no tomé sus reseñas como tuyas. No invento ninguna: te dejo respuestas modelo para cuando lleguen las tuyas y cómo conseguir las primeras.'
+      : fichaLeidaSinResenas
       ? 'Tu ficha de Google todavía no tiene reseñas. Es normal al principio, y es justo lo que más ayuda a que te elijan. Te dejo respuestas modelo para cuando lleguen y cómo conseguir las primeras.'
       : g
         ? 'Tu ficha dice que tiene reseñas, pero no pude leerlas. Si me mandas una captura, te escribo una respuesta para cada una. Mientras, te dejo respuestas modelo.'
@@ -190,7 +195,7 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
       '',
       ...plantillas.flatMap((p) => [`${p.etiqueta}:`, p.valor, '']),
       'CÓMO CONSEGUIR TUS PRIMERAS 5 RESEÑAS:',
-      '1. Usa tu QR y tu mensaje para pedir reseñas (están en "Pide reseñas", aquí mismo).',
+      '1. Usa tu mensaje para pedir reseñas (está en "Pedir reseñas", aquí mismo).',
       `2. Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} que hayan quedado contentos.`,
       '3. Pon la tarjeta con el QR donde entregas o cobras.',
       '4. Contesta cada reseña en uno o dos días: los nuevos clientes se fijan en eso.',
@@ -209,7 +214,7 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
         tipo: 'pasos',
         titulo: 'Cómo conseguir tus primeras reseñas',
         pasos: [
-          { titulo: 'Usa tu QR y tu mensaje listo', detalle: 'Están en "Pide reseñas", aquí mismo en Visibilidad.' },
+          { titulo: 'Usa tu mensaje listo para pedir reseñas', detalle: 'Está en "Pedir reseñas", aquí mismo en Visibilidad.' },
           { titulo: `Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} contentos`, detalle: 'Por WhatsApp, justo después de entregar: en un minuto te dejan su comentario.' },
           { titulo: 'Contesta cada reseña en uno o dos días', detalle: 'Copia la respuesta modelo que toque y cambia [nombre] por el nombre de tu cliente.' },
         ],
@@ -218,8 +223,8 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
 
     await ctx.avance('Tus respuestas modelo están listas', 1);
     return {
-      titulo: 'Respuestas a tus reseñas',
-      contenido: { totalLeidas: 0, sinRespuesta: 0, respuestas: [], plantillas },
+      titulo: 'Respuestas modelo para tus reseñas',
+      contenido: { totalLeidas: 0, sinRespuesta: 0, respuestas: [], plantillas, modelo: true },
       vista,
       archivos: [archivo],
       miniatura,

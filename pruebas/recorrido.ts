@@ -109,6 +109,7 @@ async function principal(): Promise<number> {
   const contestados = new Set<string>();
   const aprobados = new Set<string>();
   const saltadas = new Set<string>();
+  const elegidos = new Set<string>();
   let pidioResumen = false;
 
   for (;;) {
@@ -128,11 +129,16 @@ async function principal(): Promise<number> {
     }
 
     // 1b) Lo que una hormiguita pidió para una cámara (captura, foto…): este dueño de prueba toca "Después".
-    for (const c of estado.camaras.filter((x) => x.necesita && x.estado !== 'omitido' && x.estado !== 'listo')) {
-      if (saltadas.has(c.id)) continue;
-      saltadas.add(c.id);
-      await pedir(`/api/negocios/${id}/camaras/${c.id}/accion`, { accion: 'omitir' });
-      decir(`DUEÑO → después (lo que pedía ${c.clave})`);
+    // Una sola por vuelta y se vuelve a leer el estado: ese "Después" limpia la petición de toda la hormiguita y,
+    // con el estado viejo, los siguientes se leían como "omite la cámara completa" (así quedaban omitidos, sin
+    // que nadie lo pidiera, el logo, el manual y las plantillas).
+    const pidiendo = estado.camaras.find((x) => x.necesita && x.estado !== 'omitido' && x.estado !== 'listo' && !saltadas.has(x.id));
+    if (pidiendo) {
+      saltadas.add(pidiendo.id);
+      await pedir(`/api/negocios/${id}/camaras/${pidiendo.id}/accion`, { accion: 'omitir' });
+      decir(`DUEÑO → después (lo que pedía ${pidiendo.clave})`);
+      await esperar(400);
+      continue;
     }
 
     // 2) Preguntas (de la Gerenta o de una hormiguita): contesta el primer botón o una frase.
@@ -155,6 +161,15 @@ async function principal(): Promise<number> {
     if (APROBAR) {
       for (const e of estado.entregables.filter((x) => x.estado === 'listo' && !aprobados.has(`${x.id}:${x.version}`))) {
         aprobados.add(`${e.id}:${e.version}`);
+        // Si trae opciones sin elegir (los tres logos), primero se elige una, como obliga la interfaz. Elegir manda a
+        // hacer la versión final: se aprueba en una vuelta posterior, cuando esa versión ya esté lista.
+        const sinElegir = e.vista.find((b) => b.tipo === 'opciones' && !b.elegida);
+        if (sinElegir && sinElegir.tipo === 'opciones' && sinElegir.opciones[0] && !elegidos.has(e.id)) {
+          elegidos.add(e.id);
+          await pedir(`/api/negocios/${id}/entregables/${e.id}/accion`, { accion: 'elegir', opcion: sinElegir.opciones[0].id });
+          decir(`DUEÑO → elige "${sinElegir.opciones[0].titulo}" · ${e.tipo}`);
+          continue;
+        }
         const accion = e.salidas.conectar === 'publicar' ? 'publicar' : 'me_gusta';
         await pedir(`/api/negocios/${id}/entregables/${e.id}/accion`, { accion });
         decir(`DUEÑO → ${accion} · ${e.tipo}`);
