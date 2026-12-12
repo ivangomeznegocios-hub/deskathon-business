@@ -23,6 +23,7 @@ import {
   escaparJsonLd,
   formatearTelefonoVisible,
   hexARgba,
+  normalizarWhatsapp,
   resolverFuentesMarca,
   sanitizarSvgLogo,
   slugSeguro,
@@ -156,6 +157,26 @@ export function nombreParaPagina(contenido: { nombre?: string }, kit: KitMarca, 
   return (negocio.nombre || contenido.nombre || kitNombre || 'Mi negocio').trim();
 }
 
+/**
+ * El WhatsApp que el dueño confirmó después de armar la página (la ficha se lo pregunta: "¿A qué número quieres que
+ * te lleguen las cotizaciones?"): la página guardada o publicada lo toma al dibujarse, sin rehacerla (igual que el
+ * nombre, H-26). Solo el de su negocio (`negocio.whatsapp`), nunca uno leído de otro lado.
+ */
+export function conWhatsappDelDueno(contenido: ContenidoLanding, negocio: Pick<FilaNegocio, 'whatsapp'>, nombre: string): ContenidoLanding {
+  if (contenido.contacto.whatsapp) return contenido;
+  const whatsapp = normalizarWhatsapp(negocio.whatsapp ?? null);
+  if (!whatsapp) return contenido;
+  const mensaje = contenido.contacto.mensajeWhatsappGeneral?.trim();
+  return {
+    ...contenido,
+    contacto: {
+      ...contenido.contacto,
+      whatsapp,
+      mensajeWhatsappGeneral: mensaje && mensaje.length >= 5 ? mensaje : `Hola, ${nombre}. Vi su página y me gustaría más información.`,
+    },
+  };
+}
+
 const ICONO_PUNTO: Record<IconoBloque, NombreIcono> = {
   estrella: 'estrella',
   corazon: 'corazon',
@@ -183,7 +204,12 @@ export function dibujarLanding(
 ): string {
   // Una página guardada antes del candado de ubicación (o ya publicada) se corrige sola al dibujarse:
   // sin dirección que contradiga la ciudad del dueño ni textos que afirmen otro estado o una calle sin confirmar.
-  const contenido = sanearUbicacionLanding(contenidoGuardado, negocio);
+  // Y si el dueño ya dio su WhatsApp después de armarla, el cotizador y los botones lo usan.
+  const contenido = conWhatsappDelDueno(
+    sanearUbicacionLanding(contenidoGuardado, negocio),
+    negocio,
+    nombreParaPagina(contenidoGuardado, kitOriginal, negocio),
+  );
   const borrador = Boolean(opciones.borrador) && !opciones.autocontenido;
   const ocultas = new Set(contenido.seccionesOcultas ?? []);
   const nombreNegocio = nombreParaPagina(contenido, kitOriginal, negocio);
@@ -539,7 +565,9 @@ export function dibujarLanding(
                 ? `Cópiala y mándala por mensaje o llámanos al <a href="${escaparAtributo(telefonoHref)}">${escaparHtml(formatearTelefonoVisible(contenido.contacto.telefono))}</a>.`
                 : canal === 'redes' && redPrincipal
                   ? `Cópiala y pégala en un mensaje a nuestro <a href="${escaparAtributo(redPrincipal.href)}" target="_blank" rel="noopener noreferrer">${escaparHtml(redPrincipal.nombre)}</a>.`
-                  : 'Se copia completa, lista para pegar.'
+                  : contenido.contacto.direccion
+                    ? 'Guárdala en tu celular y muéstrala cuando nos visites.'
+                    : 'Se copia completa, lista para pegar.'
             }</p>`;
 
   const notaDuenoCotizador = borrador && canal !== 'whatsapp'
@@ -662,6 +690,15 @@ export function dibujarLanding(
   }
   if (correoHref && contenido.contacto.correo) {
     filasContacto.push(`<li><span class="dato-icono">${icono('correo')}</span><span><span class="dato-etq">Correo</span><a href="${escaparAtributo(correoHref)}">${escaparHtml(contenido.contacto.correo)}</a></span></li>`);
+  }
+  // Sin el mapa ("quita el mapa"), la dirección confirmada sigue a la vista como un dato más.
+  const urlComoLlegar = contenido.contacto.direccion && !mostrarMapa ? validarUrl(contenido.contacto.urlMapa) : null;
+  if (contenido.contacto.direccion && !mostrarMapa) {
+    filasContacto.push(`<li><span class="dato-icono">${icono('ubicacion')}</span><span><span class="dato-etq">Dirección</span>${
+      urlComoLlegar
+        ? `<a href="${escaparAtributo(urlComoLlegar)}" target="_blank" rel="noopener noreferrer">${escaparHtml(contenido.contacto.direccion)}</a>`
+        : `<span>${escaparHtml(contenido.contacto.direccion)}</span>`
+    }</span></li>`);
   }
   if (contenido.contacto.horario.length > 0) {
     filasContacto.push(`<li><span class="dato-icono">${icono('reloj')}</span><span><span class="dato-etq">Horario</span><span class="horario">${contenido.contacto.horario.map((h) => `<span>${escaparHtml(h)}</span>`).join('')}</span></span></li>`);
@@ -1286,16 +1323,20 @@ ${
 }
 
 /** Página 404 amable en español llano, sin tecnicismos ni recursos externos. */
-export function dibujarPagina404(tipo: 'landing' | 'liga_unica' | 'borrador' = 'landing'): string {
+export function dibujarPagina404(tipo: 'landing' | 'liga_unica' | 'borrador' | 'no_disponible' = 'landing'): string {
   const titulo =
-    tipo === 'borrador'
+    tipo === 'no_disponible'
+      ? 'Esta página no se pudo mostrar ahorita'
+      : tipo === 'borrador'
       ? 'Esta vista previa no está disponible'
       : tipo === 'liga_unica'
         ? 'Esta liga todavía no está publicada'
         : 'Esta página todavía no está publicada';
 
   const descripcion =
-    tipo === 'borrador'
+    tipo === 'no_disponible'
+      ? 'Vuelve a intentarlo en un momento.'
+      : tipo === 'borrador'
       ? 'Puede que el enlace haya cambiado o que la hormiguita todavía esté armando esta vista previa.'
       : 'Si es tu negocio, entra a DeskANT y confirma la publicación cuando estés listo. Nada se publica sin tu confirmación.';
 

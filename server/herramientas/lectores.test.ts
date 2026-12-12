@@ -10,8 +10,8 @@ import { zlibSync } from 'fflate';
 import { coloresDeCss, coloresDeImagen, contraste, decodificarPng, esColorDeMarca, medidasDeImagen, nombreColor } from './colores';
 import { dominioRegistrable, interpretarRdap, interpretarWhoisMx, limpiarDominio } from './dominio';
 import { analizarHtml, clasificarRed, coloresDePagina, esSubdominioGratis, leerPagina, nombreTipografia, normalizarWhatsapp } from './pagina';
-import { normalizarDireccion, traer } from './red';
-import { correosEnTexto, diasDesde, haceCuanto, parecido, telefonoMx, telefonosEnTexto } from './texto';
+import { fechaCorta, normalizarDireccion, traer } from './red';
+import { correosEnTexto, diasDesde, fechaLarga, haceCuanto, parecido, telefonoMx, telefonosEnTexto } from './texto';
 import { interpretarPerfilPublico, revisarUsuario, usuarioValido } from './usuario';
 
 const HTML = `<!doctype html><html lang="es"><head>
@@ -64,6 +64,14 @@ describe('texto', () => {
       [1321, 'hace más de 3 años y medio'], [1445, 'hace más de 3 años y medio'],
     ];
     for (const [dias, texto] of casos) expect(haceCuanto(dias), String(dias)).toBe(texto);
+  });
+  it('las fechas de las citas van en hora de México (el servidor corre en UTC)', () => {
+    // 21:20 del 11 de diciembre en México = 03:20 del 12 en UTC.
+    expect(fechaLarga('2026-12-12T03:20:00Z')).toBe('11 de diciembre de 2026');
+    expect(fechaCorta(new Date('2026-12-12T03:20:00Z'))).toBe('11 dic 2026');
+    expect(fechaLarga('2026-12-12T07:00:00Z')).toBe('12 de diciembre de 2026');
+    expect(fechaCorta('2027-01-01T05:59:00Z')).toBe('31 dic 2026');
+    expect(fechaLarga('2026-03-15T12:00:00Z')).toBe('15 de marzo de 2026');
   });
 });
 

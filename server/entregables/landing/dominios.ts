@@ -3,10 +3,12 @@
  * Usa `revisarDominio` de `server/herramientas/dominio.ts` (carril C).
  * Regla dura: NUNCA decir "libre" con certeza; siempre "Parece libre" o "No se pudo confirmar ahora".
  */
-import type { BloqueVista } from '../../../shared/contrato';
+import type { ArchivoRef, BloqueVista } from '../../../shared/contrato';
 import { revisarDominio, type EstadoDominio } from '../../herramientas/dominio';
 import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
 import { EsquemaDominiosIA, type ContenidoDominios, type SugerenciaDominio } from './esquema';
+import { kitParaPagina } from './estilo';
+import { generarMiniaturaDominios } from './recursos-visuales';
 import { slugSeguro } from './seguridad';
 import { limpiarCiudad, limpiarFrase, queVendeComoNombre, tituloCorto } from './textos';
 
@@ -99,6 +101,14 @@ function normalizarCandidatoDominio(raw: string): string | null {
   return limpio;
 }
 
+/** Consejo general de registro: sin dominios, terminaciones ni registradores concretos (aún no se sabe cuáles están libres). */
+export function consejoSeguro(consejo: string | null | undefined, general: string): string {
+  const t = (consejo ?? '').trim();
+  if (t.length < 20) return general;
+  if (/[a-z0-9-]+\.(?:com|mx|net|org)\b|\.(?:com|mx)\b|\bbot[oó]n\b|\bakky\b|\bgodaddy\b|\bhostinger\b|\bnic\b/i.test(t)) return general;
+  return t;
+}
+
 function etiquetaEstadoDominio(estado: EstadoDominio['estado']): string {
   if (estado === 'parece_libre') return 'Parece libre';
   if (estado === 'ocupado') return 'Ocupado';
@@ -129,7 +139,8 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     sistema: [
       'Eres la hormiguita de Infraestructura de DeskANT.',
       'Propones de 6 a 8 candidatos de dominio web (.mx, .com.mx, .com) cortos, claros y fáciles de dictar por teléfono para un negocio en México.',
-      'Sin acentos, sin ñ, sin caracteres raros. Español de México, de tú, sin tecnicismos.',
+      'Los dominios van sin acentos, sin ñ y sin caracteres raros. Las razones y el consejo sí van con acentos y ñ, en español de México, de tú, sin tecnicismos.',
+      'El consejo de registro es general (registrarlo a su nombre, con su correo, revisar antes de pagar): no nombres dominios, terminaciones ni registradores, porque todavía no se sabe cuáles están libres.',
     ].join('\n'),
     entrada: JSON.stringify({
       nombre,
@@ -222,7 +233,9 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     versionEsquema: 1,
     sugerencias,
     todosEvaluados: resultados,
-    consejoRegistro: ia.consejoRegistro.trim(),
+    // El consejo se escribe antes de consultar: si nombra un dominio o una terminación (que puede estar ocupada) o
+    // habla de "botones", se usa el consejo general.
+    consejoRegistro: consejoSeguro(ia.consejoRegistro, simuladoIA.consejoRegistro),
     generadoEn: new Date().toISOString(),
   };
 
@@ -311,6 +324,17 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     },
   );
 
+  // Miniatura para su cámara (las demás soluciones traen la suya): el primer dominio sugerido en grande.
+  let miniatura: ArchivoRef | null = null;
+  const imagen = await generarMiniaturaDominios(
+    sugerencias.map((x) => x.dominio),
+    kitParaPagina(ctx.kit, `${ctx.negocio.giro ?? ''} ${ctx.negocio.frase ?? ''}`),
+    todosParecenLibres,
+  ).catch(() => null);
+  if (imagen) {
+    miniatura = await ctx.archivos.guardar({ nombre: `miniatura-dominios-${slug}.${imagen.mime === 'image/jpeg' ? 'jpg' : 'png'}`, mime: imagen.mime, bytes: imagen.bytes, origen: 'generado' });
+  }
+
   await ctx.avance('Listas tus sugerencias de dominio', 1);
 
   return {
@@ -318,7 +342,7 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     contenido,
     vista,
     archivos: [archivoResumen],
-    miniatura: null,
+    miniatura,
     salidas: { descargar: true, conectar: 'no' },
     preguntas:
       ocupados.length > 0

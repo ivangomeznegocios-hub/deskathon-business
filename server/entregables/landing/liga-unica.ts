@@ -127,7 +127,23 @@ export function dibujarLigaUnica(
   // Una liga guardada antes del candado de ubicación se corrige sola: sin "Cómo llegar" a una dirección
   // que contradice la ciudad del dueño.
   const ciudadDueno = negocio.ciudad ?? contenido.ciudad;
-  const enlacesValidos = contenido.enlaces
+  // Si el dueño dio su WhatsApp después de armarla, la liga lo toma al dibujarse (después de su página, si la hay).
+  const whatsappTardio = contenido.enlaces.some((e) => e.tipo === 'whatsapp') ? null : normalizarWhatsapp(negocio.whatsapp ?? null);
+  const enlacesGuardados = whatsappTardio
+    ? (() => {
+        const lista = [...contenido.enlaces];
+        const pos = lista[0]?.tipo === 'pagina' ? 1 : 0;
+        lista.splice(pos, 0, {
+          etiqueta: 'Escribir por WhatsApp',
+          descripcion: formatearTelefonoVisible(whatsappTardio),
+          url: urlWhatsapp(whatsappTardio, `Hola, ${nombre}. Vengo de sus redes y me gustaría información.`),
+          tipo: 'whatsapp',
+          destacado: pos === 0,
+        });
+        return lista;
+      })()
+    : contenido.enlaces;
+  const enlacesValidos = enlacesGuardados
     .filter((e) => e.tipo !== 'google_maps' || revisarDireccion(e.descripcion, ciudadDueno).coincide !== 'no')
     .map((e) => ({ ...e, urlSegura: e.url.startsWith('/') ? propia(e.url) : validarUrl(e.url) }))
     .filter((e): e is EnlaceLigaUnica & { urlSegura: string } => Boolean(e.urlSegura));

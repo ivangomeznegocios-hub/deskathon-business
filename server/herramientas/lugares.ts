@@ -32,8 +32,8 @@ export const ESTADOS_MX: EstadoMx[] = [
   {
     clave: 'cdmx',
     nombre: 'la Ciudad de México',
-    frases: ['ciudad de mexico', 'cdmx', 'cd de mexico', 'cd mx', 'distrito federal', 'mexico df', 'mexico d f', 'mexico city', 'df'],
-    abreviaturas: ['cdmx', 'df', 'd f', 'cd de mexico', 'cd mx'],
+    frases: ['ciudad de mexico', 'cdmx', 'cd de mexico', 'cdad de mexico', 'cd mx', 'distrito federal', 'mexico df', 'mexico d f', 'mexico city', 'df'],
+    abreviaturas: ['cdmx', 'df', 'd f', 'cd de mexico', 'cdad de mexico', 'cd mx'],
     ciudades: ['coyoacan', 'iztapalapa', 'azcapotzalco', 'iztacalco', 'xochimilco', 'tlahuac', 'cuajimalpa', 'milpa alta', 'tlalpan', 'magdalena contreras', 'polanco'],
   },
   { clave: 'dgo', nombre: 'Durango', frases: ['durango'], abreviaturas: ['dgo'], ciudades: ['gomez palacio'] },

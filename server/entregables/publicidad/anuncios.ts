@@ -9,7 +9,7 @@ import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, cargarFotosReales, construirResumenDatos, enlaceWhatsapp, guardarArchivoTexto, urlPrincipalNegocio } from '../redes/comun';
 import { componerImagenMarca, crearMiniaturaMarca } from '../redes/imagenes';
 import { datosBase, ofertaBreve } from '../redes/negocio';
-import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
+import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto, primeraQueQuepa } from '../redes/seguro';
 
 const EsquemaAnuncios = z.object({
   resumen: z.string().describe('1 o 2 frases para el dueño: qué le preparaste y por qué.'),
@@ -22,7 +22,7 @@ const EsquemaAnuncios = z.object({
         tituloImagen: z.string().describe('Frase grande de la imagen, máximo 40 caracteres.'),
         subtituloImagen: z.string().describe('Máximo 80 caracteres.'),
         titular: z.string().describe('Máximo 40 caracteres en Instagram/Facebook; máximo 30 en Google.'),
-        texto: z.string().describe('2 o 3 frases, máximo 220 caracteres.'),
+        texto: z.string().describe('Instagram/Facebook: 2 o 3 frases, máximo 220 caracteres. Google: máximo 90 caracteres.'),
         boton: z.string().describe('2 a 4 palabras.'),
         publico: z.string().describe('Dónde y a quién, en palabras sencillas.'),
         presupuesto: z.string().describe('En pesos, modesto, por día y por cuántos días.'),
@@ -60,10 +60,10 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
       plataforma: 'Instagram y Facebook',
       necesitaImagen: true,
       etiquetaImagen: base.ciudad && base.ciudad.length <= 16 ? base.ciudad : base.tieneNombre && base.nombre.length <= 22 ? base.nombre : 'Te atendemos',
-      tituloImagen: recortarFrase(estrella ?? oferta, 40),
-      subtituloImagen: estrella ? recortarFrase(`${base.ofertaTitulo}${base.enCiudad}.`, 80) : `${contacto} y cuéntanos qué necesitas.`,
-      titular: recortarFrase(estrella ? `${estrella}${base.enCiudad}` : `${oferta}${base.enCiudad}`, 40),
-      texto: recortarFrase(`¿Buscas ${(estrella ?? base.oferta).toLowerCase()}${base.enCiudad}? ${base.tieneNombre ? `En ${base.nombre} te atendemos directo.` : 'Te atendemos directo.'} ${contacto} y cuéntanos qué necesitas.`, 220),
+      tituloImagen: ajustarSinCorte(estrella ?? oferta, 40),
+      subtituloImagen: estrella ? primeraQueQuepa(80, `${base.ofertaTitulo}${base.enCiudad}.`, `${oferta}${base.enCiudad}.`) : `${contacto} y cuéntanos qué necesitas.`,
+      titular: primeraQueQuepa(40, estrella ? `${estrella}${base.enCiudad}` : `${oferta}${base.enCiudad}`, estrella ?? oferta),
+      texto: ajustarSinCorte(`¿Buscas ${(estrella ?? base.oferta).toLowerCase()}${base.enCiudad}? ${base.tieneNombre ? `En ${base.nombre} te atendemos directo.` : 'Te atendemos directo.'} ${contacto} y cuéntanos qué necesitas.`, 220),
       boton,
       publico,
       presupuesto: '$70 a $100 MXN al día durante 7 días (entre $490 y $700 en total)',
@@ -72,10 +72,10 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
       plataforma: 'Instagram y Facebook',
       necesitaImagen: true,
       etiquetaImagen: 'Así de fácil',
-      tituloImagen: recortarFrase(v.comoPedir, 40),
+      tituloImagen: ajustarSinCorte(v.comoPedir, 40),
       subtituloImagen: v.pasos.map((p, i) => `${i + 1}. ${p}.`).join(' '),
-      titular: recortarFrase(base.tieneNombre && `${v.comoPedir} en ${base.nombre}`.length <= 40 ? `${v.comoPedir} en ${base.nombre}` : v.comoPedir, 40),
-      texto: recortarFrase(`${v.pasos[1]}. ${v.pasos[2]}. ${contacto} hoy.`, 220),
+      titular: primeraQueQuepa(40, base.tieneNombre ? `${v.comoPedir} en ${base.nombre}` : v.comoPedir, v.comoPedir),
+      texto: ajustarSinCorte(`${v.pasos[1]}. ${v.pasos[2]}. ${contacto} hoy.`, 220),
       boton,
       publico,
       presupuesto: '$70 a $100 MXN al día durante 7 días (entre $490 y $700 en total)',
@@ -89,8 +89,15 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
       etiquetaImagen: 'Google',
       tituloImagen: base.nombre,
       subtituloImagen: oferta,
-      titular: recortarFrase(`${oferta}${base.enCiudad}`, 30),
-      texto: recortarFrase(`${base.ofertaTitulo}${base.enCiudad}. ${contacto} y te respondemos.`, 90),
+      // H-45: en Google el titular (30) y el texto (90) se copian tal cual: frases que ya caben, nunca "…".
+      titular: primeraQueQuepa(30, `${oferta}${base.enCiudad}`, oferta, ofertaBreve(base, 30)),
+      texto: primeraQueQuepa(
+        90,
+        `${base.ofertaTitulo}${base.enCiudad}. ${contacto} y te respondemos.`,
+        `${oferta}${base.enCiudad}. ${contacto} y te respondemos.`,
+        `${oferta}${base.enCiudad}. ${contacto}.`,
+        `${oferta}. ${contacto}.`,
+      ),
       boton: 'Visitar página',
       publico: base.tieneNombre
         ? `Quien busque "${oferta.toLowerCase()}${base.enCiudad}" o "${base.nombre}" en Google`
@@ -146,7 +153,15 @@ ${REGLAS_COMUNES_F}`;
       const r = respaldo.anuncios[Math.min(i, respaldo.anuncios.length - 1)];
       const t = (x: string | undefined, max: number, alt: string) => {
         const v = limpiarTexto(x ?? '');
-        return v.length >= 2 ? recortarFrase(v, max) : alt;
+        return v.length >= 2 ? ajustarSinCorte(v, max) : alt;
+      };
+      // En Google el titular (30) y el texto (90) se copian tal cual: si no caben, va el armado por código (sin "…").
+      const esGoogle = /google/i.test(an.plataforma ?? '');
+      const rGoogle = respaldo.anuncios.find((x) => /google/i.test(x.plataforma));
+      const g = (x: string | undefined, max: number, alt: string | undefined) => {
+        const v = limpiarTexto(x ?? '');
+        if (v.length >= 2 && v.length <= max) return v;
+        return alt && alt.length <= max ? alt : ajustarSinCorte(v || alt || '', max);
       };
       const out: Anuncio = {
         plataforma: t(an.plataforma, 40, r.plataforma),
@@ -154,8 +169,8 @@ ${REGLAS_COMUNES_F}`;
         etiquetaImagen: t(an.etiquetaImagen, 22, r.etiquetaImagen),
         tituloImagen: t(an.tituloImagen, 44, r.tituloImagen),
         subtituloImagen: t(an.subtituloImagen, 170, r.subtituloImagen),
-        titular: t(an.titular, /google/i.test(an.plataforma ?? '') ? 30 : 45, r.titular),
-        texto: t(an.texto, 260, r.texto),
+        titular: esGoogle ? g(an.titular, 30, rGoogle?.titular) : t(an.titular, 45, r.titular),
+        texto: esGoogle ? g(an.texto, 90, rGoogle?.texto) : t(an.texto, 260, r.texto),
         boton: t(an.boton, 26, r.boton),
         publico: t(an.publico, 200, r.publico),
         presupuesto: t(an.presupuesto, 120, r.presupuesto),
@@ -165,7 +180,7 @@ ${REGLAS_COMUNES_F}`;
     })
     .filter((x): x is Anuncio => Boolean(x));
   const dato: DatoAnuncios = {
-    resumen: limpiarTexto(ia.dato.resumen).length >= 15 ? recortarFrase(limpiarTexto(ia.dato.resumen), 320) : respaldo.resumen,
+    resumen: limpiarTexto(ia.dato.resumen).length >= 15 ? ajustarSinCorte(limpiarTexto(ia.dato.resumen), 320) : respaldo.resumen,
     anuncios: anunciosOk.length >= 2 ? anunciosOk : respaldo.anuncios,
   };
 

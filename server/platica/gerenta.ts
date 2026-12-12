@@ -360,6 +360,7 @@ function crearHerramientas(deps: Deps, negocioId: string, registro: Registro, mo
         textosDueno: delDueno.map((m) => m.texto),
         fuenteEsDueno,
         conAdjuntos: delDueno.some((m) => m.adjuntos.some((a) => /^image\/|^application\/pdf$/i.test(a.mime))),
+        ciudad: (await nucleo.leerNegocio(negocioId))?.ciudad ?? null,
       });
       const parche: ParcheDatos = { negocio: { ...revisado.negocio }, perfil: { ...revisado.perfil } };
       const n = parche.negocio!;

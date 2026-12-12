@@ -6,10 +6,10 @@
 import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
-import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, nombreNegocio, truncar } from '../redes/comun';
+import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, nombreNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { categoriaGoogleSugerida, datosBase, normalizar, ofertaBreve } from '../redes/negocio';
-import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
+import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaBusquedas = z.object({
   explicacion: z.string().describe('2 frases sencillas: por qué importan estas búsquedas.'),
@@ -43,7 +43,7 @@ function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
   const cat = minus(categoria);
   const en = base.enCiudad;
   const hallazgoGoogle = ctx.hallazgos.find((h) => /google|aparec|busc/i.test(h.resumen));
-  const estadoGiro = hallazgoGoogle ? truncar(hallazgoGoogle.resumen, 110) : tieneFicha ? 'Por comprobar: con tu ficha completa es más fácil salir.' : 'Hoy es difícil que salgas sin tu ficha de Google.';
+  const estadoGiro = hallazgoGoogle ? ajustarSinCorte(hallazgoGoogle.resumen, 110) : tieneFicha ? 'Por comprobar: con tu ficha completa es más fácil salir.' : 'Hoy es difícil que salgas sin tu ficha de Google.';
 
   const lista: DatoBusquedas['busquedas'] = [];
   // Sin nombre todavía no hay búsqueda por nombre (H-26): se agrega cuando el dueño lo elija.
@@ -161,7 +161,8 @@ Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : '
     if (/\b(tu|mi) negocio\b/.test(clave)) continue;
     if (busquedas.length >= 5 && !ia.dato.busquedas?.includes(b)) break;
     vistas.add(clave);
-    busquedas.push({ busqueda, comoEstasHoy: truncar(limpiarTexto(b.comoEstasHoy) || 'Por comprobar.', 140), queTextoUsar: truncar(limpiarTexto(b.queTextoUsar), 220) });
+    // Lo que el dueño copia va en frases completas, nunca cortado con "…".
+    busquedas.push({ busqueda, comoEstasHoy: ajustarSinCorte(limpiarTexto(b.comoEstasHoy) || 'Por comprobar.', 140), queTextoUsar: ajustarSinCorte(limpiarTexto(b.queTextoUsar), 220) });
     if (busquedas.length >= 8) break;
   }
   const frases = (Array.isArray(ia.dato.frasesParaCopiar) ? ia.dato.frasesParaCopiar : [])
@@ -169,7 +170,7 @@ Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : '
     .filter((f) => f.donde.length >= 3 && f.texto.length >= 10 && f.texto.length <= 300)
     .slice(0, 4);
   const dato: DatoBusquedas = {
-    explicacion: limpiarTexto(ia.dato.explicacion).length >= 20 ? truncar(limpiarTexto(ia.dato.explicacion), 420) : respaldo.explicacion,
+    explicacion: limpiarTexto(ia.dato.explicacion).length >= 20 ? ajustarSinCorte(limpiarTexto(ia.dato.explicacion), 420) : respaldo.explicacion,
     busquedas,
     frasesParaCopiar: frases.length >= 2 ? frases : respaldo.frasesParaCopiar,
   };

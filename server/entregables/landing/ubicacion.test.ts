@@ -123,6 +123,9 @@ describe('Ficha de Google: un nombre parecido no basta', () => {
     expect(revisarFichaGoogle({ ...base, lecturas: conTelefono }).por).toBe('revision');
     const soloNombre = { google: { ...FICHA_AJENA, confirmadaPor: ['nombre'] } };
     expect(revisarFichaGoogle({ ...base, lecturas: soloNombre }).ficha).toBeNull();
+    // Valor nuevo de C2 (21:24): el dueño contestó que sí es suya.
+    const dijoQueSi = { google: { ...FICHA_AJENA, direccion: 'Av. Juárez 123, Centro, Puebla, Pue.', confirmadaPor: ['el dueño dijo que es suya'] } };
+    expect(revisarFichaGoogle({ ...base, lecturas: dijoQueSi }).por).toBe('revision');
     const vacia = { google: { ...FICHA_AJENA, confirmadaPor: [] } };
     expect(revisarFichaGoogle({ ...base, lecturas: vacia }).ficha).toBeNull();
   });

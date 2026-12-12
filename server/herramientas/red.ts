@@ -5,6 +5,7 @@
  */
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { partesMx } from './texto';
 
 /** Navegador común + nuestra firma (no nos hacemos pasar por buscadores ni saltamos bloqueos). */
 export const AGENTE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 DeskANT/1.0';
@@ -244,8 +245,11 @@ export async function traerJson<T = unknown>(url: string, o: OpcionesTraer = {})
 /** Fecha corta en español para citas: "11 dic 2026". */
 export function fechaCorta(d: Date | string = new Date()): string {
   const f = typeof d === 'string' ? new Date(d) : d;
+  if (Number.isNaN(f.getTime())) return String(d);
   const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  return `${f.getDate()} ${meses[f.getMonth()]} ${f.getFullYear()}`;
+  // En la hora de México (el servidor corre en UTC).
+  const { dia, mes, anio } = partesMx(f);
+  return `${dia} ${meses[mes]} ${anio}`;
 }
 
 /**

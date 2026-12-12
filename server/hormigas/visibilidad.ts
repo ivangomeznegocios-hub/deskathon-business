@@ -8,10 +8,10 @@ import { buscarEnGoogle, hayApify, type LecturaFichaAmplia, type LecturaPerfilAm
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope } from '../herramientas/red';
 import { diasDesde, fechaLarga, formatoTelefono, nombreContenido, palabras, parecido, sinAcentos, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
-import { lugarDeFicha, type LugarFicha } from '../herramientas/lugares';
+import { estadoDeTexto, lugarDeFicha, normalizarLugar, type LugarFicha } from '../herramientas/lugares';
 import { capturasParaModelo, fichaDeCaptura, leerCapturas, type CapturaLeida } from './capturas';
 import { correrRevisora, ev, nombreReal, seguro, type AlertaNueva, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
-import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, fichaParaModelo, lecturaRedVigente, perfilParaModelo, sitioParaModelo, type FichaLeida } from './lecturas';
+import { activosDe, asegurarFicha, asegurarRed, asegurarSitio, completarPerfil, DIJO_QUE_ES_SUYA, fichaParaModelo, lecturaRedVigente, perfilParaModelo, PREGUNTA_FICHA, sitioParaModelo, type FichaLeida } from './lecturas';
 
 /* ═══════════════════════════ Datos de la corrida ═══════════════════════════ */
 
@@ -193,15 +193,18 @@ function describirDudosa(x: Dudosa): string {
   const cat = x.f.categoria ? ` (${x.f.categoria.charAt(0).toLowerCase()}${x.f.categoria.slice(1)})` : '';
   const lejos = x.lugar.otroEstado === true || x.lugar.otraCiudad === true;
   const calle = x.f.direccion ? sinPais(x.f.direccion).split(',').map((t) => t.trim()).filter(Boolean).slice(0, 2).join(', ') : '';
-  const donde = lejos && x.lugar.donde ? x.lugar.donde : calle ? [calle, x.lugar.donde].filter(Boolean).join(', ') : (x.lugar.donde ?? '');
+  // Tras la calle, el lugar sin artículo y solo si la calle no lo dice ya ("…, Centro Histórico de la Cdad. de México").
+  const lugar = x.lugar.donde ?? '';
+  const yaLoDice = !!calle && !!lugar && (estadoDeTexto(calle)?.clave === estadoDeTexto(lugar)?.clave && !!estadoDeTexto(calle) || normalizarLugar(calle).includes(normalizarLugar(lugar.replace(/^(la|el) /i, ''))));
+  const donde = lejos && lugar ? lugar : calle ? (yaLoDice ? calle : [calle, lugar.replace(/^(la|el) /i, '')].filter(Boolean).join(', ')) : lugar;
   return `"${x.f.nombre ?? 'sin nombre'}"${cat}${donde ? ` en ${recorte(donde, 90).replace(/\.+$/, '')}` : ''}`;
 }
 
 /** Lo que se le pide cuando salió algo parecido en su ciudad: que diga si es suya (con su enlace) o no. */
 function pedirConfirmar(xs: Dudosa[]): string {
   return xs.length === 1
-    ? `Si la ficha ${describirDudosa(xs[0])} es tuya, pásame su enlace de Google Maps y la reviso; si no es tuya, dime y te ayudamos a crear la tuya`
-    : `Si alguna de estas fichas es tuya (${xs.map(describirDudosa).join(' o ')}), pásame su enlace de Google Maps y la reviso; si ninguna es tuya, dime y te ayudamos a crear la tuya`;
+    ? `Si la ficha ${describirDudosa(xs[0])} es tuya, ${PREGUNTA_FICHA}; si no es tuya, dime y te ayudamos a crear la tuya`
+    : `Si alguna de estas fichas es tuya (${xs.map(describirDudosa).join(' o ')}), ${PREGUNTA_FICHA}; si ninguna es tuya, dime y te ayudamos a crear la tuya`;
 }
 
 /** Resumen de cada cámara cuando lo que salió al buscar no es suyo (de otro estado). */
@@ -262,11 +265,19 @@ function sinFicha(r: Revision, d: DatosVisibilidad, camara: string, rojo: string
     return { camara, semaforo: 'gris', resumen: ESPERA_FICHA[camara] ?? 'Primero necesito saber cuál es tu ficha de Google.', evidencias: [], firmeza: 'firme', necesita: { tipo: 'dato', texto: pide } };
   }
   if (fl.busqueda && !fl.activo) {
+    // Las que salieron y el dueño dijo que no son suyas: se dice, con su respuesta, y no se le vuelve a preguntar.
+    const negadas = fl.negadas ?? [];
+    const nombres = negadas.map((f) => `"${f.nombre ?? 'sin nombre'}"`).join(' y ');
+    const noEsTuya = negadas.length > 1 ? 'no son tuyas' : 'no es tuya';
     return {
       camara,
       semaforo: 'rojo',
       resumen: rojo,
-      evidencias: [evBusqueda(`Buscamos "${fl.busqueda}" en Google Maps el ${r.fecha}: no apareció una ficha de tu negocio.`)],
+      detalle: negadas.length && camara === 'visibilidad.ficha' ? `Al buscar "${fl.busqueda}" salió ${nombres}, pero nos dijiste que ${noEsTuya}: no la tomé en cuenta.` : undefined,
+      evidencias: [
+        evBusqueda(`Buscamos "${fl.busqueda}" en Google Maps el ${r.fecha}: no apareció una ficha de tu negocio${negadas.length ? ` (salió ${nombres}, que nos dijiste que ${noEsTuya})` : ''}.`),
+        ...(negadas.length ? [ev.dueno(`Nos dijiste que ${negadas.length > 1 ? 'las fichas' : 'la ficha'} ${nombres} ${noEsTuya}.`)] : []),
+      ],
       firmeza: 'firme',
     };
   }
@@ -310,7 +321,12 @@ export function dictamenFicha(r: Revision, d: DatosVisibilidad): Dictamen | null
   if (f.fotos != null) anota(f.fotos >= 10, `${f.fotos} fotos`, f.fotos === 0 ? 'fotos' : `más fotos (solo tiene ${f.fotos})`);
   const cita = `${f.nombre ?? 'Tu ficha'}${tiene.length ? `. Tiene: ${tiene.join(', ')}` : ''}${falta.length ? `. Le falta: ${falta.join(', ')}` : ''}.`;
   const evidencias = [evFicha(d, f, cita)];
-  const encontrada = d.ficha?.como === 'busqueda' ? ` La encontramos al buscar "${d.ficha.busqueda}" y coincide por ${lista(d.ficha.coincidePor)}.` : '';
+  const encontrada =
+    d.ficha?.como !== 'busqueda'
+      ? ''
+      : d.ficha.coincidePor.includes(DIJO_QUE_ES_SUYA)
+        ? ` La encontramos al buscar "${d.ficha.busqueda}" y nos dijiste que es tuya.`
+        : ` La encontramos al buscar "${d.ficha.busqueda}" y coincide por ${lista(d.ficha.coincidePor)}.`;
   if (f.cerradoPermanente) {
     return { camara: 'visibilidad.ficha', semaforo: 'rojo', resumen: 'Tu ficha de Google aparece como "cerrado permanentemente": quien te busca piensa que ya no existes.', detalle: encontrada || undefined, evidencias, firmeza: 'firme' };
   }

@@ -400,7 +400,7 @@ export function comoPedir(canal: Canal, tieneCotizador: boolean): string {
   if (canal === 'whatsapp') return 'Elige lo que necesitas y mándanos tu solicitud por WhatsApp en un minuto.';
   if (canal === 'correo') return 'Elige lo que necesitas y mándanos tu solicitud por correo en un minuto.';
   if (canal === 'telefono') return 'Arma tu solicitud en un minuto o llámanos.';
-  return 'Arma tu solicitud en un minuto, sin compromiso.';
+  return 'Arma tu solicitud en un minuto.';
 }
 
 /* ═══════════════════════════ Razones (solo con hechos confirmados) ═══════════════════════════ */
@@ -442,7 +442,14 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
   }
 
   if (/a mano|artesanal/.test(t)) {
-    puntos.push({ titulo: 'Hecho a mano', descripcion: 'Cada pedido se trabaja a mano, con cuidado en los detalles.', icono: 'corazon' });
+    // Solo lo que dijo el dueño: "decorado a mano" no es "todo se hace a mano" (lo marcó la Inspectora con IA real).
+    const decorado = /decorad\w* a mano/.test(t);
+    const artesanal = !/a mano/.test(t);
+    puntos.push({
+      titulo: decorado ? 'Decorado a mano' : artesanal ? 'Artesanal' : 'Hecho a mano',
+      descripcion: decorado ? 'Decorado a mano, con cuidado en los detalles.' : artesanal ? 'Hecho de forma artesanal, con cuidado en los detalles.' : 'Hecho a mano, con cuidado en los detalles.',
+      icono: 'corazon',
+    });
   } else if (/a la medida|a tu medida|personaliz|a pedido/.test(t)) {
     puntos.push({ titulo: 'A tu medida', descripcion: 'Lo hacemos según lo que nos pidas: platícanos tu idea.', icono: 'paleta' });
   }
@@ -522,7 +529,7 @@ export function faqsHonestas(h: HechosNegocio, tipo: TipoCotizador, tieneCotizad
   if (h.tienePrecios) {
     faqs.push({ pregunta: '¿Los precios de la página son finales?', respuesta: 'Son nuestros precios de referencia. El precio final lo confirmamos contigo según lo que elijas.' });
   } else {
-    faqs.push({ pregunta: '¿Cuánto cuesta?', respuesta: 'Depende de lo que necesites. Mándanos tu solicitud con los detalles y te damos el precio exacto, sin compromiso.' });
+    faqs.push({ pregunta: '¿Cuánto cuesta?', respuesta: 'Depende de lo que necesites. Mándanos tu solicitud con los detalles y te respondemos con tu cotización.' });
   }
 
   switch (tipo) {

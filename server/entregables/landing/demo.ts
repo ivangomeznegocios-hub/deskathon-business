@@ -5,7 +5,7 @@
  *   npx tsx server/entregables/landing/demo.ts                # genera tmp/D/*.html para varios giros
  *   npx tsx server/entregables/landing/demo.ts --servir       # además levanta http://127.0.0.1:8785 para verlo en navegador
  *   npx tsx --env-file=.env.local server/entregables/landing/demo.ts   # con IA real si hay llave
- *   SOLO=bici-clinica,textiles-ordaz npx tsx …                # solo esos casos (además de Dulce Lupita)
+ *   SOLO=bici-clinica,textiles-ordaz npx tsx …                # solo esos casos (Dulce Lupita solo si se pide: SOLO=dulce-lupita,…)
  *
  * Los tres negocios del encargo de la segunda vuelta:
  *   1. Dulce Lupita (pastelería con todo: reseñas, redes, productos, dirección).
@@ -317,70 +317,76 @@ async function correrDemo() {
 
   // 1. Caso principal: Dulce Lupita (pastelería con local, reseñas y redes del ejemplo)
   const arnes = crearArnes({ carpeta: 'D' });
-  const ctxLanding = arnes.contextoConstruccion('landing', { entregableId: 'ent-landing' });
   let t0 = Date.now();
-  const resLanding = await CONSTRUCTORAS_LANDING.landing!(ctxLanding);
-  const contenidoPrincipal = resLanding.contenido as ContenidoLanding;
-  await registrarArchivos(arnes, [...resLanding.archivos.map((a) => a.id), ...(resLanding.miniatura ? [resLanding.miniatura.id] : [])]);
+  // Con SOLO=… el ejemplo principal (Dulce Lupita, su liga y sus dominios) solo corre si se pide: así una prueba con
+  // IA real de otros casos no gasta en él.
+  const conPrincipal = solo.length === 0 || solo.includes('dulce-lupita') || solo.includes('rehacer') || solo.includes('dominios');
+  if (conPrincipal) {
+    const ctxLanding = arnes.contextoConstruccion('landing', { entregableId: 'ent-landing' });
+    const resLanding = await CONSTRUCTORAS_LANDING.landing!(ctxLanding);
+    const contenidoPrincipal = resLanding.contenido as ContenidoLanding;
+    await registrarArchivos(arnes, [...resLanding.archivos.map((a) => a.id), ...(resLanding.miniatura ? [resLanding.miniatura.id] : [])]);
 
-  const htmlBorrador = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: true });
-  const htmlPublicada = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: false });
-  writeFileSync(path.join(arnes.carpeta, 'landing.html'), htmlPublicada, 'utf8');
-  writeFileSync(path.join(arnes.carpeta, 'landing-borrador.html'), htmlBorrador, 'utf8');
-  writeFileSync(path.join(arnes.carpeta, 'landing-contenido.json'), JSON.stringify(contenidoPrincipal, null, 2), 'utf8');
-  await arnes.guardarVista('landing-ficha', resLanding);
+    const htmlBorrador = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: true });
+    const htmlPublicada = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: false });
+    writeFileSync(path.join(arnes.carpeta, 'landing.html'), htmlPublicada, 'utf8');
+    writeFileSync(path.join(arnes.carpeta, 'landing-borrador.html'), htmlBorrador, 'utf8');
+    writeFileSync(path.join(arnes.carpeta, 'landing-contenido.json'), JSON.stringify(contenidoPrincipal, null, 2), 'utf8');
+    await arnes.guardarVista('landing-ficha', resLanding);
 
-  const pesoKb = (Buffer.byteLength(htmlPublicada, 'utf8') / 1024).toFixed(1);
-  console.log(`✔ Dulce Lupita landing lista en ${segundosDesde(t0)} (${pesoKb} KB, ${resLanding.archivos.length} archivos, ${resLanding.preguntas?.length ?? 0} preguntas, sinIA=${Boolean(contenidoPrincipal.armadoSinIA)})`);
-  console.log(`   título: «${contenidoPrincipal.heroe.titular}» · botón: «${contenidoPrincipal.heroe.ctaPrincipal}»`);
+    const pesoKb = (Buffer.byteLength(htmlPublicada, 'utf8') / 1024).toFixed(1);
+    console.log(`✔ Dulce Lupita landing lista en ${segundosDesde(t0)} (${pesoKb} KB, ${resLanding.archivos.length} archivos, ${resLanding.preguntas?.length ?? 0} preguntas, sinIA=${Boolean(contenidoPrincipal.armadoSinIA)})`);
+    console.log(`   título: «${contenidoPrincipal.heroe.titular}» · botón: «${contenidoPrincipal.heroe.ctaPrincipal}»`);
 
-  const sitioPrincipal: SitioGuardado = { negocio: ctxLanding.negocio, tipo: 'landing', version: 1, contenido: contenidoPrincipal, kit: ctxLanding.kit, publicado: false };
-  borradores.set('ent-landing', sitioPrincipal);
-  publicados.set('landing:dulce-lupita', { ...sitioPrincipal, publicado: true });
-  indice.push({ href: '/s/borrador/ent-landing', texto: 'Borrador: Dulce Lupita (con cinta de vista previa)' });
-  indice.push({ href: '/s/dulce-lupita', texto: 'Publicada: Dulce Lupita' });
+    const sitioPrincipal: SitioGuardado = { negocio: ctxLanding.negocio, tipo: 'landing', version: 1, contenido: contenidoPrincipal, kit: ctxLanding.kit, publicado: false };
+    borradores.set('ent-landing', sitioPrincipal);
+    publicados.set('landing:dulce-lupita', { ...sitioPrincipal, publicado: true });
+    indice.push({ href: '/s/borrador/ent-landing', texto: 'Borrador: Dulce Lupita (con cinta de vista previa)' });
+    indice.push({ href: '/s/dulce-lupita', texto: 'Publicada: Dulce Lupita' });
 
-  if (solo.length === 0 || solo.includes('rehacer')) {
-    // 1b. "Hazlo de nuevo" con instrucción del dueño
-    const ctxRehacer = arnes.contextoConstruccion('landing', {
-      entregableId: 'ent-landing-v2',
-      version: 2,
-      anterior: { numero: 1, contenido: contenidoPrincipal, comentarioDueno: 'Hazlo más formal y quita la sección de preguntas' },
-      instruccion: 'Hazlo más formal y quita la sección de preguntas',
+    if (solo.length === 0 || solo.includes('rehacer')) {
+      // 1b. "Hazlo de nuevo" con instrucción del dueño
+      const ctxRehacer = arnes.contextoConstruccion('landing', {
+        entregableId: 'ent-landing-v2',
+        version: 2,
+        anterior: { numero: 1, contenido: contenidoPrincipal, comentarioDueno: 'Hazlo más formal y quita la sección de preguntas' },
+        instruccion: 'Hazlo más formal y quita la sección de preguntas',
+      });
+      t0 = Date.now();
+      const resRehacer = await CONSTRUCTORAS_LANDING.landing!(ctxRehacer);
+      const htmlRehacer = dibujarLanding(resRehacer.contenido as ContenidoLanding, ctxRehacer.kit, ctxRehacer.negocio, { borrador: true });
+      writeFileSync(path.join(arnes.carpeta, 'landing-rehecha.html'), htmlRehacer, 'utf8');
+      borradores.set('ent-landing-v2', { negocio: ctxRehacer.negocio, tipo: 'landing', version: 2, contenido: resRehacer.contenido, kit: ctxRehacer.kit, publicado: false });
+      indice.push({ href: '/s/borrador/ent-landing-v2', texto: 'Borrador v2: Dulce Lupita («más formal y sin preguntas»)' });
+      console.log(`✔ Dulce Lupita v2 («Hazlo de nuevo») en ${segundosDesde(t0)} (mostrar FAQ = ${(resRehacer.contenido as ContenidoLanding).preguntasFrecuentes.mostrar})`);
+    }
+
+    // 2. P1: Liga única de Dulce Lupita
+    const ctxLiga = arnes.contextoConstruccion('liga_unica', {
+      entregableId: 'ent-liga_unica',
+      otros: [{ tipo: 'landing', estado: 'publicado', contenido: contenidoPrincipal, publicadoUrl: '/s/dulce-lupita', archivos: resLanding.archivos }],
     });
     t0 = Date.now();
-    const resRehacer = await CONSTRUCTORAS_LANDING.landing!(ctxRehacer);
-    const htmlRehacer = dibujarLanding(resRehacer.contenido as ContenidoLanding, ctxRehacer.kit, ctxRehacer.negocio, { borrador: true });
-    writeFileSync(path.join(arnes.carpeta, 'landing-rehecha.html'), htmlRehacer, 'utf8');
-    borradores.set('ent-landing-v2', { negocio: ctxRehacer.negocio, tipo: 'landing', version: 2, contenido: resRehacer.contenido, kit: ctxRehacer.kit, publicado: false });
-    indice.push({ href: '/s/borrador/ent-landing-v2', texto: 'Borrador v2: Dulce Lupita («más formal y sin preguntas»)' });
-    console.log(`✔ Dulce Lupita v2 («Hazlo de nuevo») en ${segundosDesde(t0)} (mostrar FAQ = ${(resRehacer.contenido as ContenidoLanding).preguntasFrecuentes.mostrar})`);
-  }
+    const resLiga = await CONSTRUCTORAS_LANDING.liga_unica!(ctxLiga);
+    const htmlLiga = dibujarLigaUnica(resLiga.contenido as ContenidoLigaUnica, ctxLiga.kit, ctxLiga.negocio, { borrador: false });
+    writeFileSync(path.join(arnes.carpeta, 'liga-unica.html'), htmlLiga, 'utf8');
+    await arnes.guardarVista('liga-unica-ficha', resLiga);
+    const sitioLiga: SitioGuardado = { negocio: ctxLiga.negocio, tipo: 'liga_unica', version: 1, contenido: resLiga.contenido, kit: ctxLiga.kit, publicado: false };
+    borradores.set('ent-liga_unica', sitioLiga);
+    publicados.set('liga_unica:dulce-lupita', { ...sitioLiga, publicado: true });
+    indice.push({ href: '/l/borrador/ent-liga_unica', texto: 'Borrador: Liga única Dulce Lupita' });
+    indice.push({ href: '/l/dulce-lupita', texto: 'Publicada: Liga única Dulce Lupita' });
+    console.log(`✔ Liga única lista en ${segundosDesde(t0)} (${(Buffer.byteLength(htmlLiga, 'utf8') / 1024).toFixed(1)} KB)`);
 
-  // 2. P1: Liga única de Dulce Lupita
-  const ctxLiga = arnes.contextoConstruccion('liga_unica', {
-    entregableId: 'ent-liga_unica',
-    otros: [{ tipo: 'landing', estado: 'publicado', contenido: contenidoPrincipal, publicadoUrl: '/s/dulce-lupita', archivos: resLanding.archivos }],
-  });
-  t0 = Date.now();
-  const resLiga = await CONSTRUCTORAS_LANDING.liga_unica!(ctxLiga);
-  const htmlLiga = dibujarLigaUnica(resLiga.contenido as ContenidoLigaUnica, ctxLiga.kit, ctxLiga.negocio, { borrador: false });
-  writeFileSync(path.join(arnes.carpeta, 'liga-unica.html'), htmlLiga, 'utf8');
-  await arnes.guardarVista('liga-unica-ficha', resLiga);
-  const sitioLiga: SitioGuardado = { negocio: ctxLiga.negocio, tipo: 'liga_unica', version: 1, contenido: resLiga.contenido, kit: ctxLiga.kit, publicado: false };
-  borradores.set('ent-liga_unica', sitioLiga);
-  publicados.set('liga_unica:dulce-lupita', { ...sitioLiga, publicado: true });
-  indice.push({ href: '/l/borrador/ent-liga_unica', texto: 'Borrador: Liga única Dulce Lupita' });
-  indice.push({ href: '/l/dulce-lupita', texto: 'Publicada: Liga única Dulce Lupita' });
-  console.log(`✔ Liga única lista en ${segundosDesde(t0)} (${(Buffer.byteLength(htmlLiga, 'utf8') / 1024).toFixed(1)} KB)`);
+    if (solo.length === 0 || solo.includes('dominios')) {
+      // 3. P1: Dominios (consulta real si hay red con revisarDominio del carril C)
+      const ctxDominios = arnes.contextoConstruccion('dominios');
+      t0 = Date.now();
+      const resDominios = await CONSTRUCTORAS_LANDING.dominios!(ctxDominios);
+      await arnes.guardarVista('dominios-ficha', resDominios);
+      console.log(`✔ Dominios listo en ${segundosDesde(t0)} (${resDominios.archivos.length} archivo)`);
+    }
 
-  if (solo.length === 0 || solo.includes('dominios')) {
-    // 3. P1: Dominios (consulta real si hay red con revisarDominio del carril C)
-    const ctxDominios = arnes.contextoConstruccion('dominios');
-    t0 = Date.now();
-    const resDominios = await CONSTRUCTORAS_LANDING.dominios!(ctxDominios);
-    await arnes.guardarVista('dominios-ficha', resDominios);
-    console.log(`✔ Dominios listo en ${segundosDesde(t0)} (${resDominios.archivos.length} archivo)`);
   }
 
   // 4. Otros giros, casos límite y caso pobre

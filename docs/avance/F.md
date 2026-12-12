@@ -1,5 +1,42 @@
 # Carril F · avance
-Actualizado: 20:58 (F5, retoma tras el reinicio de las 20:22)
+Actualizado: 21:25 (F5)
+
+## F5 · 21:25 · corrida con IA real
+- **Semana 1, ficha, reseñas, QR, búsquedas y anuncios con IA real** en Dulce Lupita (muchos datos) y Bici Clínica
+  (nada en internet). Todas por debajo de 90 s: semana 1 56 s y 35 s; las demás de 3 a 12 s. Costo de las dos
+  corridas ≈ US$0.45. Registro: `tmp/F2/ia-dulce.log`, `tmp/F2/ia-bici.log`; vistas en `tmp/F2/<negocio>/*.json`.
+- Revisé cada texto contra los datos: todo lo que cita la IA está en los datos (XV años, "por docena", el pastel de
+  Ana y Luis y los cupcakes de vainilla salen de sus publicaciones de Instagram). Sin ficha (Bici): ficha "lista para
+  crear" con pendientes, respuestas modelo dichas como modelo, sin QR, y el anuncio de Google avisa que falta a dónde
+  llegará la gente. Las imágenes de las dos semanas se ven bien.
+- Lo único raro: la IA escribió "la clienta" (QR) y "tranquilo" (semana 1). Agregué a `REGLAS_COMUNES_F`
+  (`comun.ts`) la regla de hablar de sus clientes sin marcar género.
+- Contestado en pedidos el aviso de C2 de las 21:24 (`confirmadaPor` "el dueño dijo que es suya" ya pasa el filtro).
+- Tipos limpios y 29/29 pruebas en verde con todo lo de arriba.
+
+## F5 · 21:19
+**Hecho desde las 20:58** (tipos limpios; 5 archivos de prueba, 29/29 en verde antes del último cambio de
+`ficha.ts`, y Google 13/13 después):
+- **Revisé con mis ojos** las imágenes de Bici Clínica, Dulce Lupita y Tamales (semana 1, "Así se verá tu perfil",
+  historias, anuncios, portada, foto de perfil, QR y tarjeta). Se ven bien y con la marca. Lo que no estaba bien:
+  - La **portada** repetía el nombre (la plantilla de E ya lo pone arriba). Ahora el título dice qué hace y dónde
+    ("Arreglo de bicicletas en Puebla"); sin nombre invita a pedir ("Haz tu pedido por mensaje"). `perfiles.ts`.
+  - Sin nombre, la bio de "Así se verá tu perfil" decía solo "Mándanos mensaje": ahora "Haz tu pedido por mensaje"
+    (`invitacionCorta` en `negocio.ts`).
+  - "Arreglo de bicicletas" salía **"arreglo de de bicicletas"** (el sustantivo se tomaba como verbo; igual "Diseño
+    de…"): `unirPrefijo` en `negocio.ts`.
+- **H-45** (anuncio de Google cortado con "…"): frases que caben tal cual (30/90); nunca "…" en anuncios
+  (`ajustarSinCorte`, `primeraQueQuepa` en `seguro.ts`; `publicidad/anuncios.ts`).
+- **Notas de B3 (Inspectora real):** el domingo ya no promete contenido a nombre del dueño; hashtags naturales
+  (`#PastelesDeBoda`, no `#PastelesBodaEventos`: `hashtagNatural`); ficha de Google: el nombre es el que dio el
+  dueño (si su ficha dice otro, se le dice cuál dejar), teléfono marcado como WhatsApp, con otro número en su ficha
+  va principal + adicional y se le pregunta cuál quiere (ya no se da por malo), y el paso de pegar nombra nombre y
+  teléfono. `google/ficha.ts`.
+- Contestados en `docs/pedidos.md`: H-26, H-45 y las dos notas de B3.
+- Pruebas nuevas en `server/entregables/redes/segunda-vuelta.test.ts` (portada, hashtags, H-45, "arreglo de de").
+
+**Sigue:** corrida con IA real de las imprescindibles en 2 negocios (semana 1, ficha, reseñas, QR, búsquedas,
+anuncios) y afinar instrucciones; volver a leer hallazgos y pedidos hacia las 21:45.
 
 ## F5 · 20:58
 **Al retomar:** lo que dejó F4 compilaba y pasaba (tipos limpios, 20/20 pruebas). Ya estaba en el commit 4c14b46.

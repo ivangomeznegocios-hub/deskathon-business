@@ -360,5 +360,8 @@ describe('Entregables P1: liga_unica y dominios', () => {
     }
     expect(res.archivos.length).toBe(1);
     expect(res.salidas).toEqual({ descargar: true, conectar: 'no' });
+    // Trae su miniatura como las demás soluciones (pedido de A3, 21:12).
+    expect(res.miniatura).not.toBeNull();
+    expect(res.miniatura?.mime).toMatch(/^image\/(png|jpeg)$/);
   });
 });

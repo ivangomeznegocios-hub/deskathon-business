@@ -14,6 +14,7 @@ Reglas obligatorias (no negociables):
 - Si falta un dato importante (por ejemplo horario, teléfono o precios), no lo adivines: omítelo del texto final o señala claramente que falta confirmarlo.
 - Nada se publica ni se paga solo: todo queda listo para que el dueño lo revise, copie o descargue.
 - Respeta el tono y palabras de la marca cuando estén definidos.
+- A sus clientes, sin marcar género: "tu cliente", "tus clientes", "quien te compró" (no "la clienta" ni "el cliente feliz"; "te va a encantar", no "quedarás encantada").
 `.trim();
 
 export interface FotoReal {

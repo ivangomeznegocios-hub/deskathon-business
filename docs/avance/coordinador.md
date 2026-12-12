@@ -1,5 +1,5 @@
 # Coordinador · avance
-Actualizado: 20:45
+Actualizado: 21:12
 
 ## Ya funciona (probado)
 - **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,
@@ -115,3 +115,11 @@ marca y la semana 1, que son imprescindibles. Ahora (`shared/reglas.ts`):
 - **Hallazgo grave de identidad (visto en producción):** Visibilidad dio por suya una ficha de Google de otro negocio por puro parecido de nombre (`fichaCoincide`), y de ahí salieron un QR de reseñas ajeno, "reclama tu ficha" y una dirección de CDMX en la página. Encargado a C2 (causa), F5 y D4 (defensas) y H (caso de prueba). **No se vuelve a publicar un ejemplo para enseñar hasta que C2 lo cierre.**
 - **Arreglos de la columna:** el aviso de actividad que llegaba tarde ya no deja a la Gerenta "Escribiendo tu resumen…" después del cierre (`actividadFijada` en `server/nucleo`, prueba en `pruebas/actividad.test.ts`); `bajar()` convierte los `data:` sin red para la demostración dentro del panel.
 - **Base de datos:** sigue sin reclamarse (100 MB, caduca lunes 14 ~17:40). La página de inicio de sesión de Neon se abrió en el navegador de Deska; falta que el dueño entre.
+
+## Tercera publicación (viernes 21:11)
+
+- Antes de publicar: tipos de todo el proyecto sin errores y 43 de 43 pruebas (columna, contrato y los tres casos nuevos de identidad). `/api/salud` en verde. Panel reconstruido y validado.
+- Entra: identidad de la ficha de Google (C2 `fichaCoincide` ya no acepta por nombre; F5 `fichaPropia.ts`; D4 `ubicacion.ts`), aviso de actividad ordenado, `marca.textos` después de la paleta, descarga de la demostración en el panel.
+- El recorrido de prueba (`pruebas/recorrido.ts`) ya no omite logo, manual y plantillas, y elige un logo antes de aprobar.
+- El dueño eligió **quedarse con Neon para la entrega**; está iniciando sesión para reclamar la base.
+- Se cerró la aplicación de ChatGPT del dueño (seguía por detrás con 800 MB); el compromiso de memoria bajó de 91 % a 82 %.

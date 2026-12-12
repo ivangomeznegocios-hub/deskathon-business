@@ -11,6 +11,7 @@ import { crearArnes } from '../arnes';
 import type { Lecturas, PerfilNegocio } from '../tipos';
 import { mapearFicha, type LecturaFichaAmplia, type ResultadoBusqueda } from '../herramientas/apify';
 import { REVISORAS } from '.';
+import { normalizarUrl } from '../nucleo/evidencia';
 
 const fichas = vi.hoisted(() => ({ lista: [] as unknown[], google: null as unknown }));
 
@@ -123,11 +124,12 @@ const NEGOCIO = {
   whatsapp: null as string | null,
 };
 
-async function correr(rama: ClaveRama, o: { lecturas?: Lecturas; activos?: Activo[]; perfil?: PerfilNegocio; whatsapp?: string | null } = {}) {
+async function correr(rama: ClaveRama, o: { lecturas?: Lecturas; activos?: Activo[]; perfil?: PerfilNegocio; whatsapp?: string | null; hilo?: { autor: 'dueno' | 'hormiga'; texto: string }[] } = {}) {
   const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: o.lecturas ?? {}, negocio: { ...NEGOCIO, whatsapp: o.whatsapp ?? null, perfil: o.perfil ?? { atiendeEnZona: true } } });
   const activos = (o.activos ?? []).map((a) => ({ ...a, confirmado: 'si' as const }));
   arnes.activos.splice(0, arnes.activos.length, ...activos);
-  const r = arnes.contextoRevision(rama, { activos });
+  const hilo = (o.hilo ?? []).map((m, i) => ({ id: `m${i}`, hilo: rama, autor: m.autor, texto: m.texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: new Date().toISOString() }));
+  const r = arnes.contextoRevision(rama, { activos, hilo });
   await REVISORAS[rama]!(r.ctx);
   return { ...r, arnes, perfil: r.ctx.negocio.perfil };
 }
@@ -276,5 +278,64 @@ describe('identidad: un nombre parecido nunca basta', () => {
     expect(h.resumen).toMatch(/no sale ninguna página tuya/);
     expect(h.resumen).not.toMatch(/Apareces/);
     expect(h.detalle).toMatch(/Dulce Lupita - Tienda de alimentación en CDMX/);
+  });
+});
+
+describe('identidad: lo que contesta el dueño a "¿es tuya esta ficha?"', () => {
+  /** Primera revisión: ficha parecida en su ciudad → se le pregunta. Devuelve el mensaje con la pregunta. */
+  async function preguntar(): Promise<string> {
+    fichas.lista = [FICHA_PUEBLA];
+    const r = await correr('visibilidad');
+    const pregunta = r.mensajes.find((m) => /es tuya/.test(m));
+    expect(pregunta).toBeTruthy();
+    return pregunta as string;
+  }
+
+  it('"Sí, es mía" (pregunta por una sola ficha de su ciudad) → la toma como suya por su respuesta', async () => {
+    const pregunta = await preguntar();
+    const r = await correr('visibilidad', { hilo: [{ autor: 'hormiga', texto: pregunta }, { autor: 'dueno', texto: 'Sí, es mía' }] });
+    reglasBasicas(r);
+    const g = r.arnes.lecturas.google as LecturaFichaAmplia | undefined;
+    expect(g?.placeId).toBe('ChIJpueblaDulceLupita');
+    expect(g?.confirmadaPor).toEqual(['el dueño dijo que es suya']);
+    expect(r.cierres.get('visibilidad.ficha')?.semaforo).not.toBe('gris');
+    expect(r.hallazgos.find((h) => h.camaraId === 'cam-visibilidad.ficha')?.detalle ?? '').toMatch(/nos dijiste que es tuya/);
+    expect(r.mensajes.filter((m) => /es tuya/.test(m))).toEqual([]);
+  });
+
+  it('"No, esa no es mía" → rojo "no encontramos" citando su respuesta, y no se le vuelve a preguntar', async () => {
+    const pregunta = await preguntar();
+    const r = await correr('visibilidad', { hilo: [{ autor: 'hormiga', texto: pregunta }, { autor: 'dueno', texto: 'No, esa no es mía' }] });
+    reglasBasicas(r);
+    expect(r.arnes.lecturas.google).toBeUndefined();
+    for (const c of DE_GOOGLE) expect(r.cierres.get(c)?.semaforo, c).toBe('rojo');
+    const ficha = r.hallazgos.find((h) => h.camaraId === 'cam-visibilidad.ficha');
+    expect(ficha?.detalle).toMatch(/salió "Dulce Lupita", pero nos dijiste que no es tuya/);
+    expect(ficha?.evidencias.some((e) => e.tipo === 'dato_del_dueno')).toBe(true);
+    expect(r.mensajes.filter((m) => /es tuya/.test(m))).toEqual([]);
+    // Otra revisión más tarde (sin repetir la plática): sigue sin preguntarle.
+    const otra = await correr('visibilidad', { lecturas: r.arnes.lecturas });
+    expect(otra.cierres.get('visibilidad.ficha')?.semaforo).toBe('rojo');
+    expect(otra.mensajes.filter((m) => /es tuya/.test(m))).toEqual([]);
+  });
+
+  it('"No sé" o algo que no contesta la pregunta → sigue preguntando (ni suya ni ajena)', async () => {
+    const pregunta = await preguntar();
+    for (const texto of ['No sé', 'no puedo ahorita', '¿Cuándo está lista mi página?']) {
+      const r = await correr('visibilidad', { hilo: [{ autor: 'hormiga', texto: pregunta }, { autor: 'dueno', texto }] });
+      expect(r.arnes.lecturas.google, texto).toBeUndefined();
+      expect(r.cierres.get('visibilidad.ficha')?.semaforo, texto).toBe('gris');
+    }
+  });
+
+  it('una ficha descartada no hace que otra cuente como descartada (la clave ya no es la dirección sin su id)', async () => {
+    // Antes la clave salía de la dirección sin lo de después del "?": todas las fichas de Maps compartían la misma y,
+    // con una sola descartada, ninguna otra se podía confirmar con el teléfono que dio el dueño.
+    fichas.lista = [FICHA_PUEBLA];
+    const vieja = `url:${normalizarUrl(FICHA_CDMX.url) ?? FICHA_CDMX.url}`;
+    const r = await correr('visibilidad', { perfil: { atiendeEnZona: true, telefono: '222 410 8899' }, lecturas: { fichasDescartadas: ['place:ChIJcdmxDulceLupita', vieja] } as unknown as Lecturas });
+    const g = r.arnes.lecturas.google as LecturaFichaAmplia | undefined;
+    expect(g?.placeId).toBe('ChIJpueblaDulceLupita');
+    expect(g?.confirmadaPor).toContain('teléfono');
   });
 });

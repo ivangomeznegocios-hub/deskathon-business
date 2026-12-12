@@ -9,6 +9,7 @@ import type { HerramientaIA } from '../ia/tipos';
 import { normalizarUrl } from '../nucleo/evidencia';
 import type { EntornoTrabajo, FilaNegocio, Lecturas, Trabajo } from '../tipos';
 import { contactoAsesor, escapar, fraseDeAvance, limiteIA, sinEsperar, type Deps } from './comun';
+import { fichaGoogleAjena } from './inspectora';
 import { avisoTrato, revisarTexto, tratoConNombreDelNegocio } from './reglas';
 
 export const SISTEMA_RESUMEN = `Eres la Gerenta de DeskANT, la hormiguita que dirige al equipo que le resolvió la presencia digital a un negocio en México. El equipo ya terminó lo principal; ahora cierras su resumen.
@@ -53,7 +54,7 @@ function diasDesde(fecha: string | null, hoy = Date.now()): number | null {
   return Math.floor((hoy - t) / 86_400_000);
 }
 
-function delDueno(lecturas: Lecturas, estado: EstadoNegocio): string {
+function delDueno(lecturas: Lecturas, estado: EstadoNegocio, negocio: FilaNegocio): string {
   const lineas: string[] = [];
   for (const red of ['instagram', 'facebook', 'tiktok', 'youtube', 'linkedin'] as const) {
     const l = lecturas[red];
@@ -64,7 +65,9 @@ function delDueno(lecturas: Lecturas, estado: EstadoNegocio): string {
     );
   }
   const g = lecturas.google;
-  if (g) lineas.push(`ficha de Google: ${g.calificacion ?? '?'} ★ (${g.totalResenas ?? '?'} reseñas)`);
+  // Una ficha que salió de buscar su nombre y nada confirma es de otro negocio: sus estrellas no son las suyas.
+  const ajena = !!g && fichaGoogleAjena({ lecturas, activos: estado.activos.filter((a) => a.confirmado === 'si'), negocio });
+  if (g && !ajena) lineas.push(`ficha de Google: ${g.calificacion ?? '?'} ★ (${g.totalResenas ?? '?'} reseñas)`);
   const listos = estado.entregables.filter(util);
   if (listos.length) lineas.push(`soluciones ya hechas (en "tu" puedes poner "En camino" o "Listo"): ${listos.map((e) => e.titulo).join(', ')}`);
   return lineas.join('\n') || '(sin datos leídos)';
@@ -181,7 +184,7 @@ frase con la que llegó: "${escapar(negocio.frase)}"
 sus perfiles confirmados: ${estado.activos.filter((a) => a.confirmado === 'si').map((a) => `${a.tipo} ${a.url}`).join(' · ') || '(ninguno)'}
 </negocio>
 <datos_del_dueno_para_comparar>
-${delDueno(lecturas, estado)}
+${delDueno(lecturas, estado, negocio)}
 </datos_del_dueno_para_comparar>
 <soluciones>
 ${solucionesPorEstado(estado)}
@@ -232,7 +235,7 @@ export async function cerrarResumen(deps: Deps, trabajo: Trabajo, entorno: Entor
   const contacto = contactoAsesor();
   const fuentes = new Set<string>();
   const propios = new Set(estado.activos.map((a) => normalizarUrl(a.url)).filter(Boolean) as string[]);
-  const datosDueno = delDueno(lecturas, estado);
+  const datosDueno = delDueno(lecturas, estado, negocio);
   let guardados = 0;
   let cerrado = false;
   const actividad = (texto: string | null) => sinEsperar(nucleo.actividad(id, 'gerenta', texto));

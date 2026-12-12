@@ -22,12 +22,11 @@ import {
   guardarArchivoTexto,
   nombreNegocio,
   paletaSegura,
-  truncar,
 } from '../redes/comun';
 import { crearMiniaturaMarca, svgAPngSeguro } from '../redes/imagenes';
 import { describirFichaParecida, enlacesMapsDelDueno, esEnlaceDeResena, fichaSinConfirmar } from '../redes/fichaPropia';
 import { datosBase, loQueRecibio, preguntaResena } from '../redes/negocio';
-import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
+import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaQr = z.object({
   tituloTarjeta: z.string().describe('Pregunta corta para la tarjeta, máximo 40 caracteres.'),
@@ -473,8 +472,8 @@ ${REGLAS_COMUNES_F}`;
   const tarjetaPng = await renderizarTarjetaPng(
     ctx.kit,
     nombre,
-    truncar(dato.tituloTarjeta, 56),
-    truncar(dato.subtituloTarjeta, 108),
+    ajustarSinCorte(dato.tituloTarjeta, 56),
+    ajustarSinCorte(dato.subtituloTarjeta, 108),
     qrBytes,
   );
   const tarjetaPdf = await construirTarjetaPdf(tarjetaPng, nombre);

@@ -6,6 +6,9 @@
  *   npx tsx pruebas/recorrido.ts --base=https://… --frase="Vendo guitarras, se llama Trastes" --enlaces=instagram.com/trastes
  *   --aprobar        aprueba cada solución y publica la landing        --minutos=12   tope de espera
  *   --callado        no imprime cada evento, solo el cierre
+ *   --confirmar=si|no   qué contesta a "¿es tu negocio?" sobre lo que la Gerenta ENCONTRÓ en internet. Sin la
+ *                    bandera: "sí" con la IA simulada y "no, es otro" con la IA de verdad, porque ahí lo que
+ *                    encuentra son cuentas reales de otros negocios que se llaman igual que el de ejemplo.
  *
  * Sale con código 0 si llegó al resumen; 1 si se quedó en el camino.
  */
@@ -22,6 +25,7 @@ const FRASE = arg('frase', 'Vendo pasteles para bodas, se llama Dulce Lupita');
 const ENLACES = arg('enlaces').split(',').map((e) => e.trim()).filter(Boolean);
 const APROBAR = bandera('aprobar');
 const CALLADO = bandera('callado');
+const CONFIRMAR = arg('confirmar');
 const TOPE_MS = Number(arg('minutos', '12')) * 60_000;
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -102,6 +106,11 @@ async function principal(): Promise<number> {
   decir(`Servidor: ${BASE}`);
   const salud = await pedir<{ ia: string; datos: string; piezas?: { sinCargar?: string[] } }>('/api/salud');
   decir(`IA ${salud.ia} · datos ${salud.datos}${salud.piezas?.sinCargar?.length ? ` · NO CARGARON: ${salud.piezas.sinCargar.join(', ')}` : ''}`);
+  // El negocio de ejemplo no existe. Con la IA de verdad, lo que la Gerenta encuentra con ese nombre son cuentas
+  // reales de terceros: si este dueño de prueba dijera "sí, es mío", sus soluciones y su página pública saldrían
+  // con los enlaces y los datos de otro negocio (pasó el 11 de diciembre). Por eso ahí contesta "no, es otro".
+  const confirma = CONFIRMAR ? CONFIRMAR === 'si' : salud.ia !== 'real';
+  decir(`A lo que encuentre en internet este dueño contesta: ${confirma ? 'sí, es mío' : 'no, es otro'}`);
   const { id } = await pedir<{ id: string }>('/api/negocios', { frase: FRASE, enlaces: ENLACES });
 
   let desde = 0;
@@ -122,10 +131,10 @@ async function principal(): Promise<number> {
     }
     const estado = await pedir<EstadoNegocio>(`/api/negocios/${id}`);
 
-    // 1) Tarjetas "¿es tu negocio?": decimos que sí a todas.
+    // 1) Tarjetas "¿es tu negocio?" (lo que la Gerenta encontró; lo que dio el dueño ya entra confirmado).
     for (const a of estado.activos.filter((x) => x.confirmado === 'pendiente')) {
-      await pedir(`/api/negocios/${id}/activos/${a.id}`, { confirmado: 'si' });
-      decir(`DUEÑO → sí, es mío: ${a.url}`);
+      await pedir(`/api/negocios/${id}/activos/${a.id}`, { confirmado: confirma ? 'si' : 'no' });
+      decir(`DUEÑO → ${confirma ? 'sí, es mío' : 'no, es otro'}: ${a.url}`);
     }
 
     // 1b) Lo que una hormiguita pidió para una cámara (captura, foto…): este dueño de prueba toca "Después".

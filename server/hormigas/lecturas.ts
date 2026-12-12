@@ -12,7 +12,7 @@ import { buscarFichas, fichaCoincide, hayApify, leerPerfilConMotivo, type Lectur
 import { lugarDeFicha } from '../herramientas/lugares';
 import { clasificarRed, leerPagina, type LecturaPaginaAmplia } from '../herramientas/pagina';
 import { conTope, fechaCorta, rastro } from '../herramientas/red';
-import { formatoTelefono, nombreContenido, parecido, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
+import { formatoTelefono, nombreContenido, parecido, sinAcentos, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
 import { nombreReal, type Revision } from './comun';
 
 const FRESCO_MS = 6 * 3_600_000;
@@ -322,11 +322,62 @@ export interface FichaLeida {
   motivo: string | null;
   /** Qué se buscó (para la evidencia de "no encontramos"). */
   busqueda: string | null;
+  /** Fichas que salieron y el dueño dijo que no son suyas (para citar su respuesta). */
+  negadas?: LecturaFichaAmplia[];
 }
 
 /** Claves de lecturas propias del carril C (aparte de las del contrato). */
 const DESCARTADAS = 'fichasDescartadas';
+/** Fichas por las que se le preguntó y el dueño dijo que no son suyas. */
+const NEGADAS = 'fichasNegadas';
 const ORIGEN = 'origenPerfil';
+
+/** Va en la pregunta "¿es tuya esta ficha?" de Visibilidad: así se encuentra después lo que contestó el dueño. */
+export const PREGUNTA_FICHA = 'pásame su enlace de Google Maps y la reviso';
+/** `confirmadaPor` cuando el dueño contestó que sí a la pregunta por una sola ficha. */
+export const DIJO_QUE_ES_SUYA = 'el dueño dijo que es suya';
+
+/**
+ * Lo que contestó el dueño a la última pregunta "¿es tuya esta ficha?" en su hilo con Visibilidad. Un "sí" o un
+ * "no" sueltos solo cuentan si la pregunta iba sola y es lo primero que contestó; "es mía" o "no es mía" cuentan
+ * siempre. Si pegó un enlace, eso ya lo toma `enlacesDelHilo`.
+ */
+export function respuestaSobreFicha(r: Revision): { que: 'si' | 'no'; pregunta: string; texto: string } | null {
+  const hilo = r.ctx.hilo ?? [];
+  let i = -1;
+  for (let k = hilo.length - 1; k >= 0; k--) {
+    if (hilo[k].autor !== 'dueno' && hilo[k].texto.includes(PREGUNTA_FICHA)) {
+      i = k;
+      break;
+    }
+  }
+  if (i < 0) return null;
+  const pregunta = hilo[i].texto;
+  const sola = !pregunta.includes('•');
+  const despues = hilo.slice(i + 1);
+  const primera = despues.find((m) => m.autor === 'dueno' && m.texto.trim());
+  for (const m of [...despues].reverse()) {
+    if (m.autor !== 'dueno' || !m.texto.trim()) continue;
+    const t = sinAcentos(m.texto).replace(/[^a-z0-9ñ\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const suelta = sola && m === primera;
+    const noExplicito = /\bno (es|son) (mia|mias|mio|mios|nuestra|nuestras|nuestro|de nosotros|la mia|mi ficha|mi negocio)\b|\bno la conozco\b|\bninguna (es|son) (mia|mias|nuestra)\b|\besa no es (mia|nuestra|la mia)\b/.test(t);
+    // Sueltos, solo respuestas cortas: "No", "No, ninguna"; nunca "No sé" ni "No puedo ahorita".
+    const noSuelto = /^(no|nop|nope|nel|ninguna|ninguno)( (gracias|ninguna|ninguno|es|son|tengo|tengo ficha))?$/.test(t);
+    if (noExplicito || (suelta && noSuelto)) return { que: 'no', pregunta, texto: m.texto };
+    const siExplicito = !/\bno\b/.test(t) && /\b(es|son) (mia|mias|nuestra|nuestras|la mia|la nuestra|mi negocio)\b|\besa soy yo\b|\bsomos nosotros\b/.test(t);
+    const siSuelto = /^(si|sip|claro|correcto|exacto|asi es|esa es|si es|si es esa|si esa es|si claro)( (gracias|claro))?$/.test(t);
+    if (siExplicito || (suelta && siSuelto)) return { que: 'si', pregunta, texto: m.texto };
+  }
+  return null;
+}
+
+/** Anota fichas como ajenas (para no confirmarlas con el teléfono del perfil; con `NEGADAS`, para no volver a preguntarle). */
+async function anotarDescartadas(r: Revision, fs: LecturaFichaAmplia[], clave: string = DESCARTADAS): Promise<void> {
+  const antes = r.ctx.lecturas[clave];
+  const lista = Array.isArray(antes) ? antes.filter((x): x is string => typeof x === 'string') : [];
+  for (const f of fs) for (const k of clavesFicha(f)) if (!lista.includes(k)) lista.push(k);
+  await r.guardarLectura(clave, lista.slice(-30));
+}
 
 type CampoPerfil = 'telefono' | 'direccion' | 'horario' | 'correo';
 
@@ -338,13 +389,27 @@ function origenPerfil(r: Revision): Partial<Record<CampoPerfil, string>> {
 
 /** Cómo reconocer una ficha aunque cambie la dirección con que se abrió. */
 function clavesFicha(f: LecturaFichaAmplia): string[] {
-  return [f.placeId ? `place:${f.placeId}` : null, f.cid ? `cid:${f.cid}` : null, f.url ? `url:${normalizarUrl(f.url) ?? f.url}` : null].filter((x): x is string => !!x);
+  // Por su identificador; la dirección completa solo si no trae (sin quitarle lo de después del "?": ahí va el id,
+  // y sin él todas las fichas de Google Maps tienen la misma dirección).
+  const id = idDeFicha(f.url);
+  const ruta = f.url && !id ? f.url.trim().toLowerCase() : null;
+  return [f.placeId ? `place:${f.placeId}` : null, f.cid ? `cid:${f.cid}` : null, id ? `id:${id}` : null, ruta ? `url:${ruta}` : null].filter((x): x is string => !!x);
 }
 
-function descartada(r: Revision, f: LecturaFichaAmplia): boolean {
-  const lista = r.ctx.lecturas[DESCARTADAS];
+function enLista(r: Revision, f: LecturaFichaAmplia, clave: string): boolean {
+  const lista = r.ctx.lecturas[clave];
   if (!Array.isArray(lista)) return false;
   return clavesFicha(f).some((k) => lista.includes(k));
+}
+
+/** Ya se había tomado como suya y resultó ajena (o el dueño dijo que no es suya). */
+function descartada(r: Revision, f: LecturaFichaAmplia): boolean {
+  return enLista(r, f, DESCARTADAS);
+}
+
+/** El dueño contestó que no es suya: no se le vuelve a preguntar. */
+function negada(r: Revision, f: LecturaFichaAmplia): boolean {
+  return enLista(r, f, NEGADAS);
 }
 
 export interface DatosConfirmados {
@@ -444,10 +509,7 @@ export function fichaGuardadaSuya(r: Revision): LecturaFichaAmplia | null {
 async function descartarFicha(r: Revision, f: LecturaFichaAmplia, motivo: string): Promise<void> {
   r.nota(`Google Maps: la ficha guardada "${f.nombre ?? 'sin nombre'}" (${f.direccion ?? 'sin dirección'}) no es tuya (${motivo}): ya no la uso.`);
   await r.guardarLectura('google', undefined);
-  const antes = r.ctx.lecturas[DESCARTADAS];
-  const lista = Array.isArray(antes) ? antes.filter((x): x is string => typeof x === 'string') : [];
-  for (const k of clavesFicha(f)) if (!lista.includes(k)) lista.push(k);
-  await r.guardarLectura(DESCARTADAS, lista.slice(-30));
+  await anotarDescartadas(r, [f]);
   // Del perfil, solo lo que se copió de ella (nunca lo que dijo el dueño).
   const p = r.ctx.negocio.perfil;
   const origen = origenPerfil(r);
@@ -558,12 +620,32 @@ export async function asegurarFicha(
   }
   // Ninguna se puede confirmar: no se guarda, no llena su perfil y no se califica como suya. Solo se le pregunta por
   // las que se llaman parecido (las demás son otros negocios que salieron en la búsqueda: es como no encontrarla).
-  const parecidas = res.fichas.filter((f) => nombreParecido(nombre, f.nombre));
-  const otras = res.fichas.filter((f) => !parecidas.includes(f));
   const lista = (xs: LecturaFichaAmplia[]) => xs.map((f) => `"${f.nombre}" (${lugarDeFicha(f, n.ciudad).donde ?? f.direccion ?? 'sin dirección'})`).join(', ');
+  const conSuNombre = res.fichas.filter((f) => nombreParecido(nombre, f.nombre));
+  const negadas = conSuNombre.filter((f) => negada(r, f));
+  let parecidas = conSuNombre.filter((f) => !negadas.includes(f));
+  // Si ya se le preguntó por ellas, cuenta lo que contestó.
+  const resp = parecidas.length ? respuestaSobreFicha(r) : null;
+  const preguntadas = resp ? parecidas.filter((f) => !!f.nombre && resp.pregunta.includes(`"${f.nombre}"`)) : [];
+  if (resp?.que === 'si' && preguntadas.length === 1 && resp.pregunta.includes('Si la ficha ') && lugarDeFicha(preguntadas[0], n.ciudad).otroEstado !== true) {
+    const f = preguntadas[0];
+    f.confirmadaPor = [DIJO_QUE_ES_SUYA];
+    r.leida(f.url, f.nombre);
+    await r.guardarLectura('google', f);
+    r.nota(`Google Maps: le pregunté si "${f.nombre}" es suya y contestó "${resp.texto.slice(0, 80)}": la tomo como suya.`);
+    return { ...vacia, ficha: f, como: 'busqueda', coincidePor: [DIJO_QUE_ES_SUYA], busqueda };
+  }
+  if (resp?.que === 'no' && preguntadas.length) {
+    await anotarDescartadas(r, preguntadas);
+    await anotarDescartadas(r, preguntadas, NEGADAS);
+    r.nota(`Google Maps: le pregunté por ${lista(preguntadas)} y contestó "${resp.texto.slice(0, 80)}": no las tomo como suyas ni se las vuelvo a preguntar.`);
+    negadas.push(...preguntadas);
+    parecidas = parecidas.filter((f) => !preguntadas.includes(f));
+  }
+  const otras = res.fichas.filter((f) => !conSuNombre.includes(f));
   if (parecidas.length === 0) {
-    r.nota(`Google Maps: al buscar "${busqueda}" no salió ninguna ficha con tu nombre (salieron otros negocios: ${lista(otras)}).`);
-    return { ...vacia, busqueda, motivo: 'No encontré una ficha con tu nombre.' };
+    r.nota(`Google Maps: al buscar "${busqueda}" no salió ninguna ficha tuya${otras.length ? ` (salieron otros negocios: ${lista(otras)})` : ''}${negadas.length ? `; ${lista(negadas)} nos dijiste que no es tuya` : ''}.`);
+    return { ...vacia, busqueda, motivo: negadas.length ? 'Nos dijiste que la ficha que salió no es tuya.' : 'No encontré una ficha con tu nombre.', ...(negadas.length ? { negadas } : {}) };
   }
   r.nota(`Google Maps: al buscar "${busqueda}" salieron fichas con un nombre parecido que no puedo confirmar como tuyas (ni tu teléfono ni tu página coinciden; un nombre parecido no basta): ${lista(parecidas)}. No las tomo como tuyas.`);
   return { ...vacia, dudosas: parecidas, busqueda };

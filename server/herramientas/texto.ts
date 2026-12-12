@@ -170,7 +170,34 @@ export function fechaLarga(fecha: string | Date): string {
   const f = typeof fecha === 'string' ? new Date(fecha) : fecha;
   if (Number.isNaN(f.getTime())) return String(fecha);
   const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  return `${f.getUTCDate()} de ${meses[f.getUTCMonth()]} de ${f.getUTCFullYear()}`;
+  const { dia, mes, anio } = partesMx(f);
+  return `${dia} de ${meses[mes]} de ${anio}`;
+}
+
+const FORMATO_MX = (() => {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', year: 'numeric', month: 'numeric', day: 'numeric' });
+  } catch {
+    return null;
+  }
+})();
+
+/**
+ * Día, mes (0–11) y año de una fecha en la hora del centro de México. El servidor corre en UTC: sin esto, de 18:00 a
+ * 24:00 las citas dirían la fecha de mañana.
+ */
+export function partesMx(f: Date): { dia: number; mes: number; anio: number } {
+  if (FORMATO_MX) {
+    const partes = FORMATO_MX.formatToParts(f);
+    const n = (t: string) => Number(partes.find((p) => p.type === t)?.value);
+    const dia = n('day');
+    const mes = n('month') - 1;
+    const anio = n('year');
+    if (Number.isFinite(dia) && Number.isFinite(mes) && Number.isFinite(anio)) return { dia, mes, anio };
+  }
+  // Sin datos de zonas horarias: el centro de México está en UTC−6 todo el año (sin horario de verano desde 2022).
+  const g = new Date(f.getTime() - 6 * 3_600_000);
+  return { dia: g.getUTCDate(), mes: g.getUTCMonth(), anio: g.getUTCFullYear() };
 }
 
 /** "1240" → "1,240". */

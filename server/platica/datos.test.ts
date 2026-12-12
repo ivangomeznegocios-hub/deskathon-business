@@ -501,3 +501,47 @@ describe('B3 · "en el centro" es su zona', () => {
     expect(interpretar('donde_atiende', null, 'Llevo a domicilio en el centro')?.perfil?.direccion).toBeUndefined();
   });
 });
+
+describe('B3 · frases como las escribe un dueño (sin acentos ni puntos)', () => {
+  const de = (f: string) => ({ nombre: nombreDeFrase(f), giro: giroDeFrase(f)?.giro ?? null, ciudad: ciudadDeFrase(f) });
+
+  it('dónde está su local no va en el giro', () => {
+    expect(de('tengo un puesto de tacos en el mercado de coyoacan').giro).toBe('Puesto de tacos');
+    expect(de('tengo una tiendita de abarrotes en mi colonia').giro).toBe('Tiendita de abarrotes');
+    // "en línea" tampoco, pero sí queda en lo que vende.
+    expect(giroDeFrase('doy clases de ingles en linea')).toEqual({ giro: 'Clases de ingles', queVende: 'Clases de ingles en linea' });
+  });
+
+  it('un nombre en minúsculas tras el tipo de local no va en el giro (y se pregunta)', () => {
+    expect(de('taller de motos el chino en culiacan')).toEqual({ nombre: null, giro: 'Taller de motos', ciudad: 'Culiacán' });
+    expect(de('tengo una taqueria el guero en monterrey')).toMatchObject({ nombre: null, giro: 'Taqueria' });
+    // Con mayúsculas sí se sabe el nombre.
+    expect(de('Taller de bicicletas Rodada 26 en Oaxaca')).toMatchObject({ nombre: 'Rodada 26', giro: 'Taller de bicicletas' });
+  });
+
+  it('"aquí" no se queda colgando al quitar la ciudad', () => {
+    expect(de('buenas, hacemos pasteles y gelatinas para toda ocasion aqui en puebla, nos llamamos dulces momentos')).toEqual({
+      nombre: 'Dulces Momentos',
+      giro: 'Pasteles y gelatinas para toda ocasion',
+      ciudad: 'Puebla',
+    });
+  });
+});
+
+describe('B3 · la dirección que guarda la IA lleva su ciudad', () => {
+  it('si no la trae, se le agrega la ciudad del negocio (como en las reglas)', () => {
+    const textos = ['Abrimos de lunes a sábado de 9 a 7, y el local está en la 5 de Mayo 123, en el centro'];
+    const r = revisarDatos({ direccion: '5 de Mayo 123, Centro' }, { textosDueno: textos, fuenteEsDueno: true, ciudad: 'Puebla' });
+    expect(r.perfil.direccion).toBe('5 de Mayo 123, Centro, Puebla');
+    // Si ya la trae, o trae otra ciudad conocida, se queda como está.
+    expect(revisarDatos({ direccion: '5 de Mayo 123, Centro, Puebla' }, { textosDueno: [...textos, 'Puebla'], fuenteEsDueno: true, ciudad: 'Puebla' }).perfil.direccion).toBe(
+      '5 de Mayo 123, Centro, Puebla',
+    );
+    expect(
+      revisarDatos({ direccion: 'Calle 3 Sur 45, Cholula' }, { textosDueno: ['Estamos en la calle 3 sur 45 de cholula'], fuenteEsDueno: true, ciudad: 'Puebla' }).perfil
+        .direccion,
+    ).toBe('Calle 3 Sur 45, Cholula');
+    // Sin ciudad guardada, tal cual.
+    expect(revisarDatos({ direccion: '5 de Mayo 123, Centro' }, { textosDueno: textos, fuenteEsDueno: true }).perfil.direccion).toBe('5 de Mayo 123, Centro');
+  });
+});

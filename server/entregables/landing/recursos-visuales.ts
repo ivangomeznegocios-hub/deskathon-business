@@ -194,3 +194,63 @@ export async function generarMiniaturaLiga(
     return null;
   }
 }
+
+/**
+ * Miniatura de la solución de Dominios (para su cámara en el hormiguero y la ficha): el primer dominio sugerido en
+ * grande y los otros abajo. Nunca dice "libre" con certeza.
+ */
+export async function generarMiniaturaDominios(
+  dominios: string[],
+  kit: KitMarca,
+  /** false si alguno no se pudo confirmar hoy. */
+  todosParecenLibres = true,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
+  const [primero, ...otros] = dominios;
+  try {
+    const compuesta = await motorPlantillas.componer({
+      formato: 'cuadrado',
+      plantilla: 'auto',
+      kit,
+      etiqueta: 'Tu dominio',
+      titulo: primero ? recortar(primero, 32) : 'Ideas de dominio',
+      texto: otros.length
+        ? recortar(`Otras ideas: ${otros.length === 1 ? otros[0] : `${otros.slice(0, -1).join(', ')} y ${otros[otros.length - 1]}`}.`, 90)
+        : !primero
+          ? 'Toca «Hazlo de nuevo» y te propongo otras ideas.'
+          : todosParecenLibres
+            ? 'Parece libre en la consulta de hoy.'
+            : 'Revisa que esté libre antes de registrarlo.',
+      llamada: primero ? `${dominios.length} ${dominios.length === 1 ? 'idea' : 'ideas'} para registrar a tu nombre` : undefined,
+      salida: 'jpeg',
+    });
+    if (compuesta?.bytes && compuesta.bytes.byteLength > 0) {
+      return { bytes: compuesta.bytes, mime: compuesta.mime };
+    }
+  } catch {
+    // sigue al respaldo geométrico
+  }
+
+  const par = parBotonContraste(validarColorHex(kit.colores.primario, '#1F3A5F'));
+  const primario = par.fondo;
+  const fondo = validarColorHex(kit.colores.fondo, '#FFFDF9');
+  const texto = asegurarContraste(validarColorHex(kit.colores.texto, '#231F20'), fondo, 4.5);
+  const borde = mezclarHex(texto, fondo, 0.14);
+  // Ventana de navegador con la barra de direcciones y tres renglones (uno por dominio).
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 288" width="384" height="288">
+  <rect width="384" height="288" rx="14" fill="${fondo}"/>
+  <rect x="32" y="36" width="320" height="216" rx="16" fill="#FFFFFF" stroke="${borde}" stroke-width="1.5"/>
+  <circle cx="54" cy="58" r="5" fill="${mezclarHex(primario, '#FFFFFF', 0.4)}"/>
+  <circle cx="70" cy="58" r="5" fill="${mezclarHex(primario, '#FFFFFF', 0.6)}"/>
+  <rect x="90" y="48" width="244" height="20" rx="10" fill="${mezclarHex(primario, '#FFFFFF', 0.1)}" stroke="${borde}"/>
+  <rect x="104" y="55" width="120" height="6" rx="3" fill="${primario}"/>
+  <rect x="56" y="100" width="272" height="34" rx="10" fill="${primario}"/>
+  <rect x="56" y="146" width="272" height="30" rx="10" fill="${mezclarHex(primario, '#FFFFFF', 0.12)}" stroke="${borde}"/>
+  <rect x="56" y="188" width="272" height="30" rx="10" fill="${mezclarHex(primario, '#FFFFFF', 0.08)}" stroke="${borde}"/>
+</svg>`;
+  try {
+    const png = await motorPlantillas.svgAPng(svg, 384);
+    return png && png.byteLength > 0 ? { bytes: png, mime: 'image/png' } : null;
+  } catch {
+    return null;
+  }
+}

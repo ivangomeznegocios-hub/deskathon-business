@@ -490,6 +490,22 @@ function turnoDeActividad(id: string, hilo: string): { pedido: number; aplicado:
  * Para quien cambia el aviso de un hilo dentro de su propio cambio (lo apaga, lo fija o guarda el mensaje de la
  * hormiguita): los avisos que se pidieron antes ya no cuentan.
  */
+/**
+ * Riesgos que varias hormiguitas ven cada una por su lado ("ese Instagram habla de otra ciudad"): de esos se
+ * guarda una sola alerta por sitio, para que el resumen no repita lo mismo con otras palabras.
+ */
+const VISTO_POR_VARIAS = new Set<string>(['cuenta_ajena', 'datos_distintos']);
+
+/** Sitio de una fuente ("instagram.com"), sin www; null si no trae un enlace legible. */
+function dominioDeFuente(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase().replace(/^(www|m|mobile)\./, '');
+  } catch {
+    return null;
+  }
+}
+
 export function actividadFijada(id: string, hilo: string): void {
   const turno = turnoDeActividad(id, hilo);
   turno.aplicado = ++turno.pedido;
@@ -795,7 +811,12 @@ export const nucleo: Nucleo = {
   async crearAlerta(id, a) {
     return mutar(id, (m) => {
       const camara = a.camaraId ? m.camara(a.camaraId) : undefined;
-      const repetida = m.estado.alertas.find((x) => x.tipo === a.tipo && x.camaraId === (camara?.id ?? null) && x.titulo === a.titulo);
+      const sitio = VISTO_POR_VARIAS.has(a.tipo) ? dominioDeFuente(a.fuenteUrl) : null;
+      const repetida = m.estado.alertas.find(
+        (x) =>
+          (x.tipo === a.tipo && x.camaraId === (camara?.id ?? null) && x.titulo === a.titulo) ||
+          (sitio !== null && VISTO_POR_VARIAS.has(x.tipo) && dominioDeFuente(x.fuenteUrl) === sitio),
+      );
       if (repetida) return repetida;
       const alerta: Alerta = { id: nuevoId(10, 'ale-'), tipo: a.tipo, titulo: a.titulo, texto: a.texto, fuenteUrl: a.fuenteUrl ?? null, camaraId: camara?.id ?? null };
       m.emitir('alerta.creada', alerta);

@@ -18,7 +18,7 @@ import {
 } from './comun';
 import { componerImagenMarca, crearMiniaturaMarca } from './imagenes';
 import { type DatosBase, datosBase, ofertaBreve } from './negocio';
-import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
+import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto, primeraQueQuepa } from './seguro';
 
 const EsquemaHistoriasGuiones = z.object({
   historias: z
@@ -44,14 +44,14 @@ const EsquemaHistoriasGuiones = z.object({
       }),
     )
     .describe('Exactamente 2 guiones.'),
-  consejoGrabacion: z.string(),
+  consejoGrabacion: z.string().describe('Solo cómo grabar con el celular (luz, sonido, encuadre, duración), máximo 280 caracteres. Nada de datos del negocio.'),
 });
 
 type DatoHistorias = z.infer<typeof EsquemaHistoriasGuiones>;
 
 function encuestaDe(base: DatosBase): { titulo: string; sticker: string } {
   if (base.productos.length >= 2) {
-    return { titulo: base.arquetipo === 'comida' ? '¿Qué se te antoja más?' : '¿Cuál te gusta más?', sticker: `Encuesta: "${recortarFrase(base.productos[0], 24)}" / "${recortarFrase(base.productos[1], 24)}"` };
+    return { titulo: base.arquetipo === 'comida' ? '¿Qué se te antoja más?' : '¿Cuál te gusta más?', sticker: `Encuesta: "${ajustarSinCorte(base.productos[0], 24)}" / "${ajustarSinCorte(base.productos[1], 24)}"` };
   }
   switch (base.arquetipo) {
     case 'servicio':
@@ -109,7 +109,7 @@ function construirSimulado(ctx: ContextoConstruccion): DatoHistorias {
       {
         orden: 'Historia 3 · Invitación',
         etiquetaImagen: 'Escríbenos',
-        tituloImagen: recortarFrase(`¿Buscas ${queBuscan}${base.enCiudad}?`, 48),
+        tituloImagen: primeraQueQuepa(48, `¿Buscas ${queBuscan}${base.enCiudad}?`, `¿Buscas ${queBuscan}?`, `¿Buscas ${ofertaBreve(base, 36).toLowerCase()}?`),
         subtituloImagen: `${contacto} y cuéntanos qué necesitas.`,
         llamadaImagen: base.contacto.corta,
         stickerSugerido: enlaceWhatsapp(ctx) ? 'Sticker de enlace a tu WhatsApp' : 'Cajita de preguntas: "¿Qué necesitas? Te contestamos por mensaje"',
@@ -163,6 +163,7 @@ Reglas:
 - Cada historia lleva texto muy corto para la imagen vertical (título máx 48 caracteres, subtítulo máx 95 caracteres) y la sugerencia exacta de qué sticker interactivo poner.
 - Exactamente 2 guiones de video corto con 3 a 5 escenas claras (momento, qué se ve en cámara, qué se dice en voz natural mexicana).
 - CERO precios inventados, CERO promociones inventadas, CERO horarios inventados, CERO tecnicismos ("hook", "storytelling", "CTA", "engagement", "algoritmo").
+- El consejo para grabar habla solo de cómo grabar (luz, sonido, encuadre, duración): nada de teléfonos ni de otros datos del negocio.
 
 ${REGLAS_COMUNES_F}`;
 
@@ -181,10 +182,16 @@ ${REGLAS_COMUNES_F}`;
     maxMs: 100_000,
     respaldo: () => respaldo,
   });
+  // Lo que el dueño lee, dice o pega va en frases completas: nunca cortado con "…".
   const t = (x: string | undefined, max: number, alt: string, min = 2) => {
     const v = limpiarTexto(x ?? '');
-    return v.length >= min ? recortarFrase(v, max) : alt;
+    return v.length >= min ? ajustarSinCorte(v, max) : alt;
   };
+  // El consejo para grabar es solo de grabación: se quitan las frases con teléfonos u otros datos del negocio.
+  const consejoIA = limpiarTexto(ia.dato.consejoGrabacion ?? '')
+    .split(/(?<=[.!?])\s+/)
+    .filter((f) => !/\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{4}|tel[eé]fono|whats|google|instagram|facebook/i.test(f))
+    .join(' ');
   const historiasIA = Array.isArray(ia.dato.historias) ? ia.dato.historias : [];
   const guionesIA = Array.isArray(ia.dato.guiones) ? ia.dato.guiones : [];
   const dato: DatoHistorias = {
@@ -215,7 +222,7 @@ ${REGLAS_COMUNES_F}`;
       if (!g || escenas.length < 3) return r;
       return { titulo: t(g.titulo, 80, r.titulo, 4), duracion: t(g.duracion, 30, r.duracion), objetivo: t(g.objetivo, 160, r.objetivo, 8), escenas };
     }),
-    consejoGrabacion: t(ia.dato.consejoGrabacion, 280, respaldo.consejoGrabacion, 15),
+    consejoGrabacion: t(consejoIA, 280, respaldo.consejoGrabacion, 15),
   };
 
   await ctx.avance('Diseñando tus 3 historias verticales…', 0.55);

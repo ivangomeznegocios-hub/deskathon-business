@@ -50,7 +50,7 @@ function esContenidoLiga(x: unknown): x is ContenidoLigaUnica {
   return typeof o.nombre === 'string' && typeof o.subtitulo === 'string' && Array.isArray(o.enlaces);
 }
 
-function responderHtml(c: Context, html: string, estado: 200 | 404, borrador: boolean): Response {
+function responderHtml(c: Context, html: string, estado: 200 | 404 | 503, borrador: boolean): Response {
   const headers = cabecerasSeguridadHtml({ borrador });
   for (const [clave, valor] of Object.entries(headers)) {
     c.header(clave, valor);
@@ -102,6 +102,19 @@ function renderizarSitio(
   return responderHtml(c, html, 200, borrador);
 }
 
+/**
+ * Red de seguridad: si la base no contesta o una página guardada trae algo inesperado, el visitante ve una página
+ * amable ("Vuelve a intentarlo en un momento") y no un error del servidor. No se guarda en caché.
+ */
+async function conRedDeSeguridad(c: Context, armar: () => Promise<Response>): Promise<Response> {
+  try {
+    return await armar();
+  } catch (err) {
+    console.error('[publico] no se pudo mostrar', c.req.path, String(err).slice(0, 300));
+    return responderHtml(c, dibujarPagina404('no_disponible'), 503, true);
+  }
+}
+
 /** Construye un enrutador Hono con un proveedor de `Nucleo` (útil para pruebas y servidor demo). */
 export function crearRutasPublicas(obtenerNucleo: ProveedorNucleoPublico): Hono {
   const router = new Hono();
@@ -130,42 +143,42 @@ export function crearRutasPublicas(obtenerNucleo: ProveedorNucleoPublico): Hono 
   });
 
   /* ── Borrador privado de landing: GET /s/borrador/:entregableId ── */
-  router.get('/s/borrador/:entregableId', async (c) => {
+  router.get('/s/borrador/:entregableId', (c) => conRedDeSeguridad(c, async () => {
     const nucleo = await obtenerNucleo();
     if (!nucleo) return responderHtml(c, dibujarPagina404('borrador'), 404, true);
     const id = c.req.param('entregableId');
     const version = parsearVersion(c.req.query('v'));
     const sitio = await nucleo.leerBorrador(id, version);
     return renderizarSitio(c, sitio, 'landing', true, null);
-  });
+  }));
 
   /* ── Landing publicada: GET /s/:slug ── */
-  router.get('/s/:slug', async (c) => {
+  router.get('/s/:slug', (c) => conRedDeSeguridad(c, async () => {
     const nucleo = await obtenerNucleo();
     if (!nucleo) return responderHtml(c, dibujarPagina404('landing'), 404, true);
     const slug = c.req.param('slug').trim().toLowerCase();
     const sitio = await nucleo.leerPublicado(slug, 'landing');
     return renderizarSitio(c, sitio, 'landing', false, `/s/${encodeURIComponent(slug)}`);
-  });
+  }));
 
   /* ── Borrador privado de liga única: GET /l/borrador/:entregableId ── */
-  router.get('/l/borrador/:entregableId', async (c) => {
+  router.get('/l/borrador/:entregableId', (c) => conRedDeSeguridad(c, async () => {
     const nucleo = await obtenerNucleo();
     if (!nucleo) return responderHtml(c, dibujarPagina404('borrador'), 404, true);
     const id = c.req.param('entregableId');
     const version = parsearVersion(c.req.query('v'));
     const sitio = await nucleo.leerBorrador(id, version);
     return renderizarSitio(c, sitio, 'liga_unica', true, null);
-  });
+  }));
 
   /* ── Liga única publicada: GET /l/:slug ── */
-  router.get('/l/:slug', async (c) => {
+  router.get('/l/:slug', (c) => conRedDeSeguridad(c, async () => {
     const nucleo = await obtenerNucleo();
     if (!nucleo) return responderHtml(c, dibujarPagina404('liga_unica'), 404, true);
     const slug = c.req.param('slug').trim().toLowerCase();
     const sitio = await nucleo.leerPublicado(slug, 'liga_unica');
     return renderizarSitio(c, sitio, 'liga_unica', false, `/l/${encodeURIComponent(slug)}`);
-  });
+  }));
 
   return router;
 }

@@ -698,6 +698,8 @@ const CORTE_GIRO = [
   // "Estética canina, bañamos y cortamos perritos": tras la coma viene lo que hacen, ya no el tipo.
   /,\s+(?!(?:ramos|gramos|pr[eé]stamos|reclamos|primos|m[ií]nimos|[uú]ltimos|racimos|extremos)(?![\p{L}]))[\p{L}]+(?:amos|emos|imos)(?![\p{L}])/iu,
   /\s+(?:en|desde)\s+(?:la\s+ciudad|el\s+estado|el\s+municipio|el\s+centro|mi\s+casa|casa)\b/i,
+  // "Puesto de tacos en el mercado de Coyoacán", "Tiendita de abarrotes en mi colonia": dónde está no va en el giro.
+  /\s+en\s+(?:el|la|los|las|mi|un|una|nuestro|nuestra|su)\s+(?:mercado|plaza|tianguis|central|colonia|barrio|fraccionamiento|fracc|calle|avenida|local|zona|pueblo|esquina|parque|mall|centro\s+comercial|unidad|terminal|cochera|garage|garaje)(?![\p{L}])/iu,
   // "Consultorio de nutrición de la Dra. Pérez", "Pasteles de doña Lupe": de quién es no va en el giro.
   /\s+(?:de|del)\s+(?:la\s+|el\s+)?(?:dra|dr|lic|licda|ing|arq|sra|srta|sr|mtra|mtro|profa|prof|doctora?|licenciad[oa]|ingenier[oa]|maestr[oa]|se[ñn]ora?|don|do[ñn]a)(?![\p{L}])/iu,
 ];
@@ -713,7 +715,30 @@ function recortarGiro(x: string, producto = false): string {
     const m = re.exec(x);
     if (m && m.index < corte) corte = m.index;
   }
-  return cortarEnLugarGiro(x.slice(0, corte), producto).replace(/[\s,]+$/, '').trim();
+  // "…para toda ocasión aquí en Puebla": sin la ciudad, el "aquí" queda colgando.
+  return cortarEnLugarGiro(x.slice(0, corte), producto)
+    .replace(/(?:[\s,]+(?:aqu[ií]|ac[aá]|all[aá]|ah[ií]))+[\s,]*$/i, '')
+    .replace(/[\s,]+$/, '')
+    .trim();
+}
+
+/**
+ * "taller de motos el chino" → "taller de motos": tras el tipo de local (y lo que lo describe), "el/la <palabra>"
+ * es su nombre aunque venga en minúsculas. No se guarda como nombre (no se sabe dónde acaba); solo no va en el giro.
+ */
+function sinNombreTrasTipo(x: string): string {
+  const t = x.trim();
+  const cabeza = RE_TIPO_CABEZA.exec(t);
+  if (!cabeza) return x;
+  let tipo = cabeza[0];
+  let sigue = t.slice(cabeza[0].length);
+  for (let i = 0; i < 3; i++) {
+    const mod = RE_MODIFICADOR.exec(sigue) ?? RE_MODIFICADOR_PALABRA.exec(sigue);
+    if (!mod) break;
+    tipo += mod[0];
+    sigue = sigue.slice(mod[0].length);
+  }
+  return /^\s+(?:el|la|los|las|don|do[ñn]a)\s+\p{L}/iu.test(sigue) ? tipo.trim() : x;
 }
 
 /**
@@ -905,7 +930,7 @@ function giroDeFraseBase(frase: string): GiroDeFrase | null {
     // "Tengo una Florería Rosita en Oaxaca": el giro es el tipo, sin el nombre.
     const conNombre = tipoYNombre(resto);
     if (conNombre) return { giro: conNombre.tipo, queVende: queVendeTrasNombre(resto) };
-    const x = giroValido(recortarGiro(resto.replace(RE_Y_VERBO, '')));
+    const x = giroValido(sinNombreTrasTipo(recortarGiro(resto.replace(RE_Y_VERBO, ''))));
     if (x && !PERSONA_NO_GIRO.has(plano(x.split(/\s+/)[0]))) return { giro: giroCorto(mayusculaInicial(sinCanal(x))), queVende: null };
   }
   // Sin verbo: "Pasteles para bodas en Puebla", "Dulce Lupita: pasteles para bodas".
@@ -917,7 +942,7 @@ function giroDeFraseBase(frase: string): GiroDeFrase | null {
     const tn = tipoYNombreEnFrase(texto);
     return tn ? { giro: tn.tipo, queVende: null } : null;
   };
-  const nominal = recortarGiro(trasTitulo);
+  const nominal = sinNombreTrasTipo(recortarGiro(trasTitulo));
   const primera = nominal.split(/\s+/)[0] ?? '';
   if (!primera || NO_FRASE_NOMINAL.has(plano(primera)) || GIRO_DE_VERBO.has(primera.toLowerCase()) || nominal.split(/\s+/).length > 8) return enOtraParte();
   const x = giroValido(nominal);
@@ -1058,6 +1083,8 @@ export interface Referencias {
   fuenteEsDueno: boolean;
   /** Mandó fotos o documentos: los datos pueden venir de ahí (no se exige que estén escritos). */
   conAdjuntos?: boolean;
+  /** La ciudad ya guardada del negocio: si la dirección no la trae, se le agrega ("5 de Mayo 123, Centro, Puebla"). */
+  ciudad?: string | null;
 }
 
 export interface DatosPropuestos {
@@ -1233,6 +1260,12 @@ export function revisarDatos(d: DatosPropuestos, ref: Referencias): DatosRevisad
     }
     // El público sin la "a" de la respuesta ("A novias…" → "Novias…"), como en las reglas.
     r.perfil[campo] = mayusculaInicial(campo === 'publico' ? v.replace(/^(?:a|al|a\s+la|a\s+los|a\s+las)\s+/i, '') : v);
+  }
+  // La dirección con su ciudad, como la guardan las reglas ("Colonia La Paz, Puebla"): así sirve tal cual para su ficha.
+  const ciudad = r.negocio.ciudad ?? ref.ciudad ?? null;
+  const dir = r.perfil.direccion;
+  if (dir && ciudad && !plano(dir).includes(plano(ciudad)) && !hallarLugares(palabrasDe(dir)).some((h) => !h.esCalle)) {
+    r.perfil.direccion = `${dir.replace(/[\s,.]+$/, '')}, ${ciudad}`;
   }
 
   if (d.quienTieneContrasenas) {

@@ -53,6 +53,7 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
 ## MEDIOS
 
 ### H-43 · [MEDIO] Marca pide "Mándame tu logo" y capturas de perfiles aunque el dueño ya dijo que no tiene logo ni redes
+**Arreglado 21:13.** Con el código de las 21:11 (servidor nuevo, misma plática de la pastelería): Logo, Colores, Manual y Plantillas salen en **rojo** con lo que dijo el dueño como evidencia ("Nos dijiste que todavía no tienes logo.", fuente "Tú nos lo dijiste"); ya no hay "Mándame tu logo" ni capturas en la plática de Marca, la guía ya no manda a Marca y "falta revisar" bajó de 11 a 7. Evidencia: `tmp/H/estado15.json`.
 - Dónde: Marca → "Logo", "Colores y tipografías" y "Plantillas"; píldora guía y resumen. 4.ª pasada, celular, IA simulada.
 - Pasos: 1. "Pastelería Doña Chela…". 2. A "¿Tienes algo en internet…?" tocar "Solo uso WhatsApp"; a "¿Tienes logo?" tocar
   "No tengo todavía". 3. Bajar al hormiguero y abrir esas fichas (también después de elegir uno de los logos nuevos).
@@ -265,6 +266,17 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 
 ## DETALLES
 
+### H-46 · [DETALLE] Visibilidad le pregunta 5 veces seguidas por su ficha de Google a quien dijo "Solo uso WhatsApp"
+- Visto a las 21:13 (código de las 21:11, pastelería con "Solo uso WhatsApp"). En la plática de Visibilidad quedan 5
+  mensajes seguidos y 4 son la misma pregunta con otras palabras: "Pásame el enlace de tu ficha de Google Maps (o una
+  captura)…", "Para dejar tu ficha de Google completa, ¿me pasas tu dirección y tu horario?", "Si ya tienes reseñas en
+  Google y no las pude ver, mándame una captura…", "Cuando tengas tu ficha de Google, pégame aquí tu enlace…" y "Si ya
+  tienes perfiles o ficha en Google, pégame aquí los enlaces…". Cada uno trae su "después", pero juntos se sienten
+  insistentes. Esperaba una sola pregunta ("¿Ya tienes ficha en Google? Si no, te dejamos lista la tuya") y que las
+  demás esperen a la respuesta. Evidencia: `tmp/H/estado15.json` (mensajes del hilo `visibilidad`). Código:
+  `server/entregables/google/ficha.ts:304`, `resenas.ts`, `qr.ts`, `correcciones.ts` y `server/hormigas/comun.ts`.
+  De quién es: F (y C por el primero).
+
 ### H-45 · [DETALLE] Anuncio de búsqueda en Google: el titular y el texto vienen cortados con "…" ("Escríbenos por WhatsApp y te…")
 - Visto a las 21:07 (pastelería nueva, Publicidad activada a mano). En "Tus anuncios listos", el anuncio 3 dice
   **Titular: "Pasteles de tres leches…"** y **Texto: "Pasteles de tres leches y para fiestas en Puebla. Escríbenos por
@@ -355,6 +367,7 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
   Evidencia: `tmp/H/arch/propuesta-logo-a-dulce-lupita.png`. De quién es: E.
 
 ### H-13 · [DETALLE] "No encontramos alertas de riesgo" aunque Infraestructura vio que dulcelupita.com ya está ocupado
+**Arreglado 21:14.** Con el código de las 21:11 ("Vendo pasteles para bodas, se llama Dulce Lupita", sin llave): Infraestructura ve "dulcelupita.com: ocupado" y el resumen ya trae la alerta **"dulcelupita.com ya tiene dueño"** ("Si no es tuyo, quien escriba tu nombre así llega a otro lado: asegura dulcelupita.com.mx cuanto antes. Si sí es tuyo, pásanos el enlace."). Evidencia: `tmp/H/estado16r.json`, `tmp/H/resumen16.log`.
 - La consulta del dominio es real (RDAP) y cierta. De quién es: C.
 - Re-prueba 17:57 (negocio de ejemplo): sigue. La ficha ya lo dice con tacto ("Notamos que dulcelupita.com ya aparece
   ocupado. Si ya es tuyo, avísanos…"), pero el resumen dice "No encontramos alertas de riesgo" (`tmp/H/estado9r.json`).

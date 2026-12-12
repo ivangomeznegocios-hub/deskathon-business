@@ -89,14 +89,50 @@ export function limpiarTexto(t: string | null | undefined): string {
     .trim();
 }
 
-/** Recorta en el último espacio antes del máximo y quita la puntuación colgante. Sin "…" si cabe entero. */
+/**
+ * Recorta un texto que el dueño lee, copia o ve en una imagen: nunca con "…" (se veía como algo roto o a medias).
+ * Se queda con las frases completas que caben; si ni la primera cabe, corta en palabra sin dejar nada colgando.
+ */
 export function recortarFrase(t: string, max: number): string {
+  return ajustarSinCorte(t, max);
+}
+
+/**
+ * Recorta y marca el corte con "…": solo para citas textuales (una reseña) o datos que no deben parecer completos
+ * si no lo están (un horario largo).
+ */
+export function recortarConPuntos(t: string, max: number): string {
   const limpio = limpiarTexto(t).replace(/\s+/g, ' ');
   if (limpio.length <= max) return limpio;
   const corte = limpio.slice(0, max);
   const espacio = corte.lastIndexOf(' ');
   const base = sinPalabraColgante((espacio > max * 0.55 ? corte.slice(0, espacio) : corte).replace(/[\s,;:.\-–—]+$/, ''));
   return `${base}…`;
+}
+
+/**
+ * Para textos que el dueño copia tal cual (anuncios, H-45): nunca "…". Si no cabe, se queda con las frases completas
+ * que quepan; si ni la primera cabe, corta en la última palabra que cabe sin dejar nada colgando.
+ */
+export function ajustarSinCorte(t: string, max: number): string {
+  const limpio = limpiarTexto(t).replace(/\s+/g, ' ');
+  if (limpio.length <= max) return limpio;
+  let acumulado = '';
+  for (const f of limpio.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? []) {
+    const siguiente = `${acumulado} ${f.trim()}`.trim();
+    if (siguiente.length > max) break;
+    acumulado = siguiente;
+  }
+  if (acumulado.length >= Math.min(20, max * 0.5)) return acumulado;
+  const corte = limpio.slice(0, max + 1);
+  const espacio = corte.lastIndexOf(' ');
+  return sinPalabraColgante((espacio > 0 ? corte.slice(0, espacio) : limpio.slice(0, max)).replace(/[\s,;:.\-–—]+$/, ''));
+}
+
+/** La primera opción que cabe en `max` tal cual; si ninguna, la última ajustada sin "…". */
+export function primeraQueQuepa(max: number, ...opciones: string[]): string {
+  const limpias = opciones.map((o) => limpiarTexto(o).replace(/\s+/g, ' ')).filter(Boolean);
+  return limpias.find((o) => o.length <= max) ?? ajustarSinCorte(limpias[limpias.length - 1] ?? '', max);
 }
 
 /** Quita lo que queda colgando al final de un corte: "y", "de", "para", comas… ("Pasteles de tres leches y" → "Pasteles de tres leches"). */

@@ -6,7 +6,7 @@ import { crearArnes } from '../../arnes';
 import { CONSTRUCTORAS_GOOGLE } from '../google';
 import { CONSTRUCTORAS_PUBLICIDAD } from '../publicidad';
 import { CONSTRUCTORAS_REDES } from './index';
-import { ofertaDesdeFrase } from './negocio';
+import { hashtagNatural, ofertaDesdeFrase } from './negocio';
 
 describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
   it('H-02: la oferta sale limpia de la frase cruda', () => {
@@ -79,5 +79,27 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
     const cb = b.contenido as { portadaTitulo: string };
     expect(cb.portadaTitulo).not.toMatch(/tamales ricos|tu negocio/i);
     expect(cb.portadaTitulo).toMatch(/^Haz tu pedido/);
+  }, 120_000);
+
+  it('Hashtags que sí se buscan: con su "de" y sin tres palabras pegadas (nota de B3)', () => {
+    expect(hashtagNatural('pasteles de boda y de eventos hechos a la medida')).toBe('#PastelesDeBoda');
+    expect(hashtagNatural('pasteles de tres leches y para fiestas')).toBe('#PastelesDeTresLeches');
+    expect(hashtagNatural('tamales ricos')).toBe('#TamalesRicos');
+  });
+
+  it('H-45: el anuncio de búsqueda en Google cabe tal cual (30 y 90 letras), sin "…"', async () => {
+    const arnes = crearArnes({
+      carpeta: 'F2-test-h45',
+      negocio: { nombre: 'Pastelería Doña Chela', frase: 'Hago pasteles de tres leches y para fiestas en Puebla', giro: null, tipo: null, cliente: null, ciudad: 'Puebla', whatsapp: '2221234567', perfil: { queVende: 'Pasteles de tres leches y para fiestas' } },
+    });
+    const sitio = { id: 'act-sitio', tipo: 'sitio', url: 'https://donachela.example.mx', origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null } as const;
+    const res = await CONSTRUCTORAS_PUBLICIDAD.anuncios!(arnes.contextoConstruccion('anuncios', { activos: [sitio] as never }));
+    const c = res.contenido as { anuncios: { plataforma: string; titular: string; texto: string }[] };
+    const google = c.anuncios.find((a) => /google/i.test(a.plataforma));
+    expect(google).toBeTruthy();
+    expect(google!.titular.length).toBeLessThanOrEqual(30);
+    expect(google!.texto.length).toBeLessThanOrEqual(90);
+    expect(JSON.stringify(c.anuncios)).not.toContain('…');
+    expect(google!.texto).toMatch(/[.!]$/);
   }, 120_000);
 });

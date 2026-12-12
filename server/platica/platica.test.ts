@@ -12,9 +12,9 @@ import type { IA, OpcionesJuicio, Veredicto } from '../ia/tipos';
 import type { ContextoConstruccion, EntornoTrabajo, ResultadoConstruccion, Trabajo } from '../tipos';
 import { herramientaDecir } from './comun';
 import { turnoHormiga } from './hormiga';
-import { RUBRICAS, datosConfirmados, inspeccionar, lineaMarca, vistaEnTexto } from './inspectora';
+import { RUBRICAS, datosConfirmados, fichaGoogleAjena, inspeccionar, lineaMarca, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
-import { cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, tuSinInventar } from './resumen';
+import { armarEntradaResumen, cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, tuSinInventar } from './resumen';
 
 beforeAll(() => {
   process.env.IA_SILENCIO = '1';
@@ -173,6 +173,44 @@ describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
     expect(m.hilo(id, 'marca').at(-1)?.texto).toContain('lo reviso de nuevo');
   });
 
+  it('pedido de C2: si contesta si la ficha parecida es suya, Visibilidad vuelve a revisar (sin y con IA)', async () => {
+    const pregunta = 'Encontré una ficha en tu ciudad. Si la ficha "Dulce Lupita Pastelería" (4.6 ★) en Av. Juárez 12 es tuya, pásame su enlace de Google Maps y la reviso; si no es tuya, dime y te ayudamos a crear la tuya.';
+    const conPregunta = async (respuesta: string) => {
+      const m = crearMemoria();
+      const id = m.crear('Vendo pasteles para bodas en Puebla, se llama Dulce Lupita');
+      m.abrirTunel(id, 'visibilidad');
+      await m.nucleo.decir(id, 'visibilidad', { texto: pregunta });
+      m.dueno(id, 'visibilidad', respuesta);
+      return { m, id };
+    };
+    const cuatro = { camaras: ['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos'], capturas: [] };
+    // Sin llave: "No, esa no es mía".
+    let { m, id } = await conPregunta('No, esa no es mía');
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(iaSimulada));
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual(cuatro);
+    expect(m.hilo(id, 'visibilidad').at(-1)?.texto).toContain('esa no la tomo como tuya');
+    // "Sí, es mía".
+    ({ m, id } = await conPregunta('Sí, es mía'));
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(iaSimulada));
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual(cuatro);
+    expect(m.hilo(id, 'visibilidad').at(-1)?.texto).toContain('la reviso como tuya');
+    // Dejarlo para después no vuelve a revisar.
+    ({ m, id } = await conPregunta('Lo dejo para después'));
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(iaSimulada));
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')).toBeUndefined();
+    // Con IA que contesta sin usar volver_a_revisar: igual se vuelve a revisar.
+    ({ m, id } = await conPregunta('no es mía, la mía todavía no existe'));
+    const ia: IA = {
+      ...iaSimulada,
+      modo: 'real',
+      async correrAgente() {
+        return { texto: 'Gracias por decirme. Te ayudamos con la tuya.', mensajes: [], paro: 'fin', fuentes: [], uso: { modelo: 'x', entrada: 0, salida: 0, cacheLectura: 0, cacheEscritura: 0, busquedas: 0, dolares: 0, ms: 0 } };
+      },
+    };
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(ia));
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual(cuatro);
+  });
+
   it('sin llave: "ya no" a "¿Hoy pagas anuncios?" queda como "antes"', async () => {
     const m = crearMemoria();
     const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
@@ -290,6 +328,39 @@ describe('Inspectora', () => {
     expect(JSON.stringify(material)).toContain('Imagen 1 (p1.jpg): Publicación del Lunes en Instagram');
   });
 
+  it('B3: una ficha de Google que salió de buscar su nombre y nada confirma no se le presenta como suya', () => {
+    const ajena = { ...LECTURAS_DEMO.google!, busqueda: 'Dulce Lupita Puebla', telefono: '55 1234 5678', direccion: 'Av. Reforma 1, Cuauhtémoc, CDMX' };
+    const base = {
+      tipo: 'ficha_google',
+      negocio: { id: 'n', slug: null, nombre: 'Dulce Lupita', frase: 'Vendo pasteles para bodas en Puebla', giro: 'Pastelería', tipo: 'fisico', cliente: 'personas', ciudad: 'Puebla', whatsapp: '522221234567', etapa: 'trabajando', perfil: { telefono: '55 1234 5678', direccion: 'Av. Reforma 1, Cuauhtémoc, CDMX', horario: 'Lunes a sábado 9 a 19' }, creadoEn: '' },
+      activos: [],
+      hallazgos: [],
+      kit: KIT_DEMO,
+      instruccion: null,
+      lecturas: { ...LECTURAS_DEMO, google: ajena },
+    } as unknown as ContextoConstruccion;
+    expect(fichaGoogleAjena(base)).toBe(true);
+    const d = datosConfirmados(base);
+    expect(d).toContain('Ojo: la ficha de Google que se leyó');
+    expect(d).toContain('son de otro negocio');
+    expect(d).toContain('Teléfono: (sin dato: lo que había venía de una ficha de Google que no es suya)');
+    expect(d).toContain('Dirección: (sin dato: lo que había venía de una ficha de Google que no es suya)');
+    expect(d).not.toContain('Reseña de Mariana G.');
+    expect(d).not.toContain('Su ficha de Google:');
+    // Lo demás de lo suyo sigue.
+    expect(d).toContain('Su instagram dice:');
+    // Con algo que la confirme (su teléfono, su enlace, su página, su captura), sí es suya.
+    const conTelefono = { ...base, lecturas: { ...LECTURAS_DEMO, google: { ...ajena, confirmadaPor: ['teléfono'] } } } as unknown as ContextoConstruccion;
+    expect(fichaGoogleAjena(conTelefono)).toBe(false);
+    expect(datosConfirmados(conTelefono)).toContain('Reseña de Mariana G.');
+    const soloNombre = { ...base, lecturas: { ...LECTURAS_DEMO, google: { ...ajena, confirmadaPor: ['nombre parecido'] } } } as unknown as ContextoConstruccion;
+    expect(fichaGoogleAjena(soloNombre)).toBe(true);
+    const mismoWhatsApp = { ...base, lecturas: { ...LECTURAS_DEMO, google: { ...ajena, telefono: '222 123 4567' } } } as unknown as ContextoConstruccion;
+    expect(fichaGoogleAjena(mismoWhatsApp)).toBe(false);
+    // Leída por un enlace (sin búsqueda), como la de ejemplo: es suya.
+    expect(fichaGoogleAjena({ ...base, lecturas: LECTURAS_DEMO } as unknown as ContextoConstruccion)).toBe(false);
+  });
+
   it('B3: recibe lo leído de lo suyo (reseñas, perfil) y la descripción de cada producto; avisa de las imágenes que no ve', async () => {
     let recibido: OpcionesJuicio | null = null;
     const ia: IA = {
@@ -395,6 +466,16 @@ describe('cierre del resumen', () => {
     expect(sinPorDondeEmpezar(vacio)).not.toContain('ya usó');
     const usado = { ...estado, entregables: estado.entregables.map((e) => ({ ...e, descargado: true })) } as EstadoNegocio;
     expect(sinPorDondeEmpezar(usado)).toBe('(ya usó todo lo que le dejamos listo)');
+  });
+
+  it('B3: en el resumen, las estrellas de una ficha ajena no se comparan como suyas', () => {
+    const negocio = { id: 'n', slug: null, nombre: 'Dulce Lupita', frase: 'Vendo pasteles para bodas en Puebla', giro: 'Pastelería', tipo: 'fisico', cliente: 'personas', ciudad: 'Puebla', whatsapp: '522221234567', etapa: 'resumen', perfil: {}, creadoEn: '' };
+    const estado = { entregables: [], camaras: [], activos: [], alertas: [], puntaje: { antes: 20, ahora: 20 } } as unknown as EstadoNegocio;
+    const ajena = { ...LECTURAS_DEMO, google: { ...LECTURAS_DEMO.google!, busqueda: 'Dulce Lupita Puebla', telefono: '55 1234 5678' } };
+    expect(armarEntradaResumen(negocio as never, estado, ajena)).not.toContain('ficha de Google:');
+    expect(armarEntradaResumen(negocio as never, estado, ajena)).toContain('instagram: 1240 seguidores');
+    // Leída por su enlace, sí cuenta.
+    expect(armarEntradaResumen(negocio as never, estado, LECTURAS_DEMO)).toContain('ficha de Google: 4.6 ★');
   });
 
   it('B3: no le dice al dueño "Lupita" porque su negocio se llame "Dulce Lupita"', async () => {

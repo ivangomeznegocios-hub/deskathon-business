@@ -18,7 +18,7 @@ import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, truncar, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar } from '../redes/fichaPropia';
-import { type DatosBase, categoriaGoogleSugerida, datosBase, telefonoDelDueno, telefonosLeidos } from '../redes/negocio';
+import { type DatosBase, categoriaGoogleSugerida, datosBase, normalizar, telefonoDelDueno, telefonosLeidos } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaFichaGoogle = z.object({
@@ -87,7 +87,11 @@ export const construirFichaGoogle: Constructora = async (ctx) => {
   const tieneFicha = Boolean(g || enlacesMapsDelDueno(ctx).length > 0 || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si'));
   const fichaEnGris = ctx.camaras.some((c) => c.clave === 'visibilidad.ficha' && c.semaforo === 'gris');
   // Sin nombre (H-26) no hay nada que copiar en "Nombre": Google pide el nombre real y no se inventa.
-  const nombre = g?.nombre?.trim() || (base.tieneNombre ? base.nombre : null);
+  // Manda el nombre que dio el dueño; si su ficha dice otro ("Dulce Lupita Pastelería"), se le dice cuál dejar.
+  const nombreDueno = base.tieneNombre ? base.nombre : null;
+  const nombreFicha = g?.nombre?.trim() || null;
+  const nombresDistintos = Boolean(nombreDueno && nombreFicha && normalizar(nombreDueno) !== normalizar(nombreFicha));
+  const nombre = nombreDueno ?? nombreFicha;
   const { categoria, deSuFicha } = categoriaGoogleSugerida(ctx, base);
   const servicios = base.productos.length > 0 ? base.productos.slice(0, 10) : [base.ofertaTitulo];
 
@@ -145,7 +149,7 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
   if (!nombre) faltantes.push('el nombre de tu negocio');
   const campos: { etiqueta: string; valor: string; copiable?: boolean }[] = [
     nombre
-      ? { etiqueta: 'Nombre del negocio (tal cual, sin agregar palabras)', valor: nombre, copiable: true }
+      ? { etiqueta: nombresDistintos ? 'Nombre del negocio (el que nos diste)' : 'Nombre del negocio (tal cual, sin agregar palabras)', valor: nombre, copiable: true }
       : {
           etiqueta: 'Nombre del negocio',
           valor: 'Pendiente: tu negocio todavía no tiene nombre. En Google va el nombre real, tal cual lo verá tu cliente en tu letrero o tus redes; en cuanto lo elijas, lo dejo listo.',
@@ -178,14 +182,25 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
   }
 
   // Teléfono
+  const otrosTelefonos = telDueno ? distintosLeidos.filter((t) => t.diez !== telDueno.diez) : [];
   if (telDueno) {
-    campos.push({ etiqueta: 'Teléfono', valor: telDueno.mostrar, copiable: true });
-    const otros = distintosLeidos.filter((t) => t.diez !== telDueno.diez);
-    if (otros.length > 0) {
+    const esWhats = (ctx.negocio.whatsapp ?? '').replace(/\D/g, '').slice(-10) === telDueno.diez;
+    campos.push({
+      etiqueta: otrosTelefonos.length > 0 ? `Teléfono principal (${esWhats ? 'tu WhatsApp, ' : ''}el que nos diste)` : esWhats ? 'Teléfono (es tu WhatsApp)' : 'Teléfono',
+      valor: telDueno.mostrar,
+      copiable: true,
+    });
+    if (otrosTelefonos.length > 0) {
+      // No damos por hecho que el otro número está mal: puede ser el del local. Se le pregunta cuál quiere.
+      campos.push({
+        etiqueta: `Teléfono adicional (el que aparece en ${unirListaEs(otrosTelefonos.map((t) => t.fuente))}; solo si ahí también contestas)`,
+        valor: otrosTelefonos.map((t) => t.mostrar).join('\n'),
+        copiable: true,
+      });
       avisos.push({
         tipo: 'aviso',
-        tono: 'riesgo',
-        texto: `En ${unirListaEs(otros.map((t) => `${t.fuente} aparece ${t.mostrar}`))}, distinto al que nos diste (${telDueno.mostrar}). Al pegar tu ficha deja solo tu número vigente para que nadie marque al equivocado.`,
+        tono: 'info',
+        texto: `En ${unirListaEs(otrosTelefonos.map((t) => `${t.fuente} aparece ${t.mostrar}`))} y tú nos diste ${telDueno.mostrar}${esWhats ? ' (tu WhatsApp)' : ''}. ¿Cuál quieres que vean tus clientes? Si contestas en los dos, deja el tuyo como principal y el otro como adicional; si ese ya no lo usas, bórralo para que nadie marque a un número que no contesta.`,
       });
     }
   } else if (distintosLeidos.length === 1) {
@@ -219,18 +234,30 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
   );
 
   const consejoFotos = consejoFotosDe(base);
+  // El paso de pegar nombra lo que de verdad cambia (nombre y teléfono incluidos cuando aplican).
+  const aPegar = [
+    nombre ? 'nombre' : null,
+    'categoría',
+    'descripción',
+    'servicios',
+    direccionConfirmada ? 'dirección' : null,
+    telDueno || distintosLeidos.length === 1 ? (otrosTelefonos.length > 0 ? 'teléfono (el que elijas)' : 'teléfono') : null,
+    horarioConfirmado ? 'horario' : null,
+    destino && destino.origen !== 'whatsapp' ? 'sitio web' : null,
+  ].filter((x): x is string => Boolean(x));
+  const pasoPegar = `${aPegar[0].charAt(0).toUpperCase()}${unirListaEs(aPegar).slice(1)}, tal cual están arriba.${nombresDistintos ? ' En el nombre, deja el de tu letrero.' : ''}`;
   const pasoCrear = parecida
     ? 'Entra con tu correo de Gmail y escribe el nombre exacto de tu negocio. Si Google te sugiere una ficha que no es la tuya, elige «Agregar tu negocio» y crea la tuya.'
     : 'Entra con tu correo de Gmail y escribe el nombre exacto de tu negocio.';
   const pasos = tieneFicha
     ? [
         { titulo: 'Abre tu perfil de negocio en Google', detalle: 'Entra con el correo de Gmail con el que administras tu ficha.', enlace: { texto: 'Ir a Google Business', url: 'https://business.google.com/' } },
-        { titulo: 'Toca "Editar perfil" y pega cada campo', detalle: 'Categoría, descripción y servicios, tal cual están arriba.' },
+        { titulo: 'Toca "Editar perfil" y pega cada campo', detalle: pasoPegar },
         { titulo: 'Completa lo pendiente y sube tus fotos', detalle: consejoFotos },
       ]
     : [
         { titulo: 'Crea gratis tu perfil de negocio en Google', detalle: pasoCrear, enlace: { texto: 'Crear mi ficha en Google', url: 'https://business.google.com/' } },
-        { titulo: 'Pega los campos de arriba', detalle: 'Categoría, descripción y servicios, tal cual te los dejé.' },
+        { titulo: 'Pega los campos de arriba', detalle: pasoPegar },
         { titulo: 'Verifica tu ficha cuando Google te lo pida', detalle: 'Google suele pedir un video corto de tu negocio o un código a tu teléfono. Eso solo lo puedes hacer tú y toma unos minutos.' },
         { titulo: 'Sube tus fotos reales', detalle: consejoFotos },
       ];
@@ -275,6 +302,13 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
       texto: 'Tu ficha de Google aparece sin reclamar. Entra primero a Google Business con tu correo de Gmail y reclámala como tuya, para que nadie más cambie tus datos.',
     });
   }
+  if (nombresDistintos && nombreFicha && nombreDueno) {
+    avisos.unshift({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: `En tu ficha hoy aparece «${nombreFicha}» y tú nos dijiste «${nombreDueno}». Google pide el nombre tal cual lo ve tu cliente en tu letrero o tus redes, sin palabras de más: si tu letrero dice «${nombreFicha}», déjalo así; si no, cámbialo por «${nombreDueno}».`,
+    });
+  }
   vista.push(...avisos);
   if (faltantes.length > 0) {
     vista.push({
@@ -297,6 +331,13 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
       texto: `En Google Maps vi una ficha parecida (${describirFichaParecida(parecida)}), pero no coincide con tus datos. Si es tuya, pégame su enlace y la uso; si no, crea la tuya con lo que te dejé listo.`,
       botones: [{ valor: 'despues', texto: 'No es mía / después' }],
       pide: { tipo: 'dato', texto: 'Enlace de tu ficha de Google Maps (si ya tienes una)' },
+    });
+  }
+  if (telDueno && otrosTelefonos.length > 0) {
+    preguntas.push({
+      texto: `En ${unirListaEs(otrosTelefonos.map((t) => `${t.fuente} aparece ${t.mostrar}`))} y tú nos diste ${telDueno.mostrar}. ¿Cuál quieres que vean tus clientes en Google? Si contestas en los dos, dime «los dos».`,
+      botones: [{ valor: 'despues', texto: 'Lo veo después' }],
+      pide: { tipo: 'dato', texto: 'El teléfono que quieres en tu ficha de Google' },
     });
   }
   if (faltantes.length > 0) {

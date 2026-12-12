@@ -459,7 +459,14 @@ export function datosBase(ctx: ContextoConstruccion): DatosBase {
  * hechos a la medida" → "Pasteles de boda y de eventos"), nunca con "…" a media frase si se puede evitar.
  */
 export function ofertaBreve(base: DatosBase, max: number): string {
-  const t = base.ofertaTitulo;
+  return cortarNatural(base.ofertaTitulo, max);
+}
+
+/**
+ * Corta un nombre o una frase en un punto natural ("Pastel de tres leches con fresas naturales…" → "Pastel de tres
+ * leches"), sin "…" y sin dejar palabras colgando. Si cabe, la deja igual.
+ */
+export function cortarNatural(t: string, max: number): string {
   if (t.length <= max) return t;
   const cortes = [',', ' hechos', ' hechas', ' hecho', ' hecha', ' a la medida', ' sobre pedido', ' para ', ' con ', ' que ', ' y '];
   for (const c of cortes) {
@@ -509,6 +516,30 @@ export function hashtagDe(frase: string, maxPalabras = 3): string | null {
     .slice(0, maxPalabras)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('');
+  return cuerpo.length >= 3 ? `#${cuerpo.slice(0, 30)}` : null;
+}
+
+/**
+ * Hashtag de lo que vende como lo busca la gente: el primer pedazo con sentido y con su "de" ("pasteles de boda y de
+ * eventos hechos a la medida" → #PastelesDeBoda; "pasteles de tres leches" → #PastelesDeTresLeches). Tres palabras
+ * pegadas sin "de" (#PastelesBodaEventos) nadie las busca.
+ */
+export function hashtagNatural(frase: string): string | null {
+  const pieza =
+    normalizar(frase)
+      .replace(/[^a-z0-9\s,]/g, ' ')
+      .split(/\s*(?:,|\by\b|\be\b|\bo\b|\bu\b|\bpara\b|\bcon\b|\bhech[oa]s?\b|\ba la\b|\bsobre\b|\ben\b|\bque\b|\bpor\b)\s*/)[0] ?? '';
+  const palabras = pieza
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((w, i) => !(i === 0 && /^(el|la|los|las|un|una|unos|unas|mi|mis|tu|tus|su|sus|nuestro|nuestra)$/.test(w)));
+  if (palabras.length === 0) return null;
+  const camel = (ws: string[]) => ws.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
+  let elegidas = palabras;
+  if (palabras.length > 4 || camel(palabras).length > 22) {
+    elegidas = palabras.length >= 3 && (palabras[1] === 'de' || palabras[1] === 'del') ? palabras.slice(0, 3) : palabras.slice(0, 2);
+  }
+  const cuerpo = camel(elegidas);
   return cuerpo.length >= 3 ? `#${cuerpo.slice(0, 30)}` : null;
 }
 

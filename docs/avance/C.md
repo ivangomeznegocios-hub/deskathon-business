@@ -1,5 +1,50 @@
 # Carril C · avance
-Actualizado: 20:41 (C2 retoma el carril tras el reinicio)
+Actualizado: 21:26 (C2)
+
+## C2 · 21:26
+Todo compila y pasa: `npm run tipos:carril -- server/hormigas server/herramientas` limpio y
+`npx vitest run server/hormigas server/herramientas` 89/89. No hay nada a medias en el código. El coordinador
+ya integró el arreglo de identidad y H-43 (commit 647bf52). Falta integrar: las fechas en hora de México, la
+regla 9, la respuesta "¿es tuya?" y el arreglo de `clavesFicha` (ver abajo).
+
+- **Respuesta del dueño a "¿es tuya esta ficha?"** (`respuestaSobreFicha` en `lecturas.ts`): "Sí, es mía" a una sola
+  ficha de su ciudad → se toma como suya (`confirmadaPor: ['el dueño dijo que es suya']`); "No es mía" → rojo "no
+  encontramos" con su respuesta, y la ficha va a `lecturas.fichasNegadas` para no volver a preguntar. "No sé" o
+  cualquier otra cosa → se sigue preguntando. Hace falta que el mini-chat vuelva a revisar (pedido `[C2 → B]`).
+- **Bug arreglado en `clavesFicha`**: la clave salía de la dirección sin lo de después del "?", y todas las fichas
+  de Maps quedaban con la misma (`google.com/maps/search`). Con una sola descartada, ninguna otra se podía confirmar
+  con el teléfono del perfil. Ahora la clave es su id (`place:`, `cid:`, `id:`).
+- La pregunta "¿es tuya?" ya no repite la ciudad ("…, Centro Histórico de la Cdad. de México", sin ", la Ciudad de
+  México" detrás); `lugares.ts` reconoce "Cdad. de México". Probado con la búsqueda real guardada de Los Cocuyos.
+
+### Hecho desde las 20:41
+- **GRAVE de identidad (coordinador 20:31, "Dulce Lupita", Puebla)**: una ficha de Maps que solo se parece por
+  nombre ya no se da por suya. Archivos: `server/herramientas/apify.ts` (`fichaCoincide`: solo teléfono o página;
+  `mismoSitio`; ficha con `ciudad`, `estado`, `codigoPostal`), `server/herramientas/lugares.ts` (nuevo: estado y
+  ciudad de una ficha, sin usar la colonia), `server/hormigas/lecturas.ts` (`asegurarFicha`, `confirmarFicha`,
+  `descartarFicha`, `completarPerfil` solo de fuentes confirmadas, `lecturaRedVigente`), `server/hormigas/visibilidad.ts`
+  (`sinFicha`: otra ciudad → rojo diciendo dónde salió; misma ciudad → gris y una pregunta "¿es tuya?"),
+  `marca.ts`, `infraestructura.ts`, `capturas.ts`. Pruebas: `server/hormigas/identidad.test.ts` (9, el caso exacto)
+  y `server/herramientas/lugares.test.ts` (6). Demo sin gastar Apify (búsqueda real guardada en `tmp/C/apify`):
+  `IA_SIMULADA=1 DESKANT_APIFY_GUARDADO=tmp/C/apify DESKANT_APIFY_SOLO_GUARDADO=1 npx tsx --env-file=.env.local server/hormigas/demo.ts visibilidad --nombre "Dulce Lupita" --giro "Pastelería" --ciudad "Puebla"`
+  → las 4 cámaras de Google en rojo, sin lectura `google` y sin dirección ajena en el perfil.
+- **H-43**: Marca ya no pide logo ni capturas cuando el dueño dijo que no tiene logo y que solo usa WhatsApp (o nada):
+  Logo, Colores, Uso parejo y Plantillas en rojo firme con su respuesta como evidencia (`server/hormigas/marca.ts`,
+  `loQueNoTiene`). Si subió su logo (`perfil.logoActualId`), Marca lo mira. Prueba "H-43" en `revisoras.test.ts`.
+- **H-36, H-33, H-13** (los arregló el agente anterior; revisados y probados): contestados en `docs/pedidos.md`.
+- **Fechas de las citas en hora de México** (`partesMx` en `server/herramientas/texto.ts`, que usan `fechaLarga` y
+  `fechaCorta`): el servidor corre en UTC y de 18:00 a 24:00 las evidencias decían la fecha de mañana.
+- **Regla 9 de identidad para la IA** (`REGLAS_COMUNES` en `comun.ts`) y el criterio de `infra.pagina`: lo encontrado
+  buscando solo es suyo si coincide teléfono, WhatsApp, dirección o página.
+- Probado con IA real (Visibilidad, Dulce Lupita, Maps guardado): 4 cámaras de Google en rojo, sin lectura ajena,
+  asistentes amarillo con medición (`tmp/C/vis-real.log`).
+- Contestado en `docs/pedidos.md`: GRAVE del coordinador, F5 (nombres de campos), H-36, H-43, H-10, H-26, y una
+  línea nueva `[C2 → H]` para re-probar.
+
+### Siguiente
+- Releer hallazgos y pedidos cada 20–30 min.
+- Idea sin hacer (necesita a B): botones "Sí, es mía" / "No es mía" para la ficha parecida de su misma ciudad, que
+  confirmen el enlace como activo o lo descarten para siempre.
 
 ## C2 · 20:41 · estado al retomar
 - Lo que dejó el agente anterior (18:08) compila y pasa: `npm run tipos:carril -- server/hormigas server/herramientas`
@@ -25,7 +70,7 @@ Actualizado: 20:41 (C2 retoma el carril tras el reinicio)
 - **Lectores** (`server/herramientas/`): página, velocidad (PageSpeed), dominio (.mx por WHOIS de NIC México;
   .com y demás por RDAP), usuario, Apify (Instagram, Facebook, TikTok, Google Maps con reseñas, búsqueda en
   Google y biblioteca de anuncios de Meta). Nunca lanzan; sin llave devuelven `null` con motivo.
-- **Pruebas**: `npx vitest run server/hormigas server/herramientas` → 50 en verde (sin red ni llaves).
+- **Pruebas**: `npx vitest run server/hormigas server/herramientas` → 84 en verde (sin red ni llaves).
   Tipos: `npm run tipos:carril -- server/hormigas server/herramientas` limpio.
 - **Flujo de captura** probado en prueba automática: perfil confirmado que no se puede leer → gris pidiendo
   captura → llega la captura (`ctx.capturas`) → se lee con visión → la cámara cierra con evidencia `captura`
@@ -37,13 +82,13 @@ Actualizado: 20:41 (C2 retoma el carril tras el reinicio)
   (sin Apify: lo de redes y Google queda en gris pidiendo captura; página, dominio, colores y textos sí se miden).
 
 ## En proceso
-- Afinar criterios con negocios reales en cuanto haya `APIFY_TOKEN` y `ANTHROPIC_API_KEY` (hoy vacías).
+- (C2) Nada a medias. Ver la sección "C2 · 21:16" arriba.
 
 ## Falta / bloqueado
-- **Sin `APIFY_TOKEN`**: Instagram, Facebook, TikTok, Google Maps, búsqueda en Google y anuncios no se
-  pueden leer → esas cámaras quedan en gris pidiendo captura o enlace (honesto, nunca inventado). Los
-  lectores de Apify están escritos contra el esquema público de cada actor, **pero no los he podido correr
-  con token**: en cuanto llegue, los pruebo.
+- Desde las 16:42 hay llaves en `.env.local`: los lectores de Apify ya corrieron de verdad (Maps, Instagram,
+  Facebook, búsqueda en Google). Apify es la capa gratis: las respuestas reales se guardan en `tmp/C/apify` y se
+  reusan con `DESKANT_APIFY_GUARDADO=tmp/C/apify DESKANT_APIFY_SOLO_GUARDADO=1`.
+- **Si no hay Apify** (o falla): esas cámaras quedan en gris pidiendo captura o enlace (honesto, nunca inventado).
 - **Sin `ANTHROPIC_API_KEY`**: el agente revisor corre simulado (acepta lo medido con código). Lo que
   necesita criterio o búsqueda web (nombre contra marcas conocidas, calidad de imágenes, logo) queda en gris
   "Esta vez no alcancé a revisarlo a fondo". `visibilidad.asistentes` solo corre con IA real.
@@ -68,6 +113,15 @@ Actualizado: 20:41 (C2 retoma el carril tras el reinicio)
    gris también dispara su entregable (aviso del coordinador).
 
 ### Qué toma como "suyo"
+- **Nunca por parecido de nombre** (C2, 21:00): ni fichas de Maps, ni resultados de Google, ni perfiles. Una ficha de
+  Maps es suya solo si es activo confirmado o un enlace que pegó en la plática, si la enlaza su página, o si coincide
+  por teléfono o por página con datos confirmados (WhatsApp, su página, sus perfiles confirmados, lo que dijo). Por
+  qué es suya va en `lecturas.google.confirmadaPor` ('teléfono', 'página', 'su página la enlaza',
+  'el enlace que pegaste', 'enlace del dueño' o 'tu captura'). Las demás con nombre parecido van a `dudosas`: no se
+  guardan, no llenan el perfil, no califican nada como suyo. `lugarDeFicha(f, ciudad)` (`server/herramientas/lugares.ts`)
+  dice dónde está una ficha y si es de otro estado o ciudad.
+- Lecturas extra nuevas: `origenPerfil` (de dónde salió cada dato que llené: `{ telefono: 'ficha' | 'sitio' | 'facebook', … }`)
+  y `fichasDescartadas` (claves `place:…`, `cid:…`, `url:…` de fichas que resultaron ajenas).
 - Activos confirmados (`ctx.activos`).
 - **Enlaces que el dueño pega en el chat de esa hormiguita** (perfiles y ficha de Maps): cuentan como suyos
   en la siguiente revisión (se citan como `dato_del_dueno`).
@@ -127,11 +181,14 @@ Lo que no se pudo leer va en `null`. Si una lectura no existe, es que no se pudo
   Si hoy no se puede releer, se usa la lectura anterior de hasta 7 días (se dice de qué fecha es).
 - **`google`** → `LecturaFichaAmplia` (`server/herramientas/apify.ts`) = `LecturaFichaGoogle` +
   `categorias[]`, `cerradoPermanente`, `cerradoTemporal`, `sinReclamar` (Google muestra "¿Es tu negocio?"),
-  `cid`, `imagenUrl`, `distribucion` (reseñas por estrella), `busqueda` (si se encontró buscando).
+  `cid`, `imagenUrl`, `distribucion` (reseñas por estrella), `busqueda` (si se encontró buscando), `ciudad`,
+  `estado`, `codigoPostal`, `confirmadaPor` y `abiertaDesde` (el enlace con que se abrió).
   Reseñas: las 20 más recientes, `texto: ''` si solo dejó estrellas; `respondida`/`respuesta` del dueño.
-  Solo guardo `google` si la ficha es la confirmada, la que enlaza su página, o coincide con sus datos.
+  Solo guardo `google` si la ficha es la confirmada, la que enlaza su página, o coincide por teléfono o página
+  (nunca solo por nombre). Una guardada que ya no se confirma se borra al volver a revisar.
 
 ### Perfil (`ctx.guardarPerfil`) — solo llena lo que falta, nunca pisa lo del dueño
+Solo de fuentes confirmadas (ficha con `confirmadaPor`, su página si es activo, sus perfiles confirmados).
 `telefono` (ficha → página → Facebook), `direccion`, `horario` ("lunes: 9–19; …"), `correo`,
 `fotos` (ids de publicaciones de perfiles confirmados, máx. 12), `logoActualId` (logo de su página → foto
 de perfil de Instagram → de Facebook) y `marca` (KitMarca `origen: 'detectada'` con los colores y
@@ -171,3 +228,6 @@ Tiempo máximo ~60–85 s por lectura; caché de 15 min dentro del mismo proceso
 - `publicidad.anuncios`: biblioteca pública de Meta; si no se puede, se pregunta al dueño con botones
   (`anuncios_si|no|antes`); su respuesta se lee de `perfil.notas.anuncios`.
 - `marca.registro`: `perfil.marcaRegistrada` (o `perfil.notas.marca_registrada`); si falta, pregunta con botones.
+- Marca lee lo que contestó el dueño (H-43): `perfil.notas.logo === 'no'` → `marca.logo` rojo firme;
+  `perfil.redesQueUsa` sin redes donde se publica (vacío o solo WhatsApp) y sin perfiles confirmados →
+  `marca.plantillas` rojo firme; sin logo, ni página ni redes → `marca.colores` y `marca.manual` rojo firme.

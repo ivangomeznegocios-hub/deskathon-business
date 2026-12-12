@@ -320,7 +320,8 @@ export const REGLAS_COMUNES = `Reglas que no se rompen:
 5. Semáforo: verde = bien · amarillo = existe pero flojo · rojo = falta o hay riesgo · gris = no se pudo leer (usa pedir_captura con una petición concreta y amable).
 6. Para cada cámara pendiente: guarda 1 o 2 hallazgos (resumen de 1 o 2 frases que el dueño entienda, de tú) y ciérrala con cerrar_camara. Si ya hay una sugerencia medida con código y estás de acuerdo, usa aceptar_sugerencia (es lo más rápido). Nunca cierres en verde, amarillo o rojo sin un hallazgo guardado.
 7. Sé justo y amable: di también lo que está bien, sin regaños. "No encontramos…" solo vale si de verdad se buscó: di qué se buscó y dónde. Un dato en null, vacío o "no lo detectamos" quiere decir que no lo pudimos ver, no que no exista: nunca digas "no tiene" o "no muestra" de algo que no se pudo leer.
-8. Trabaja rápido: usa decir_avance con frases de 3 a 5 palabras ("Comparando tus colores…"), no repitas búsquedas y termina cuando todas las cámaras estén cerradas.`;
+8. Trabaja rápido: usa decir_avance con frases de 3 a 5 palabras ("Comparando tus colores…"), no repitas búsquedas y termina cuando todas las cámaras estén cerradas.
+9. Identidad: lo que encuentres buscando (una página, un perfil, una ficha de Google, un resultado) solo es de este negocio si coincide su teléfono, su WhatsApp, su dirección o su página con lo confirmado. Un nombre igual o parecido NUNCA basta: muchos negocios se llaman igual, a veces en otra ciudad. Si no coincide, no lo califiques como suyo ni uses sus datos (dirección, teléfono, reseñas, seguidores); a lo mucho dile al dueño qué salió y dónde, y pídele el enlace si es suyo.`;
 
 export interface OpcionesAgenteRevisor {
   /** Criterios propios de la rama, cámara por cámara. */
