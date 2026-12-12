@@ -11,6 +11,9 @@ import { plataforma } from '../plataforma';
 import { avanceEquipo, hayEquipo } from './avance';
 import '../estilos/fijos.css';
 
+/** Dentro de Deska el panel se llama HormigIA (Deska no admite nombres que se lean como el suyo); en la web, DeskANT. */
+const MARCA = plataforma.nombre === 'deska' ? 'HormigIA' : 'DeskANT';
+
 export function Barra({ amplio }: { amplio: boolean }) {
   const estado = useEstado();
   const v = useVista();
@@ -30,11 +33,11 @@ export function Barra({ amplio }: { amplio: boolean }) {
 
   return (
     <header className={`barra ${estado ? 'barra--negocio' : ''}`}>
-      <div className="barra__marca" title="DeskANT · de Punto Empresarios Club">
+      <div className="barra__marca" title={`${MARCA} · de Punto Empresarios Club`}>
         <MarcaPixel />
         {(amplio || !estado) && (
           <span className="barra__marca-texto">
-            DeskANT
+            {MARCA}
             {!estado && <small> · de Punto Empresarios Club</small>}
           </span>
         )}

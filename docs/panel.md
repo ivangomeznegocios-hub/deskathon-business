@@ -107,6 +107,18 @@ Deska, reglas de lo prohibido, ícono, vista previa, recorrido, barrido).
 
 ### Publicarlo en la comunidad de Deska
 
-Publicar es por invitación: se pide en https://deska.dev/panels/apply. Al enviarlo, Deska pide de 1 a 5
-capturas en `screenshots/` (png/jpg/webp, 320–4096 px, máx. 2 MB c/u) y que pase en tema claro y oscuro.
-Cada versión nueva sube `version` en `web/panel-base/panel.json`.
+Reglas vigentes (https://deska.dev/docs/panel-publishing, consultadas el 12 dic 2026): cualquier cuenta con
+sesión en Deska puede enviar un panel, sin invitación. Deska revisa cada versión antes de hacerla pública (los
+paneles con `embeds`, como este, siempre pasan por revisión) y no dice cuánto tarda.
+
+1. Carga la carpeta `panel/` en **Build a panel → Load a folder** y revisa que se vea bien en tema claro y oscuro.
+2. La carpeta ya trae de 1 a 5 capturas en `screenshots/` (png/jpg/webp, de 320 a 4,096 px por lado, máx. 2 MB
+   cada una; se muestran en orden de nombre). Viven en `web/panel-base/screenshots/` y la compilación las copia.
+3. En **Loaded folders**, toca **Submit…** (o **Submit for review** en la página de la carpeta), escribe qué
+   cambió (hasta 1,000 caracteres), revisa versión, autor, permisos, sitios y capturas, y confirma.
+4. La respuesta aparece en **Your panels**. Una versión enviada ya no se puede cambiar: para corregir algo hay
+   que subir `version` en `web/panel-base/panel.json` (una versión rechazada también cuenta como usada).
+
+Para volver a tomar las capturas con la interfaz de hoy: `npm run build:panel` (demostración) y un recorrido con
+Playwright sobre `scripts/panel/vista-previa`; después hay que volver a compilar con `VITE_API`. Dentro de
+Deska la barra dice **HormigIA** (en la web, DeskANT): Deska no admite nombres que se lean como el suyo.
