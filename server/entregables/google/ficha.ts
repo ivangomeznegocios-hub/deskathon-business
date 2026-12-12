@@ -17,7 +17,7 @@ import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, truncar, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
-import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar } from '../redes/fichaPropia';
+import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar, yaSePidioLaFicha } from '../redes/fichaPropia';
 import { type DatosBase, categoriaGoogleSugerida, datosBase, normalizar, telefonoDelDueno, telefonosLeidos } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
@@ -325,27 +325,38 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     { tipo: 'pasos', titulo: tieneFicha ? 'Cómo actualizarla en Google' : 'Cómo crear tu ficha en Google', pasos },
   );
 
+  // H-46: a lo más UNA pregunta en la plática. Si la revisión ya le pidió su ficha (enlace o captura), no se le
+  // pregunta nada más: lo demás espera a su respuesta (los pendientes ya se ven en la ficha).
   const preguntas: NonNullable<ResultadoConstruccion['preguntas']> = [];
-  if (parecida) {
-    preguntas.push({
-      texto: `En Google Maps vi una ficha parecida (${describirFichaParecida(parecida)}), pero no coincide con tus datos. Si es tuya, pégame su enlace y la uso; si no, crea la tuya con lo que te dejé listo.`,
-      botones: [{ valor: 'despues', texto: 'No es mía / después' }],
-      pide: { tipo: 'dato', texto: 'Enlace de tu ficha de Google Maps (si ya tienes una)' },
-    });
-  }
-  if (telDueno && otrosTelefonos.length > 0) {
-    preguntas.push({
-      texto: `En ${unirListaEs(otrosTelefonos.map((t) => `${t.fuente} aparece ${t.mostrar}`))} y tú nos diste ${telDueno.mostrar}. ¿Cuál quieres que vean tus clientes en Google? Si contestas en los dos, dime «los dos».`,
-      botones: [{ valor: 'despues', texto: 'Lo veo después' }],
-      pide: { tipo: 'dato', texto: 'El teléfono que quieres en tu ficha de Google' },
-    });
-  }
-  if (faltantes.length > 0) {
-    preguntas.push({
-      texto: `Para dejar tu ficha de Google completa, ¿me pasas ${unirListaEs(faltantes)}? Si prefieres, lo vemos después.`,
-      botones: [{ valor: 'despues', texto: 'Lo vemos después' }],
-      pide: { tipo: 'dato', texto: `Escribe ${unirListaEs(faltantes)}` },
-    });
+  if (!yaSePidioLaFicha(ctx)) {
+    if (parecida) {
+      preguntas.push({
+        texto: `En Google Maps vi una ficha parecida (${describirFichaParecida(parecida)}), pero no coincide con tus datos. Si es tuya, pégame su enlace y la uso; si no, crea la tuya con lo que te dejé listo.`,
+        botones: [{ valor: 'despues', texto: 'No es mía / después' }],
+        pide: { tipo: 'dato', texto: 'Enlace de tu ficha de Google Maps (si ya tienes una)' },
+      });
+    } else {
+      const dosTelefonos = Boolean(telDueno && otrosTelefonos.length > 0);
+      const partes: string[] = [];
+      if (telDueno && dosTelefonos) {
+        partes.push(`En ${unirListaEs(otrosTelefonos.map((t) => `${t.fuente} aparece ${t.mostrar}`))} y tú nos diste ${telDueno.mostrar}. ¿Cuál quieres que vean tus clientes en Google? Si contestas en los dos, dime «los dos».`);
+      }
+      if (faltantes.length > 0) {
+        partes.push(
+          dosTelefonos
+            ? `Y si me pasas ${unirListaEs(faltantes)}, la dejo completa.`
+            : `Para dejar tu ficha de Google completa, ¿me pasas ${unirListaEs(faltantes)}? Si prefieres, lo vemos después.`,
+        );
+      }
+      if (partes.length > 0) {
+        const pide = [dosTelefonos ? 'el teléfono que quieres en Google' : null, ...faltantes].filter((x): x is string => Boolean(x));
+        preguntas.push({
+          texto: partes.join(' '),
+          botones: [{ valor: 'despues', texto: 'Lo vemos después' }],
+          pide: { tipo: 'dato', texto: `Escribe ${unirListaEs(pide)}` },
+        });
+      }
+    }
   }
 
   await ctx.avance('Tu ficha de Google está lista', 1);

@@ -105,16 +105,19 @@ function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
   };
 
   const variacion = VARIACIONES.find((v) => v.patron.test(instr));
+  let conservado = false;
   if (variacion) {
     paleta.primario = variacion.primario;
     paleta.secundario = variacion.secundario;
     if (variacion.acento) paleta.acento = variacion.acento;
   } else {
-    // Si el negocio ya usa un color propio, se respeta y la paleta se arma a su alrededor.
+    // Si el negocio ya usa un color propio (leído de SU página), se respeta y la paleta se arma a su alrededor.
+    // Se dice de dónde salió, sin suponer que sus clientes ya lo reconocen (H-38).
     const propio = ctx.version === 1 ? colorPropioDetectado(ctx) : null;
     if (propio) {
-      paleta.primario = { nombre: 'Tu color de siempre', hex: propio, uso: 'El color que tus clientes ya reconocen' };
-      paleta.secundario = { nombre: 'Tu color, profundo', hex: mezclarHex(propio, '#0B0B0F', 0.62), uso: 'Fondos firmes, encabezados y portadas' };
+      conservado = true;
+      paleta.primario = { nombre: 'Tu color actual', hex: propio, uso: 'El que ya usa tu página: lo conservamos' };
+      paleta.secundario = { nombre: 'Tono profundo', hex: mezclarHex(propio, '#0B0B0F', 0.62), uso: 'Tu color en oscuro: fondos firmes y encabezados' };
       paleta.texto = { ...paleta.texto, hex: mezclarHex(propio, '#0B0B0F', 0.86) };
     }
   }
@@ -139,7 +142,9 @@ function propuestaSimulada(ctx: ContextoConstruccion): PropuestaPaleta {
       muestraCuerpo: `Así se leen tus publicaciones, tu página y tus mensajes${nombre ? ` de ${nombre}` : ''}, también en el celular.`,
     },
     estiloVisual: giro.estiloVisual,
-    porque: `${g.primario.nombre === paleta.primario.nombre ? `El ${paleta.primario.nombre.toLowerCase()} le da carácter` : 'Tu color principal le da carácter'} y el ${paleta.secundario.nombre.toLowerCase()} lo hace serio cuando hace falta. ${titulos} para títulos con personalidad y ${cuerpo} para leer cómodo en el celular.`,
+    porque: conservado
+      ? `Conservamos el color que ya usa tu página y lo acompañamos con un tono más profundo para fondos y encabezados. ${titulos} para títulos con personalidad y ${cuerpo} para leer cómodo en el celular.`
+      : `${variacion ? 'El color que pediste' : `El ${paleta.primario.nombre.toLowerCase()}`} le da carácter y el ${paleta.secundario.nombre.toLowerCase()} lo hace serio cuando hace falta. ${titulos} para títulos con personalidad y ${cuerpo} para leer cómodo en el celular.`,
   };
 }
 
@@ -150,10 +155,13 @@ function estiloConGiro(estilo: string, giro: Giro): string {
   return `${giro.etiqueta.toLowerCase()} · ${limpio}`;
 }
 
+/** Frases que presentan un color como del dueño ("tu color de siempre", "el que ya reconocen"): solo valen si se leyó. */
+const AFIRMA_COLOR_PROPIO = /de siempre|ya (te )?reconoc|ya (lo |la |los |las )?usas?\b|ya conocen|que ya tienes|tu color actual|tus colores actuales/i;
+
 /** Revisa lo que propuso la IA campo por campo; lo que no sirva se toma del respaldo. */
-function sanearPropuesta(dato: PropuestaPaleta, respaldo: PropuestaPaleta): PropuestaPaleta {
+function sanearPropuesta(dato: PropuestaPaleta, respaldo: PropuestaPaleta, hayColoresSuyos = true): PropuestaPaleta {
   const texto = (t: string | undefined, min: number, max: number, r: string) =>
-    typeof t === 'string' && t.trim().length >= min && !PROHIBIDAS.test(t) ? recortarFrase(t, max) : r;
+    typeof t === 'string' && t.trim().length >= min && !PROHIBIDAS.test(t) && (hayColoresSuyos || !AFIRMA_COLOR_PROPIO.test(t)) ? recortarFrase(t, max) : r;
   const color = (c: ColorNombrado | undefined, r: ColorNombrado): ColorNombrado => {
     const hex = normalizarHex(c?.hex, '');
     if (!hex) return r;
@@ -453,7 +461,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     `Catálogo para TEXTOS (nombre exacto): ${FAMILIAS_CUERPO.join(', ')}.`,
     'La paleta debe tener carácter y sentirse de ESTE giro: evita la combinación genérica de azul marino con gris salvo que el negocio lo pida. Primario con color de verdad (no gris), secundario oscuro y firme pero con su propio tono (azul, verde, vino, café…: que no se confunda con el texto casi negro), acento que contraste con el primario, fondo claro y limpio, texto casi negro con buen contraste. Dos tipografías distintas que combinen: una con personalidad para títulos y otra muy legible para textos.',
     `Referencia para el giro "${giro.etiqueta}" (puedes mejorarla, no copiarla a ciegas): primario ${ref.primario.nombre} ${ref.primario.hex}, secundario ${ref.secundario.nombre} ${ref.secundario.hex}, acento ${ref.acento.nombre} ${ref.acento.hex}, fondo ${ref.fondo.hex}, texto ${ref.texto.hex}; letras ${giro.tipografias.titulos} + ${giro.tipografias.cuerpo}.`,
-    'Si se detectaron colores en su página o en su marca actual, respeta el color principal que ya usan y arma la paleta a su alrededor.',
+    'Si en los datos vienen "Colores que ya usa en su página actual", respeta el color principal que ya usa y arma la paleta a su alrededor. Si no viene ninguno, todo es propuesta nueva: nunca digas que un color es "suyo", "de siempre" o "que sus clientes ya reconocen".',
     'muestraTitulo: el eslogan si ya existe, o una frase corta que diría el negocio (sin inventar datos).',
     partesInstruccion(ctx.instruccion).deCalidad && ctx.kit.origen !== 'detectada'
       ? 'Si una nota de la revisión de calidad pide volver a "los colores o letras confirmados de la marca", no la sigas: esa marca es la provisional que esta paleta reemplaza. Parte de tu propuesta anterior y aplica las demás notas (contraste, nombres, usos).'
@@ -476,7 +484,7 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
       etiqueta: 'construir:paleta',
       simulado: respaldo,
     });
-    dato = sinRegresarAlKit(sanearPropuesta(r.dato, respaldo), ctx);
+    dato = sinRegresarAlKit(sanearPropuesta(r.dato, respaldo, coloresDetectados(ctx).length > 0), ctx);
   } catch {
     dato = respaldo;
     sinIA = true;

@@ -309,12 +309,7 @@ export const construirTablaCorrecciones: Constructora = async (ctx) => {
       archivos: [archivo],
       miniatura,
       salidas: { descargar: true, conectar: 'no' },
-      preguntas: [
-        {
-          texto: 'Si ya tienes perfiles o ficha en Google, pégame aquí los enlaces o una captura y comparo tus datos uno por uno.',
-          botones: [{ valor: 'despues', texto: 'Después te los paso' }],
-        },
-      ],
+      // H-46: sin pregunta propia; la revisión ya le pide sus perfiles y su ficha si hacen falta.
       inspeccion: {
         rubrica:
           'Sin lecturas públicas, no debe inventar errores ni teléfonos. Debe presentar una tabla limpia con los datos confirmados.',

@@ -278,6 +278,14 @@ export function conFichaPropia(fn: Constructora): Constructora {
   return async (ctx) => fn(contextoConFichaPropia(ctx));
 }
 
+/**
+ * true si la revisión ya le pidió al dueño algo de su ficha (el enlace o una captura). Entonces las constructoras no
+ * vuelven a preguntar lo mismo con otras palabras en la plática de Visibilidad (H-46): esperan su respuesta.
+ */
+export function yaSePidioLaFicha(ctx: ContextoConstruccion): boolean {
+  return ctx.camaras.some((c) => (c.clave === 'visibilidad.ficha' || c.clave === 'visibilidad.resenas') && Boolean(c.necesita));
+}
+
 /** La ficha parecida que llegó y no se pudo confirmar (solo para avisarle al dueño). */
 export function fichaSinConfirmar(ctx: ContextoConstruccion): LecturaFichaGoogle | null {
   const f = (ctx.lecturas as Record<string, unknown>)[CLAVE_FICHA_SIN_CONFIRMAR];

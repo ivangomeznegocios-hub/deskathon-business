@@ -11,10 +11,10 @@ import { iaSimulada } from '../ia/simulador';
 import type { IA, OpcionesJuicio, Veredicto } from '../ia/tipos';
 import type { ContextoConstruccion, EntornoTrabajo, ResultadoConstruccion, Trabajo } from '../tipos';
 import { herramientaDecir } from './comun';
-import { turnoHormiga } from './hormiga';
+import { respondioSobreFicha, turnoHormiga } from './hormiga';
 import { RUBRICAS, datosConfirmados, fichaGoogleAjena, inspeccionar, lineaMarca, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
-import { armarEntradaResumen, cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, tuSinInventar } from './resumen';
+import { armarEntradaResumen, cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, temasParaAsesorPorRegla, tuSinInventar } from './resumen';
 
 beforeAll(() => {
   process.env.IA_SILENCIO = '1';
@@ -198,6 +198,11 @@ describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
     ({ m, id } = await conPregunta('Lo dejo para después'));
     await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(iaSimulada));
     expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')).toBeUndefined();
+    // "No sé" tampoco: se le dice que no pasa nada, sin regaño.
+    ({ m, id } = await conPregunta('No sé'));
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(iaSimulada));
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')).toBeUndefined();
+    expect(m.hilo(id, 'visibilidad').at(-1)?.texto).toContain('No te preocupes');
     // Con IA que contesta sin usar volver_a_revisar: igual se vuelve a revisar.
     ({ m, id } = await conPregunta('no es mía, la mía todavía no existe'));
     const ia: IA = {
@@ -209,6 +214,30 @@ describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
     };
     await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(ia));
     expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual(cuatro);
+  });
+
+  it('pedido de C2: la respuesta sobre la ficha se lee igual que en la revisión', () => {
+    const msj = (id: string, autor: 'dueno' | 'visibilidad', texto: string) => ({ id, hilo: 'visibilidad', autor, texto, adjuntos: [], camaraId: null, botones: [], creado: '2026-12-11T21:00:00Z' }) as unknown as Parameters<typeof respondioSobreFicha>[1];
+    const sola = msj('p', 'visibilidad', 'Si la ficha "Dulce Lupita" (4.6 ★) es tuya, pásame su enlace de Google Maps y la reviso; si no es tuya, dime y te ayudamos a crear la tuya.');
+    const conVinetas = msj('p', 'visibilidad', 'Dos cosas:\n• ¿Abres los domingos?\n• Si la ficha "Dulce Lupita" es tuya, pásame su enlace de Google Maps y la reviso; si no, dime.');
+    const lee = (pregunta: ReturnType<typeof msj>, ...textos: string[]) => {
+      const hilo = [pregunta, ...textos.map((t, i) => msj('d' + i, 'dueno', t))];
+      return respondioSobreFicha(hilo, hilo.at(-1)!);
+    };
+    expect(lee(sola, 'Sí')).toBe('si');
+    expect(lee(sola, 'esa soy yo')).toBe('si');
+    expect(lee(sola, 'No')).toBe('no');
+    expect(lee(sola, 'no la conozco')).toBe('no');
+    expect(lee(sola, 'No sé')).toBe('no_se');
+    expect(lee(sola, 'No puedo ahorita')).toBeNull();
+    expect(lee(sola, 'https://maps.app.goo.gl/abc123 es esta')).toBeNull();
+    // Un "sí" o "no" suelto ya no cuenta si no fue lo primero que contestó, o si la pregunta venía con otras.
+    expect(lee(sola, '¿Cuál ficha?', 'Sí')).toBeNull();
+    expect(lee(sola, '¿Cuál ficha?', 'Esa no es mía')).toBe('no');
+    expect(lee(conVinetas, 'No')).toBeNull();
+    expect(lee(conVinetas, 'No es mía')).toBe('no');
+    // Sin la pregunta de la ficha, nada.
+    expect(lee(msj('p', 'visibilidad', '¿Abres los domingos?'), 'No')).toBeNull();
   });
 
   it('sin llave: "ya no" a "¿Hoy pagas anuncios?" queda como "antes"', async () => {
@@ -466,6 +495,42 @@ describe('cierre del resumen', () => {
     expect(sinPorDondeEmpezar(vacio)).not.toContain('ya usó');
     const usado = { ...estado, entregables: estado.entregables.map((e) => ({ ...e, descargado: true })) } as EstadoNegocio;
     expect(sinPorDondeEmpezar(usado)).toBe('(ya usó todo lo que le dejamos listo)');
+  });
+
+  it('pedido del coordinador: "Esto lo ve un asesor" trae, por regla, los temas que aplican aunque no los haya mencionado', async () => {
+    const negocio = { id: 'n', nombre: 'Dulce Lupita', perfil: {} } as never;
+    const base = { vista: [{ tipo: 'sitio', titulo: 'Tu página', url: '/s/borrador/e1', alto: 620 }], archivos: [], miniaturaUrl: null, publicadoUrl: null, descargado: false, versiones: [{ numero: 1, creadoEn: '', comentarioDueno: null }], actualizadoEn: '', version: 1, salidas: { descargar: false, conectar: 'publicar' } };
+    const pagina = (estado: string, extra: object = {}) => ({ ...base, id: 'e1', camaraId: 'c1', hormiga: 'infraestructura', tipo: 'landing', titulo: 'Tu página', estado, ...extra });
+    const registro = (semaforo: string | null) => ({ id: 'c9', clave: 'marca.registro', hormiga: 'marca', estado: semaforo ? 'semaforo' : 'por_revisar', semaforo });
+    const armar = (entregables: object[], camaras: object[], extra: object = {}) => ({ entregables, camaras, asesor: [], mensajes: [], ...extra }) as unknown as EstadoNegocio;
+    const temas = (e: EstadoNegocio, n = negocio) => temasParaAsesorPorRegla(n, e).map((t) => t.tema);
+    // Página publicada, marca sin verde y cotizador sin precios: los tres.
+    expect(temas(armar([pagina('publicado', { publicadoUrl: '/s/dulce-lupita' })], [registro('amarillo')]))).toEqual([
+      'Aviso de privacidad de tu página',
+      'Registro de tu marca ante el IMPI',
+      'Cómo cobrar y facturar los pedidos que te lleguen',
+    ]);
+    // Página que todavía espera su visto bueno: sin aviso de privacidad (no está en internet ni aprobada).
+    expect(temas(armar([pagina('listo')], [registro('verde')]))).toEqual(['Cómo cobrar y facturar los pedidos que te lleguen']);
+    // Con precios (en sus productos o dichos en el mini-chat de Infraestructura), o si pidió quitar el cotizador: sin el de cobrar.
+    const conPrecios = { id: 'n', nombre: 'Dulce Lupita', perfil: { productos: [{ nombre: 'Pastel de boda', precio: '$1,800', fuente: 'dueño' }] } } as never;
+    expect(temas(armar([pagina('aprobado')], [registro('verde')]), conPrecios)).toEqual(['Aviso de privacidad de tu página']);
+    const dichos = armar([pagina('listo')], [], { mensajes: [{ hilo: 'infraestructura', autor: 'dueno', texto: 'El de 3 pisos cuesta 2500 pesos' }] });
+    expect(temas(dichos)).toEqual([]);
+    const sinCotizador = pagina('listo', { version: 2, versiones: [{ numero: 1, creadoEn: '', comentarioDueno: null }, { numero: 2, creadoEn: '', comentarioDueno: 'Quita el cotizador, mejor solo WhatsApp' }] });
+    expect(temas(armar([sinCotizador], []))).toEqual([]);
+    // Sin página ni cámara de registro, nada; y un tema parecido que ya anotó la IA no se repite.
+    expect(temas(armar([], []))).toEqual([]);
+    expect(temas(armar([], [registro(null)], { asesor: [{ id: 'a', tema: 'Registro de marca', nota: 'Preguntó cómo registrarla.' }] }))).toEqual([]);
+    // En el cierre (sin llave) se anotan una sola vez, aunque el resumen se pida dos veces.
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'marca');
+    await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(iaSimulada));
+    await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(iaSimulada));
+    const asesor = (await m.nucleo.leerEstado(id)).asesor;
+    expect(asesor.map((a) => a.tema)).toEqual(['Registro de tu marca ante el IMPI']);
+    expect(revisarTexto(asesor.map((a) => a.tema + '. ' + a.nota).join(' '))).toBeNull();
   });
 
   it('B3: en el resumen, las estrellas de una ficha ajena no se comparan como suyas', () => {

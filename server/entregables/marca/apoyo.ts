@@ -185,9 +185,16 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   if (direccion) lineas.push(`Dirección confirmada: ${direccion}`);
   if (horario) lineas.push(`Horario confirmado: ${horario}`);
   if (n.whatsapp) lineas.push(`WhatsApp confirmado: sí`);
-  const estiloVisual = p.marca?.estiloVisual || ctx.kit.estiloVisual;
+  const marcaVigente = p.marca ?? ctx.kit;
+  const estiloVisual = marcaVigente?.estiloVisual || ctx.kit.estiloVisual;
   if (estiloVisual) {
-    lineas.push(`Estilo visual preferido: ${estiloVisual}`);
+    // Solo es "preferido" si salió de su marca actual o si el dueño ya lo aprobó; si no, es nuestra propuesta.
+    const origen = marcaVigente?.origen;
+    lineas.push(
+      origen === 'detectada' || origen === 'aprobada'
+        ? `Estilo visual que ya usa o aprobó el dueño: ${estiloVisual}`
+        : `Estilo visual de nuestra propuesta anterior (no lo pidió el dueño): ${estiloVisual}`,
+    );
   }
   if (p.productos && p.productos.length > 0) {
     const prodTxt = p.productos
@@ -205,10 +212,13 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   const google = fichaGoogleConfirmada(ctx) ? ctx.lecturas.google : undefined;
   if (google?.categoria) lineas.push(`Categoría en Google: ${google.categoria}`);
   if (google?.descripcion) lineas.push(`Descripción en Google: ${google.descripcion}`);
-  const sitio = ctx.lecturas.sitio;
+  const sitio = ctx.activos.some((a) => a.tipo === 'sitio' && a.confirmado === 'si') ? ctx.lecturas.sitio : undefined;
   if (sitio?.titulo) lineas.push(`Título de su página actual: ${sitio.titulo}`);
-  if (sitio?.colores && sitio.colores.length > 0) {
-    lineas.push(`Colores detectados en su página actual: ${sitio.colores.slice(0, 6).join(', ')}`);
+  const detectados = coloresDetectados(ctx);
+  if (detectados.length > 0) {
+    lineas.push(`Colores que ya usa en su página actual (leídos, no propuestos): ${detectados.slice(0, 6).join(', ')}`);
+  } else {
+    lineas.push('Colores actuales del negocio: NINGUNO leído (no hay página ni logo con colores). No digas que un color es "suyo", "de siempre" o "que sus clientes ya reconocen": todo es propuesta nueva.');
   }
 
   if (ctx.hallazgos.length > 0) {
@@ -249,19 +259,25 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   return lineas.join('\n');
 }
 
+/**
+ * Colores que el negocio YA usa: los que se leyeron de su página y los de su marca detectada (origen `detectada`,
+ * que también sale de su página). Nunca los de una marca que propusimos nosotros (`propuesta`), la que el dueño
+ * aprobó de lo que propusimos (`aprobada`) ni la neutra del sistema: esos no son "sus colores de siempre" (H-38).
+ */
 export function coloresDetectados(ctx: ContextoConstruccion): string[] {
   const encontrados: string[] = [];
-  const sitioColores = ctx.lecturas.sitio?.colores ?? [];
-  for (const c of sitioColores) {
+  const agregar = (c: string | null | undefined) => {
     const n = normalizarHex(c, '');
     if (n && !encontrados.includes(n)) encontrados.push(n);
-  }
-  if (ctx.negocio.perfil?.marca && ctx.negocio.perfil.marca.origen !== 'neutra') {
-    const m = ctx.negocio.perfil.marca.colores;
-    for (const c of [m.primario, m.secundario, m.acento, m.fondo, m.texto]) {
-      const n = normalizarHex(c, '');
-      if (n && !encontrados.includes(n)) encontrados.push(n);
-    }
+  };
+  // Solo la página que el dueño confirmó como suya (la lectura vieja de una página que ya no es suya no cuenta).
+  const sitio = ctx.lecturas.sitio;
+  const paginaSuya = ctx.activos.some((a) => a.tipo === 'sitio' && a.confirmado === 'si');
+  if (sitio && sitio.abre !== false && paginaSuya) for (const c of sitio.colores ?? []) agregar(c);
+  for (const marca of [ctx.negocio.perfil?.marca, ctx.kit]) {
+    if (marca?.origen !== 'detectada') continue;
+    const m = marca.colores;
+    for (const c of [m.primario, m.secundario, m.acento, m.fondo, m.texto]) agregar(c);
   }
   return encontrados;
 }

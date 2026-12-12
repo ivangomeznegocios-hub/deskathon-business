@@ -102,4 +102,38 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
     expect(JSON.stringify(c.anuncios)).not.toContain('…');
     expect(google!.texto).toMatch(/[.!]$/);
   }, 120_000);
+
+  it('Con nombre y descripción muy largos: ningún texto cortado con "…" y el nombre nunca a medias', async () => {
+    const nombre = 'Pastelería y Repostería Fina Doña Chela de Puebla';
+    const arnes = crearArnes({
+      carpeta: 'F2-test-largos',
+      negocio: {
+        nombre,
+        frase: 'Hago pasteles de tres leches y para fiestas, bodas, bautizos, primeras comuniones y graduaciones en Puebla',
+        giro: null,
+        tipo: null,
+        cliente: null,
+        ciudad: 'Puebla',
+        whatsapp: '2221234567',
+        perfil: {
+          queVende: 'Pasteles de tres leches y para fiestas, bodas, bautizos, primeras comuniones y graduaciones hechos a mano',
+          productos: [
+            { nombre: 'Pastel de tres leches con fresas naturales y crema batida casera', descripcion: 'De medio kilo a cinco kilos, decorado a mano con fruta de temporada', fuente: 'dueno' },
+            { nombre: 'Gelatinas artísticas para mesas de postres de eventos grandes', descripcion: null, fuente: 'dueno' },
+          ],
+        },
+      } as never,
+    });
+    const todas = { ...CONSTRUCTORAS_REDES, ...CONSTRUCTORAS_GOOGLE, ...CONSTRUCTORAS_PUBLICIDAD };
+    for (const [tipo, fn] of Object.entries(todas)) {
+      const res = await fn!(arnes.contextoConstruccion(tipo as never, {}));
+      const texto = JSON.stringify({ vista: res.vista, contenido: res.contenido });
+      expect(texto, tipo).not.toContain('…');
+      if (tipo === 'semana1') {
+        const titulos = (res.contenido as { publicaciones: { tituloImagen: string }[] }).publicaciones.map((p) => p.tituloImagen);
+        expect(titulos[0]).toBe(`Somos ${nombre}`);
+        expect(titulos).toContain('Pastel de tres leches');
+      }
+    }
+  }, 180_000);
 });

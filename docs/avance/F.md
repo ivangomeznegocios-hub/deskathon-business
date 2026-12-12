@@ -1,5 +1,19 @@
 # Carril F · avance
-Actualizado: 21:25 (F5)
+Actualizado: 21:33 (F5)
+
+## F5 · 21:33 · nada cortado con "…"
+- **Perfiles e historias con IA real** (Dulce Lupita): 6 s y 21 s, bien escritos y sin datos inventados; la portada
+  ya dice "Pasteles de boda y eventos en Puebla" (no repite el nombre). El consejo para grabar se metía a hablar de
+  teléfonos distintos y salía cortado con "…": ahora solo habla de cómo grabar (instrucción + filtro). `historias.ts`.
+- **Ningún texto de F se corta con "…"** (se veía roto en lo que el dueño copia y en las imágenes): `recortarFrase`
+  ahora se queda con frases completas y, si no, corta en palabra sin dejar nada colgando; el "…" solo queda para
+  citar una reseña o un horario largo (`recortarConPuntos`). También en búsquedas y la tarjeta del QR.
+  El nombre del negocio nunca se corta ("Somos Pastelería y Repostería Fina Doña Chela de Puebla" sale entero: la
+  plantilla achica la letra) y un producto largo se corta en un punto natural ("Pastel de tres leches con fresas
+  naturales…" → "Pastel de tres leches", `cortarNatural` en `negocio.ts`). Si la IA se pasa en lo grande de la
+  imagen, va el armado por código en vez de cortarlo.
+- Prueba nueva: las 12 constructoras con un negocio de nombre y descripción muy largos, sin ningún "…"
+  (`segunda-vuelta.test.ts`). Tipos limpios y 30/30 pruebas en verde.
 
 ## F5 · 21:25 · corrida con IA real
 - **Semana 1, ficha, reseñas, QR, búsquedas y anuncios con IA real** en Dulce Lupita (muchos datos) y Bici Clínica

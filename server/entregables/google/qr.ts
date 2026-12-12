@@ -668,13 +668,7 @@ async function entregarSinFicha(ctx: ContextoConstruccion, dato: DatoQr, falloIA
     archivos: [archTxt],
     miniatura,
     salidas: { descargar: true, conectar: 'no' },
-    preguntas: [
-      {
-        texto: 'Cuando tengas tu ficha de Google, pégame aquí tu enlace para pedir opiniones (o el de tu ficha en Google Maps) y te hago el QR y la tarjeta para imprimir.',
-        botones: [{ valor: 'despues', texto: 'Te lo paso después' }],
-        pide: { tipo: 'dato', texto: 'Tu enlace para pedir opiniones en Google (o el de tu ficha de Maps)' },
-      },
-    ],
+    // H-46: sin pregunta propia en la plática; la de la ficha ya lo cubre y los pasos de arriba dicen cómo pasarlo.
     inspeccion: {
       rubrica:
         'Sin ficha de Google confirmada como suya NO debe haber código QR ni enlace a otro lugar (ni a una ficha parecida ni a una búsqueda de su nombre): mensaje cálido con el marcador para su enlace, pasos claros para sacar su enlace de "Pedir opiniones", sin ofrecer descuentos a cambio de reseñas. Español de México de tú, sin tecnicismos.',

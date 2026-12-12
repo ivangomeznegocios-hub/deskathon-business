@@ -1,5 +1,5 @@
 # Coordinador · avance
-Actualizado: 21:12
+Actualizado: 21:38
 
 ## Ya funciona (probado)
 - **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,
@@ -123,3 +123,12 @@ marca y la semana 1, que son imprescindibles. Ahora (`shared/reglas.ts`):
 - El recorrido de prueba (`pruebas/recorrido.ts`) ya no omite logo, manual y plantillas, y elige un logo antes de aprobar.
 - El dueño eligió **quedarse con Neon para la entrega**; está iniciando sesión para reclamar la base.
 - Se cerró la aplicación de ChatGPT del dueño (seguía por detrás con 800 MB); el compromiso de memoria bajó de 91 % a 82 %.
+
+## Cuarta publicación (21:36) y base de datos reclamada
+- **Base de datos:** la de Neon quedó reclamada a las 21:21 en la organización "Punto Empresarios" (plan gratuito, 0.5 GB, sin caducidad). La dirección de conexión no cambió; producción siguió contestando. Existe otra base vacía ("deskapp") que creó la integración de Vercel con variables `STORAGE_*`: no se usa.
+- **Recorridos en producción con la versión de las 21:11:** 21:12 (403 s, 25 cámaras, 21 hallazgos, 0 sin evidencia, 24 → 99) y 21:25 (320 s, 24 cámaras, 23 hallazgos, 0 sin evidencia, 8 → 98, Publicidad no entra "primero los cimientos"). La Gerenta ya no se queda "trabajando" tras el cierre.
+- **Error mío corregido:** el recorrido decía "sí, es mío" a las cuentas reales que la Gerenta encontraba para el negocio inventado; la página de prueba quedó pública con el Facebook y el Instagram de otro negocio. Retiré las 4 páginas de prueba (`publicado` quedó en 0 y luego 2 con el ejemplo limpio) y el recorrido ahora contesta "no, es otro" con IA de verdad (`--confirmar=si` para forzar).
+- **Alertas repetidas:** el resumen traía 5 alertas del mismo Instagram. Núcleo: una sola por sitio para `cuenta_ajena` y `datos_distintos` (`pruebas/alertas.test.ts`).
+- **Cuentas:** "Claude Code" e "Igv" son la misma suscripción (mismos porcentajes y misma recarga). Gasto real ~15 % de sesión por agente y hora. Reparto desde las 21:30: B3 en Club; D4 y F5 en Igv/Claude Code (se les acaba hacia las 23:15; recarga 01:29); E3 nuevo en Equipo. H y C2 en pausa hasta ~01:30. A3 y E2 terminaron.
+- **Publicación 21:36:** tipos limpios en todo el proyecto, `pruebas/` 16/16, salud bien, panel recompilado y validado (631 KB). Recorrido de comprobación en `tmp/coordinador/recorrido-prod-2137.log`.
+- **Pendiente con Iván:** cargar `panel/` en Deska, probar con un negocio real, enlace del asesor.

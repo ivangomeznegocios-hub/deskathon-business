@@ -217,6 +217,43 @@ export function cierrePorReglas(estado: EstadoNegocio): string {
   return frases.join(' ');
 }
 
+/* ───────────── "Esto lo ve un asesor", por regla ───────────── */
+
+/** ¿Dio precios? En sus productos o escritos en el mini-chat de Infraestructura (como los lee su página). */
+function dioPrecios(negocio: FilaNegocio, estado: EstadoNegocio): boolean {
+  if ((negocio.perfil?.productos ?? []).some((p) => p.precio?.trim())) return true;
+  return estado.mensajes.some((m) => m.hilo === 'infraestructura' && m.autor === 'dueno' && /\$\s*[0-9]+|[0-9]+\s*(?:pesos|mxn)/i.test(m.texto));
+}
+
+/**
+ * Temas para "Esto lo ve un asesor" aunque el dueño no los haya mencionado (por regla, sin IA y solo si aplican): el
+ * aviso de privacidad de su página aprobada o publicada (es un texto general), el registro de su marca si no quedó en
+ * verde y, si su página recibe solicitudes con el cotizador y no hay precios, cómo cobrarlas y facturarlas. Sin consejo
+ * ni promesas: el tema y por qué lo ve un asesor. Si ya hay un tema parecido anotado, no se repite.
+ */
+export function temasParaAsesorPorRegla(negocio: FilaNegocio, estado: EstadoNegocio): { tema: string; nota: string }[] {
+  const temas: { tema: string; nota: string }[] = [];
+  const anotado = (re: RegExp) => estado.asesor.some((a) => re.test(a.tema));
+  const paginas = estado.entregables.filter((e) => e.tipo === 'landing' && e.estado !== 'descartado' && conAlgoQueUsar(e));
+  if (paginas.some((e) => e.estado === 'aprobado' || publicado(e)) && !anotado(/privacidad/i)) {
+    temas.push({ tema: 'Aviso de privacidad de tu página', nota: 'Es un texto general; conviene que un asesor lo revise con los datos de tu negocio.' });
+  }
+  const registro = estado.camaras.find((c) => c.clave === 'marca.registro');
+  if (registro && registro.semaforo !== 'verde' && !anotado(/registr|impi/i)) {
+    temas.push({ tema: 'Registro de tu marca ante el IMPI', nota: 'Es un trámite legal: lo ve contigo un asesor de Punto Empresarios.' });
+  }
+  // El cotizador va en la página salvo que el dueño haya pedido quitarlo (como lo lee la página) u omitido su cámara.
+  const sinCotizador = (e: Entregable) => e.versiones.some((v) => v.numero === e.version && /quita.*cotizador|sin.*cotizador/i.test(v.comentarioDueno ?? ''));
+  const omitido = estado.camaras.some((c) => c.clave === 'infra.cotizador' && c.estado === 'omitido');
+  if (!omitido && paginas.some((e) => util(e) && !sinCotizador(e)) && !dioPrecios(negocio, estado) && !anotado(/cobr|factur/i)) {
+    temas.push({
+      tema: 'Cómo cobrar y facturar los pedidos que te lleguen',
+      nota: 'Tu página recibe solicitudes con el cotizador y todavía no tiene precios; cobrarlas y facturarlas lo ve contigo un asesor.',
+    });
+  }
+  return temas;
+}
+
 /** "Tú" en la comparación: una cifra que no viene de lo que medimos se cambia por "Sin dato". */
 export function tuSinInventar(tu: string, datos: string): string {
   const cifras = tu.match(/\d[\d.,]*/g) ?? [];
@@ -233,6 +270,8 @@ export async function cerrarResumen(deps: Deps, trabajo: Trabajo, entorno: Entor
   if (!negocio) return;
   const [estado, lecturas] = await Promise.all([nucleo.leerEstado(id), nucleo.leerLecturas(id).catch(() => ({}) as Lecturas)]);
   const contacto = contactoAsesor();
+  // "Esto lo ve un asesor": los temas que aplican aunque no los haya mencionado (el núcleo no repite un tema).
+  for (const t of temasParaAsesorPorRegla(negocio, estado)) await nucleo.anotarParaAsesor(id, t).catch(() => undefined);
   const fuentes = new Set<string>();
   const propios = new Set(estado.activos.map((a) => normalizarUrl(a.url)).filter(Boolean) as string[]);
   const datosDueno = delDueno(lecturas, estado, negocio);

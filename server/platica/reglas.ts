@@ -304,7 +304,7 @@ export function esParaDespues(valorBoton: string | null, texto: string): boolean
 /** Preguntas donde "No sé" es una respuesta que se guarda (no es omitir). */
 const CON_NO_SE: ClavePendiente[] = ['pagina', 'marca_registrada', 'contrasenas'];
 /** "No sé" escrito, sin más. */
-const SOLO_NO_SE = /^(?:no s[eé]|no lo s[eé]|ni idea|no estoy segur[oa]|qui[eé]n sabe|no tengo idea|no me acuerdo)[.!,]*$/i;
+export const SOLO_NO_SE = /^(?:no s[eé]|no lo s[eé]|ni idea|no estoy segur[oa]|qui[eé]n sabe|no tengo idea|no me acuerdo)[.!,]*$/i;
 
 /**
  * Lee la respuesta a una pregunta. `valorBoton` es lo que va después de "clave:" en el botón, o null si el

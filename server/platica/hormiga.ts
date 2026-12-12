@@ -27,7 +27,7 @@ import {
 } from './comun';
 import { PREGUNTA_FICHA } from '../hormigas/lecturas';
 import { enlacesEnTexto, plano, revisarDatos, siNo, textoSospechoso } from './datos';
-import { FUERA_DE_ALCANCE, datosDePaso, esParaDespues, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
+import { FUERA_DE_ALCANCE, SOLO_NO_SE, datosDePaso, esParaDespues, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
 
 /** Las cámaras de Visibilidad que comparten la pregunta "¿es tuya esta ficha de Google?" (pedido de C2). */
 const CAMARAS_FICHA = ['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos'];
@@ -356,24 +356,30 @@ export function respuestaDeRevisora(hilo: MensajeVisible[], m: MensajeVisible): 
 }
 
 /**
- * ¿Contestó la pregunta de Visibilidad "Si la ficha … es tuya, pásame su enlace de Google Maps y la reviso; si no es
- * tuya, dime…" sin pegar enlace? La revisión lee su respuesta del hilo (C2, `respuestaSobreFicha`); aquí solo hay que
- * volver a revisar. Cuenta lo primero que contestó después de la pregunta, o un "es mía" / "no es mía" dicho después.
- * 'si' | 'no' | 'otra' (contestó otra cosa), o null si no aplica (no hubo pregunta, pegó un enlace o lo deja para después).
+ * ¿Contestó, sin pegar enlace, la pregunta de Visibilidad "Si la ficha … es tuya, pásame su enlace de Google Maps y la
+ * reviso; si no es tuya, dime…"? La revisión lee su respuesta del hilo (C2, `respuestaSobreFicha` en
+ * server/hormigas/lecturas.ts) y aquí solo hay que volver a revisar. Lee igual que ella, para no decirle al dueño algo que
+ * la revisión no va a hacer: "es mía" / "no es mía" cuentan siempre; un "sí" o "no" suelto, solo si es lo primero que
+ * contestó y la pregunta venía sola (sin viñetas). 'no_se' si contestó "No sé" a la primera; null si no aplica.
  */
-export function respondioSobreFicha(hilo: MensajeVisible[], m: MensajeVisible): 'si' | 'no' | 'otra' | null {
+export function respondioSobreFicha(hilo: MensajeVisible[], m: MensajeVisible): 'si' | 'no' | 'no_se' | null {
+  if (m.autor !== 'dueno' || !m.texto.trim() || enlacesEnTexto(m.texto).length) return null;
   const i = hilo.findIndex((x) => x.id === m.id);
   const antes = hilo.slice(0, i < 0 ? hilo.length : i);
   let k = antes.length - 1;
   while (k >= 0 && !(antes[k].autor !== 'dueno' && antes[k].texto.includes(PREGUNTA_FICHA))) k--;
-  if (k < 0 || !m.texto.trim()) return null;
-  if (enlacesEnTexto(m.texto).length || esParaDespues(botonDe(m, hilo), m.texto)) return null;
-  const t = plano(m.texto);
-  const explicito = /\b(?:es|son) (?:mia|mias|nuestra|nuestras|la mia|la nuestra)\b|\bno la conozco\b|\besa soy yo\b|\bsomos nosotros\b/.test(t);
+  if (k < 0) return null;
   const primera = !antes.slice(k + 1).some((x) => x.autor === 'dueno' && x.texto.trim());
-  if (!primera && !explicito) return null;
-  if (/\b(?:no|nop|nel|ninguna|ninguno)\b/.test(t)) return 'no';
-  return explicito || siNo(m.texto) === 'si' ? 'si' : 'otra';
+  const suelta = primera && !antes[k].texto.includes('•');
+  const t = plano(m.texto);
+  const noExplicito =
+    /\bno (es|son) (mia|mias|mio|mios|nuestra|nuestras|nuestro|de nosotros|la mia|mi ficha|mi negocio)\b|\bno la conozco\b|\bninguna (es|son) (mia|mias|nuestra)\b|\besa no es (mia|nuestra|la mia)\b/.test(t);
+  const noSuelto = /^(no|nop|nope|nel|ninguna|ninguno)( (gracias|ninguna|ninguno|es|son|tengo|tengo ficha))?$/.test(t);
+  if (noExplicito || (suelta && noSuelto)) return 'no';
+  const siExplicito = !/\bno\b/.test(t) && /\b(es|son) (mia|mias|nuestra|nuestras|la mia|la nuestra|mi negocio)\b|\besa soy yo\b|\bsomos nosotros\b/.test(t);
+  const siSuelto = /^(si|sip|claro|correcto|exacto|asi es|esa es|si es|si es esa|si esa es|si claro)( (gracias|claro))?$/.test(t);
+  if (siExplicito || (suelta && siSuelto)) return 'si';
+  return primera && SOLO_NO_SE.test(m.texto.trim()) ? 'no_se' : null;
 }
 
 async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo: MensajeVisible[], nuevos: MensajeVisible[], usar: Usar): Promise<string> {
@@ -396,6 +402,8 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
     await usar('volver_a_revisar', { camaras: [respuesta.camara] }).catch(() => undefined);
     camara = camaras.find((c) => c.clave === respuesta.camara) ?? camara;
     texto = '¡Gracias! Ya lo anoté y lo reviso de nuevo con eso.';
+  } else if (sobreFicha === 'no_se') {
+    texto = 'No te preocupes. Si después la reconoces, pásame su enlace de Google Maps y la reviso.';
   } else if (sobreFicha) {
     // Contestó si la ficha parecida es suya: la revisión lee su respuesta del hilo; aquí solo se vuelve a revisar.
     const claves = CAMARAS_FICHA.filter((k) => camaras.some((c) => c.clave === k));
@@ -404,9 +412,7 @@ async function guionHormiga(deps: Deps, negocioId: string, rama: ClaveRama, hilo
     texto =
       sobreFicha === 'no'
         ? 'Gracias por decirme. Entonces esa no la tomo como tuya, y te ayudamos a tener la tuya; el resultado aparece en su ficha en un momento.'
-        : sobreFicha === 'si'
-          ? '¡Gracias! Entonces la reviso como tuya; el resultado aparece en su ficha en un momento.'
-          : '¡Gracias! Lo reviso de nuevo con lo que me dices; el resultado aparece en su ficha en un momento.';
+        : '¡Gracias! Entonces la reviso como tuya; el resultado aparece en su ficha en un momento.';
   } else if (esParaDespues(null, ultimo.texto)) {
     texto = '¡Va! Lo dejamos para después. Cuando quieras, aquí estoy.';
   } else if (adjuntos.length && camara?.necesita) {
@@ -488,7 +494,8 @@ export async function turnoHormiga(deps: Deps, trabajo: Trabajo, entorno: Entorn
     entorno.bitacora(`platica:${rama}: ${r.paro} · ${r.uso.modelo} · US$${r.uso.dolares} · ${Math.round(r.uso.ms / 1000)} s`);
     // Si contestó si la ficha parecida es suya y la IA no volvió a revisar, se hace aquí (la revisión lee su respuesta).
     const ultimo = nuevos.at(-1);
-    if (rama === 'visibilidad' && ultimo && respondioSobreFicha(hilo, ultimo) && !revisadas.has('visibilidad.ficha')) {
+    const sobreFicha = rama === 'visibilidad' && ultimo ? respondioSobreFicha(hilo, ultimo) : null;
+    if ((sobreFicha === 'si' || sobreFicha === 'no') && !revisadas.has('visibilidad.ficha')) {
       const claves = CAMARAS_FICHA.filter((k) => estado.camaras.some((c) => c.clave === k));
       if (claves.length) await deps.orquesta.solicitarRevision(id, rama, { camaras: claves, capturas: [] }).catch(() => undefined);
     }

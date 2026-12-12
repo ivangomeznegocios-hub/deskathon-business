@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, unirListaEs } from '../redes/comun';
-import { enlacesMapsDelDueno, fichaSinConfirmar } from '../redes/fichaPropia';
+import { enlacesMapsDelDueno, fichaSinConfirmar, yaSePidioLaFicha } from '../redes/fichaPropia';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { type DatosBase, datosBase, fechaHumana, loQueRecibio, normalizar, telefonoDelDueno } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
@@ -238,13 +238,17 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
       archivos: [archivo],
       miniatura,
       salidas: { descargar: true, conectar: 'no' },
-      preguntas: [
-        {
-          texto: 'Si ya tienes reseñas en Google y no las pude ver, mándame una captura y te escribo una respuesta para cada una.',
-          botones: [{ valor: 'despues', texto: 'Aún no tengo / después' }],
-          pide: { tipo: 'captura', texto: 'Captura de tus reseñas en Google Maps (si ya tienes)' },
-        },
-      ],
+      // H-46: sin ficha confirmada, la pregunta por la ficha (de la revisión o de "Tu ficha de Google") ya lo cubre.
+      preguntas:
+        (ctx.lecturas.google?.totalResenas ?? 0) > 0 && !yaSePidioLaFicha(ctx)
+          ? [
+              {
+                texto: 'Tu ficha tiene reseñas que no pude leer. Si me mandas una captura, te escribo una respuesta para cada una.',
+                botones: [{ valor: 'despues', texto: 'Después' }],
+                pide: { tipo: 'captura', texto: 'Captura de tus reseñas en Google Maps' },
+              },
+            ]
+          : undefined,
       inspeccion: {
         rubrica: 'Sin reseñas reales leídas NO debe inventar reseñas ni autores: lo dice con honestidad, deja respuestas modelo marcadas como tales y explica cómo conseguir las primeras.',
       },
