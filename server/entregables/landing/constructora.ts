@@ -31,7 +31,7 @@ import {
   type TipoCotizador,
   type VarianteLanding,
 } from './esquema';
-import { kitParaPagina, paletaPagina } from './estilo';
+import { estiloPedidoPorElDueno, kitParaPagina, paletaPagina } from './estilo';
 import { fotosLibres, giroParaFotos, medidasImagen, ordenarFotosDelNegocio, type OpcionesFotosLibres } from './fotos-libres';
 import { esEstiloImagenes, estiloDelComentario, estiloDeOpcion, idOpcionEstilo, ilustracionSvg, pideOtrasFotos, soloPideSusFotos, svgParaArchivo } from './imagenes';
 import { fotoParaPagina } from './reducir';
@@ -1527,6 +1527,15 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const sinFotosParaElEstilo = estiloFinal === 'fotos' && fotosNegocio.length === 0 && ambiente.length === 0;
   if (sinFotosParaElEstilo) estiloFinal = 'ilustraciones';
   contenido.estiloImagenes = estiloFinal;
+  // El estilo que pidió el dueño al rehacer ("más oscura", "más elegante"): se guarda para conservarlo al volver a dibujar.
+  {
+    const previo = (ctx.anterior?.contenido ?? null) as Partial<ContenidoLanding> | null;
+    const pedidoEstilo = estiloPedidoPorElDueno(ctx.instruccion || ctx.anterior?.comentarioDueno || '');
+    const tema = pedidoEstilo.tema ?? previo?.tema;
+    const familia = pedidoEstilo.estilo ?? previo?.estilo;
+    if (tema) contenido.tema = tema;
+    if (familia) contenido.estilo = familia;
+  }
   // Solo cuenta como elegido por el dueño si él lo pidió y se pudo cumplir (si pidió fotos y no hubo, sigue automático).
   if (plan.pedido !== null && plan.pedido === estiloFinal) contenido.estiloElegido = true;
   else delete contenido.estiloElegido;
@@ -1555,7 +1564,7 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
     conTope(estiloFinal === 'fotos' ? leerFoto(fotosNegocio[0]?.url) : Promise.resolve(null), 5000, null),
   ]);
 
-  const colores = paletaPagina(kitPagina);
+  const colores = paletaPagina(kitPagina, contenido.tema);
   // El giro que dio el dueño manda ("Tienda de guitarras" es música aunque su frase diga "accesorios").
   const giroTexto = [ctx.negocio.giro, ctx.negocio.frase, datos.queVende];
   const giroArte = giroDe(...giroTexto).clave;

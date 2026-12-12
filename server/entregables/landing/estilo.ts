@@ -56,6 +56,36 @@ export function estiloDe(variante: VarianteLanding): FormaEstilo {
   }
 }
 
+/** La composición de una familia pedida por el dueño ("más elegante" → empresa), sin cambiar de qué trata la página. */
+export function formaDeEstilo(estilo: EstiloLanding): FormaEstilo {
+  const variante: Record<EstiloLanding, VarianteLanding> = {
+    calido: 'local_alimentos',
+    creativo: 'a_pedido',
+    empresa: 'servicios_b2b',
+    industrial: 'manufactura',
+    tienda: 'tienda_online',
+    oficio: 'general',
+  };
+  return estiloDe(variante[estilo] ?? 'general');
+}
+
+/**
+ * Qué estilo pidió el dueño al rehacer, por sus palabras. Solo familias cuya composición no depende de tener
+ * productos con foto (lista o arco), para que cualquier página se vea completa.
+ */
+export function estiloPedidoPorElDueno(comentario: string | null | undefined): { tema?: 'claro' | 'oscuro'; estilo?: EstiloLanding } {
+  const t = normalizar(comentario ?? '');
+  if (!t.trim()) return {};
+  const r: { tema?: 'claro' | 'oscuro'; estilo?: EstiloLanding } = {};
+  if (/\boscur|\bnegr[oa]s?\b|\bdark\b|modo noche|nocturn/.test(t)) r.tema = 'oscuro';
+  else if (/\bmas clar[oa]\b|\bfondo (?:clar|blanc)o\b|\bblanc[oa]\b|luminos/.test(t)) r.tema = 'claro';
+  if (/elegan|sobri[oa]|\bseri[oa]\b|formal|\blujo|premium|sofistic|corporativ/.test(t)) r.estilo = 'empresa';
+  else if (/industrial|robust|\brud[oa]\b/.test(t)) r.estilo = 'industrial';
+  else if (/calid[oa]|artesanal|caser[oa]|acogedor|alegre|divertid/.test(t)) r.estilo = 'calido';
+  else if (/sencill|\bsimple\b|minimal/.test(t)) r.estilo = 'oficio';
+  return r;
+}
+
 /* ═══════════════════════════ Marca neutra → paleta del giro ═══════════════════════════ */
 
 interface PaletaGiro {
@@ -187,10 +217,11 @@ export interface PaletaPagina {
   textoBotonSobreProfundo: string;
 }
 
-export function paletaPagina(kit: KitMarca): PaletaPagina {
+export function paletaPagina(kit: KitMarca, tema: 'claro' | 'oscuro' = 'claro'): PaletaPagina {
   const marca = validarColorHex(kit.colores.primario, '#1F5F8B');
   const par = parBotonContraste(marca);
   const acento = validarColorHex(kit.colores.acento, '#E08A1E');
+  if (tema === 'oscuro') return paletaOscura(marca, acento);
   const fondoKit = validarColorHex(kit.colores.fondo, '#FBFAF7');
   // Siempre fondo claro: si el kit trae un fondo oscuro, se usa una versión clara de su tono.
   const fondo = luminancia(fondoKit) < 0.6 ? mezclarHex(fondoKit, '#FFFFFF', 0.06) : fondoKit;
@@ -232,6 +263,47 @@ export function paletaPagina(kit: KitMarca): PaletaPagina {
     acentoSobreProfundo,
     botonSobreProfundo,
     textoBotonSobreProfundo,
+  };
+}
+
+/**
+ * La misma marca sobre fondo oscuro (el dueño pidió "más oscura"): fondo casi negro teñido con su color, tarjetas
+ * un poco más claras, letras claras y bandas con su color profundo. Todo con contraste comprobado.
+ */
+function paletaOscura(marca: string, acento: string): PaletaPagina {
+  let fondo = mezclarHex(marca, '#0B0C10', 0.1);
+  for (let i = 0; i < 8 && ratioContraste('#FFFFFF', fondo) < 14; i++) fondo = mezclarHex(fondo, '#050608', 0.8);
+  const superficie = mezclarHex('#FFFFFF', fondo, 0.075);
+  const texto = asegurarContraste('#F6F2EC', superficie, 9);
+  const textoSuave = asegurarContraste(mezclarHex(texto, fondo, 0.72), superficie, 5);
+  // El botón: entre su color y su acento, el que más se distinga del fondo oscuro.
+  const candidatos = [parBotonContraste(marca).fondo, parBotonContraste(acento).fondo].sort((a, b) => ratioContraste(b, fondo) - ratioContraste(a, fondo));
+  const boton = parBotonContraste(asegurarContraste(candidatos[0], fondo, 3.2));
+  // Bandas (héroe de empresa, cierre, pie): su color llevado a la sombra, distinto del fondo de la página.
+  let profundo = mezclarHex(marca, '#0A0B10', 0.42);
+  for (let i = 0; i < 8 && ratioContraste('#FFFFFF', profundo) < 7.5; i++) profundo = mezclarHex(profundo, '#05060A', 0.85);
+  const botonSobreProfundo = [boton.fondo, parBotonContraste(acento).fondo].sort((a, b) => ratioContraste(b, profundo) - ratioContraste(a, profundo))[0];
+  return {
+    marca,
+    boton: boton.fondo,
+    sobreBoton: boton.texto,
+    acento,
+    acentoTexto: asegurarContraste(acento, superficie, 4.6),
+    marcaTexto: asegurarContraste(marca, superficie, 4.6),
+    fondo,
+    superficie,
+    texto,
+    textoSuave,
+    tinte: mezclarHex(marca, fondo, 0.16),
+    tinteAcento: mezclarHex(acento, fondo, 0.16),
+    borde: mezclarHex(texto, fondo, 0.16),
+    bordeMarca: mezclarHex(marca, fondo, 0.5),
+    profundo,
+    sobreProfundo: '#FFFFFF',
+    sobreProfundoSuave: asegurarContraste(mezclarHex('#FFFFFF', profundo, 0.78), profundo, 5.5),
+    acentoSobreProfundo: asegurarContraste(acento, profundo, 4.6),
+    botonSobreProfundo,
+    textoBotonSobreProfundo: parBotonContraste(botonSobreProfundo).texto,
   };
 }
 

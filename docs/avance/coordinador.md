@@ -1,5 +1,10 @@
 # Coordinador · avance
-Actualizado: sábado 08:50
+Actualizado: sábado 09:01
+
+## Sábado 09:00 · la página cambia de estilo cuando el dueño lo pide (publicado 09:00)
+- Al rehacer la página, "más oscura", "más elegante", "más sencilla", "más cálida" o "industrial" ya cambian de verdad el fondo y la composición (`estiloPedidoPorElDueno`, `paletaOscura` y `formaDeEstilo` en `server/entregables/landing/estilo.ts`). Lo pedido se guarda en el contenido (`tema`, `estilo`) y se conserva en las siguientes versiones.
+- Antes de publicar: tipos de todo el proyecto sin errores, `server/entregables/landing` 159 de 159 y `pruebas/` 39 de 39. Capturas clara y oscura en `tmp/coordinador/landing-estilo/`. `/api/salud` en verde después de publicar.
+- No probado con IA real en producción (solo con el arnés en local). Pendiente menor que ya existía: el botón verde "Enviar por WhatsApp" queda en contraste 4.31 (tema claro y oscuro).
 
 ## Sábado 08:25–08:50 · lo que el dueño encontró probando (publicado 08:36 y 08:44)
 - **«Hazlo de nuevo» entregaba lo mismo.** Causa: el pedido sí llegaba al servidor (`trabajo.datos.instruccion`), pero varias

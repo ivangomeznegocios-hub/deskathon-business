@@ -16,7 +16,7 @@
 import type { FilaNegocio, KitMarca } from '../../tipos';
 import { contenidoAInformes } from './cotizador';
 import type { ContenidoLanding, IconoBloque, VarianteLanding } from './esquema';
-import { estiloDe, icono, iconoDeRed, kitParaPagina, paletaPagina, type FormaEstilo, type NombreIcono } from './estilo';
+import { estiloDe, formaDeEstilo, icono, iconoDeRed, kitParaPagina, paletaPagina, type FormaEstilo, type NombreIcono } from './estilo';
 import { giroDe } from '../../render/giros';
 import { iconoSvg } from '../../render/iconos';
 import { estiloDeContenido, fotosParaProductos, ilustracionSvg, repartirImagenes } from './imagenes';
@@ -260,8 +260,9 @@ export function dibujarLanding(
   const ciudad = limpiarCiudad(negocio.ciudad);
 
   const kit = kitParaPagina(kitOriginal, `${negocio.giro ?? ''} ${negocio.frase ?? ''}`);
-  const c = paletaPagina(kit);
-  const forma: FormaEstilo = estiloDe(contenido.variante);
+  const c = paletaPagina(kit, contenido.tema);
+  const forma: FormaEstilo = contenido.estilo ? formaDeEstilo(contenido.estilo) : estiloDe(contenido.variante);
+  const claseTema = contenido.tema === 'oscuro' ? ' tema-oscuro' : '';
   const fuentes = resolverFuentesMarca(kit.tipografias.titulos, kit.tipografias.cuerpo);
 
   // En el archivo descargable las rutas propias se vuelven absolutas (si conocemos la dirección pública).
@@ -1016,7 +1017,7 @@ export function dibujarLanding(
 ${cssFuentes}
 :root{
   --marca:${c.marca};--boton:${c.boton};--sobre-boton:${c.sobreBoton};--acento:${c.acento};--acento-texto:${c.acentoTexto};
-  --marca-texto:${c.marcaTexto};--fondo:${c.fondo};--superficie:#FFFFFF;--texto:${c.texto};--suave:${c.textoSuave};
+  --marca-texto:${c.marcaTexto};--fondo:${c.fondo};--superficie:${c.superficie};--texto:${c.texto};--suave:${c.textoSuave};
   --tinte:${c.tinte};--tinte-acento:${c.tinteAcento};--borde:${c.borde};--borde-marca:${c.bordeMarca};
   --profundo:${c.profundo};--sobre-profundo:${c.sobreProfundo};--sobre-profundo-suave:${c.sobreProfundoSuave};
   --r:${forma.radio}px;--rb:${forma.radioBoton}px;--rc:${forma.radioChip}px;
@@ -1260,6 +1261,8 @@ ${
 .entrada:focus{border-color:var(--boton);background:var(--superficie);outline:none;box-shadow:0 0 0 3px ${hexARgba(c.boton, 0.2)}}
 .cotizador-resumen{background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r);padding:20px 18px;box-shadow:var(--sombra);display:flex;flex-direction:column;gap:14px;align-self:start}
 .resumen-titulo{font-size:14px;font-weight:700;color:var(--suave);text-transform:uppercase;letter-spacing:.08em}
+body.tema-oscuro .burbuja{background:#F4F0EA;border-color:#DDD6CC}
+body.tema-oscuro{--sombra:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.45)}
 .burbuja{position:relative;background:var(--fondo);border:1px solid var(--borde);border-radius:16px 16px 16px 4px;padding:14px 16px 26px;font-size:15px;line-height:1.55;color:#111B21}
 .burbuja--wa{background:#E7FFDB;border-color:#C9EFB5;border-radius:16px 16px 4px 16px}
 .burbuja-texto{white-space:pre-wrap;overflow-wrap:anywhere;color:#111B21}
@@ -1570,7 +1573,7 @@ body.solo-cotizador{background:transparent}
 .solo-firma{text-align:center;font-size:12.5px;color:var(--texto-suave,#6b7280);padding:0 16px 14px}
 .solo-firma a{color:inherit}</style>
 </head>
-<body class="estilo-${forma.estilo} solo-cotizador">
+<body class="estilo-${forma.estilo}${claseTema} solo-cotizador">
   ${borrador ? '<div class="cinta" role="status">Vista previa de tu cotizador · Funciona en tu página en cuanto publiques</div>' : ''}
   <main id="contenido-principal">${cuerpoSolo}</main>
   ${urlCanonicoSeguro ? `<p class="solo-firma">Cotizador de <a href="${escaparAtributo(urlCanonicoSeguro.replace(/\/cotizador$/, ''))}" target="_blank" rel="noopener">${escaparHtml(nombreNegocio)}</a></p>` : ''}
@@ -1606,7 +1609,7 @@ body.solo-cotizador{background:transparent}
   <script>document.documentElement.className += ' js';</script>
   <style>${css}</style>
 </head>
-<body class="estilo-${forma.estilo}">
+<body class="estilo-${forma.estilo}${claseTema}">
   <a class="saltar" href="#contenido-principal">Ir al contenido</a>
   ${borrador ? '<div class="cinta" role="status">Vista previa: aún no publicada · Solo tú la puedes ver hasta que confirmes</div>' : ''}
   ${encabezadoHtml}

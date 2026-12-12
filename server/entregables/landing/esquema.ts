@@ -241,6 +241,10 @@ export interface ContenidoLanding {
   /** true si el dueño aún no le pone nombre y `nombre` es provisional (lo que vende). */
   nombreProvisional?: boolean;
   variante: VarianteLanding;
+  /** Lo que el dueño pidió para el estilo al rehacer ("más oscura"): se guarda para conservarlo. Sin él, clara. */
+  tema?: 'claro' | 'oscuro';
+  /** Familia de composición que pidió ("más elegante" → empresa). Sin ella, la que toca por su giro. */
+  estilo?: 'calido' | 'creativo' | 'oficio' | 'empresa' | 'industrial' | 'tienda';
   seo: { titulo: string; descripcion: string };
   heroe: {
     etiqueta: string | null;
