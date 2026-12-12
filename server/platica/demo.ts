@@ -56,11 +56,15 @@ async function main() {
   let segundos = await turno();
   mostrar();
   console.log(`   (${segundos.toFixed(1)} s)`);
+  // DEMO_RESPUESTAS="No tengo nada|A domicilio en Puebla|…": el dueño contesta escribiendo, en ese orden.
+  const respuestas = (process.env.DEMO_RESPUESTAS ?? '').split('|').map((x) => x.trim()).filter(Boolean);
   for (let i = 0; i < 12; i++) {
     const negocio = await m.nucleo.leerNegocio(id);
     if (negocio?.etapa !== 'platica') break;
     const ultimo = m.hilo(id, 'gerenta').at(-1)!;
-    if (ultimo.tarjetas.length) {
+    if (!ultimo.tarjetas.length && respuestas.length) {
+      m.dueno(id, 'gerenta', respuestas.shift()!);
+    } else if (ultimo.tarjetas.length) {
       const respuesta = process.env.DEMO_TARJETAS === 'no' ? 'no' : 'si';
       for (const t of ultimo.tarjetas) m.confirmar(id, t.activoId, respuesta);
       console.log(`   DUEÑO: (${respuesta === 'si' ? 'Sí, es el mío' : 'No, es otro'} en ${ultimo.tarjetas.length} tarjeta(s))`);

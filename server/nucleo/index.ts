@@ -462,6 +462,39 @@ export async function refDeArchivo(negocioId: string, id: string): Promise<Archi
   return f ? { id: f.id, nombre: f.nombre, mime: f.mime, peso: Number(f.peso), url: `/f/${f.id}/${encodeURIComponent(f.nombre)}` } : null;
 }
 
+/* ═══════════════════════════ Orden de los avisos de actividad ═══════════════════════════ */
+
+/*
+ * Los avisos de actividad ("Escribiendo tu resumen…") se lanzan sin esperar, así que uno viejo puede llegar a la
+ * base después de uno más nuevo, o después de que la hormiguita ya contestó, y se quedaría "trabajando" para
+ * siempre (pasó en producción: el aviso llegó 86 ms después del cierre del resumen). Cada aviso toma su número
+ * al pedirse; al guardarse, si ya se guardó algo posterior en ese hilo, se descarta.
+ */
+const ordenActividad = new Map<string, { pedido: number; aplicado: number }>();
+
+function turnoDeActividad(id: string, hilo: string): { pedido: number; aplicado: number } {
+  const clave = `${id}:${hilo}`;
+  let turno = ordenActividad.get(clave);
+  if (!turno) {
+    turno = { pedido: 0, aplicado: 0 };
+    ordenActividad.set(clave, turno);
+    if (ordenActividad.size > 2000) {
+      const primera = ordenActividad.keys().next().value;
+      if (primera !== undefined) ordenActividad.delete(primera);
+    }
+  }
+  return turno;
+}
+
+/**
+ * Para quien cambia el aviso de un hilo dentro de su propio cambio (lo apaga, lo fija o guarda el mensaje de la
+ * hormiguita): los avisos que se pidieron antes ya no cuentan.
+ */
+export function actividadFijada(id: string, hilo: string): void {
+  const turno = turnoDeActividad(id, hilo);
+  turno.aplicado = ++turno.pedido;
+}
+
 /* ═══════════════════════════ Altas y cambios que usan las rutas y la columna ═══════════════════════════ */
 
 export async function crearNegocio(e: { frase: string; enlaces?: string[] }): Promise<{ id: string; estado: EstadoNegocio }> {
@@ -690,6 +723,7 @@ export const nucleo: Nucleo = {
         camaraId: camara?.id ?? null,
         creadoEn: ahora(),
       };
+      actividadFijada(id, hilo); // su mensaje apaga el aviso: los avisos pedidos antes ya no cuentan
       m.emitir('mensaje.guardado', mensaje);
       m.recalcular();
       return mensaje;
@@ -697,7 +731,11 @@ export const nucleo: Nucleo = {
   },
 
   async actividad(id, hilo, texto) {
+    const turno = turnoDeActividad(id, hilo);
+    const mio = ++turno.pedido;
     await mutar(id, (m) => {
+      if (mio < turno.aplicado) return; // llegó tarde: ya se guardó algo más nuevo en este hilo
+      turno.aplicado = mio;
       if ((m.estado.actividad[hilo] ?? null) !== (texto ?? null)) m.emitir('hilo.actividad', { hilo, texto: texto ?? null });
     });
   },
@@ -787,6 +825,7 @@ export const nucleo: Nucleo = {
   async cerrarResumen(id, c) {
     await mutar(id, (m) => {
       m.emitir('resumen.listo', { texto: c.texto, contactoAsesor: c.contactoAsesor ?? null, generadoEn: ahora() });
+      actividadFijada(id, 'gerenta');
       if ((m.estado.actividad.gerenta ?? null) !== null) m.emitir('hilo.actividad', { hilo: 'gerenta', texto: null });
     });
   },

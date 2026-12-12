@@ -1,5 +1,5 @@
 # Coordinador · avance
-Actualizado: 18:08
+Actualizado: 20:45
 
 ## Ya funciona (probado)
 - **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,
@@ -106,3 +106,12 @@ marca y la semana 1, que son imprescindibles. Ahora (`shared/reglas.ts`):
 - **Base de datos (ojo):** la base instantánea de Neon, mientras no se reclame, tiene tope de **100 MB y 1 GB de transferencia** y caduca el lunes 14 dic ~17:40. Cada negocio completo pesa ~5.5 MB (a las 18:02 iban 13 MB con 1 negocio). Hay que reclamarla con una cuenta gratis de Neon (página de reclamo en `tmp/coordinador/db/.env`, `PUBLIC_POSTGRES_CLAIM_URL`) antes de que el dueño y los jueces prueben en serio. Usa la dirección con pooler (correcto).
 - **Agentes a las 18:03 (7 vivos):** C (T-7), H (T-14), B3 (T-21) en Club · A3 (T-18), E2 (T-16) en Equipo · D3 (T-22), F4 (T-24) en OpenCode con la API. B2, D2, F2 se detuvieron por el límite de 5 horas (cuentas Igv y Claude Code, se rellenan 19:10); F3 se cortó cuando se cerró todo sin querer.
 - **Regla para publicar:** solo el coordinador, y solo después de tipos de todo el proyecto + pruebas en verde (un carril a media edición rompe la compilación del paquete).
+
+## Bloqueo de la máquina y reparto nuevo (viernes 20:45)
+
+- **Qué pasó:** a las 18:08 la máquina (7.3 GB) se trabó por falta de memoria y se reinició de golpe a las 20:22 (evento 41 de Windows). Todos los agentes estuvieron parados 2 h 15 min. Deska los recuperó solos; los comandos en segundo plano del coordinador murieron (el recorrido sobre producción de las 18:05 quedó a medias en el segundo 188, sin errores hasta ahí).
+- **Candados nuevos (coordinador):** `scripts/turno.mjs` (turnos entre agentes), `npm run tipos:carril` con turno e incremental (una revisión a la vez; 24 s la primera, ~9 s las siguientes), vitest con `fileParallelism: false` y máximo dos corridas juntas (`scripts/turno-pruebas.mjs`), y `scripts/guardian-memoria.ps1` (cierra pruebas, tipos y compilaciones, y luego servidores de prueba, si la memoria se acaba; nunca a un agente; bitácora en `tmp/coordinador/guardian.log`). El coordinador lo relanza cada 30 min y esa es también su alarma para revisar.
+- **Reparto de cuentas (20:32):** C2 (T-25) en Igv · D4 (T-26) y F5 (T-27) en Claude Code · A3 (T-18) y E2 (T-16) en Equipo · B3 (T-21) y H (T-14) en Club. Ya nadie trabaja con la API (OpenCode): gastaba el mismo saldo que usa el producto. Club se rellena 21:18; Equipo y Comunidad a la 01:17.
+- **Hallazgo grave de identidad (visto en producción):** Visibilidad dio por suya una ficha de Google de otro negocio por puro parecido de nombre (`fichaCoincide`), y de ahí salieron un QR de reseñas ajeno, "reclama tu ficha" y una dirección de CDMX en la página. Encargado a C2 (causa), F5 y D4 (defensas) y H (caso de prueba). **No se vuelve a publicar un ejemplo para enseñar hasta que C2 lo cierre.**
+- **Arreglos de la columna:** el aviso de actividad que llegaba tarde ya no deja a la Gerenta "Escribiendo tu resumen…" después del cierre (`actividadFijada` en `server/nucleo`, prueba en `pruebas/actividad.test.ts`); `bajar()` convierte los `data:` sin red para la demostración dentro del panel.
+- **Base de datos:** sigue sin reclamarse (100 MB, caduca lunes 14 ~17:40). La página de inicio de sesión de Neon se abrió en el navegador de Deska; falta que el dueño entre.

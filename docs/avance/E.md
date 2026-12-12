@@ -66,9 +66,43 @@ Todos los P0 y el P1 funcionando, probados con el arnés y revisados visualmente
 ---
 
 # Segunda vuelta (E2)
-Actualizado: 17:40
+Actualizado: 20:45 · Todo lo de E2 compila y está en verde; el coordinador ya lo subió (4c14b46, 20:39). A medias: nada.
 
-## Ya funciona (antes → después)
+## Hecho de 17:40 a 20:45 (antes → después, y en qué archivo)
+- **La paleta ya no regresa a la marca neutra con IA real.** Antes: dentro del producto, Bici Clínica terminaba con
+  azul #1F3A5F y Plus Jakarta Sans en títulos y cuerpo: la Inspectora pedía "usa los colores que ya tiene confirmados
+  la marca" (eran los neutros del sistema) y la vuelta de corrección obedecía. Lo reproduje 2 veces con IA real.
+  Después: separo el pedido del dueño de las notas de calidad (`partesInstruccion` en `marca/apoyo.ts`); si la marca
+  todavía no es del negocio, la paleta ignora notas que piden volver a esos colores o letras y conserva su primera
+  propuesta (`sinRegresarAlKit` en `marca/paleta.ts`); títulos y cuerpo siempre con letras distintas. Verificado
+  dentro del producto (18:00): Verde Clínica #1A7A5E, Azul Talache #1C3550, Naranja Parche #F07C2A, Oswald + Nunito,
+  después de 6 notas de la Inspectora. Prueba en `marca/segunda-vuelta.test.ts`.
+- **Logo: la revisión de calidad ya no cambia las 3 propuestas.** Antes: al elegir una, la vuelta de corrección podía
+  inventar conceptos nuevos. Después: si el dueño ya eligió y no pidió nada distinto, se conservan las 3 y se dibuja
+  la elegida (`marca/logo.ts`). Verificado en el producto: elegí la b → versión 2 en 14 s con la b y los mismos 3
+  títulos; archivos a color, blanco e ícono en SVG y PNG, sin `<text>`.
+- **H-37 ("Vendo tamales ricos" salía como tacos).** Nuevo giro `antojitos` en `render/giros.ts` (tamales, tortas,
+  pozole, quesadillas, elotes, sopes, chilaquiles, enchiladas, flautas, barbacoa, mole, fonda, comida casera…);
+  `taqueria` queda solo para tacos, birria, pastor, suadero y carnitas. Arte propio en `recursos/arte/antojitos/01–04.jpg`
+  (tazón, patrón, campana con taza, tazón humeante: ningún taco). Voz que usa lo que vende (`marca/voz.ts`):
+  "Tamales con sabor de barrio", "Para el antojo, unos tamales", "Preparamos tamales con sazón de casa…".
+- **H-26, parte Marca (negocio sin nombre).** Paleta, textos y plantillas usan un nombre provisional con lo que vende
+  («Tamales ricos») y avisan: "Todavía no le pones nombre a tu negocio, así que mientras usé «Tamales ricos». En cuanto
+  me digas cómo se llama, toca "Hazlo de nuevo" y lo cambio en todo." El provisional nunca se guarda en el kit (sigue
+  vacío para que la Gerenta lo pida). Logo: pide el nombre (ya estaba). Manual: "Tu manual, en cuanto tenga nombre",
+  sin archivos. Registro: "Primero ponle nombre a tu negocio…" y `pasos-registro-impi.txt` sin "Tu negocio". Motor:
+  si no hay nombre ni logo, no dibuja firma (antes ponía "Tu negocio" en la esquina de cada pieza: `render/lienzo.ts`).
+- **Ficha de Google ajena (hallazgo grave del coordinador), parte Marca.** Si la ficha se encontró buscando y el dueño
+  no la confirmó, no se usan su opinión, horario, dirección, categoría ni descripción en paleta, textos, plantillas ni
+  en lo que se le manda a la IA; si la dirección, horario o teléfono del perfil son copia de esa ficha, también se
+  ignoran (`fichaGoogleConfirmada` y `datoPropio` en `marca/apoyo.ts`). Prueba en `marca/segunda-vuelta.test.ts`.
+- **Motor (lo usan D y F; mismas firmas).** `tipografia` v0: el dibujo de fondo se acomoda midiendo el texto y ya no
+  lo toca (la Inspectora lo había marcado). `cita` horizontal: el aro del dibujo ya no se corta en la orilla. Cuerpo
+  en blanco puro cuando el color primario da poco contraste. Tablero de paleta: nombres y usos se cortan sin partir
+  palabras ("…nunca blanc" ya no pasa). Botón de muestra según el canal real: "Escríbenos hoy" solo con WhatsApp,
+  "Visítanos" solo con dirección propia; si no, "Conócenos" (`marca/paleta.ts`, `render/plantillas.ts`, `render/lienzo.ts`).
+
+## Ya funciona (antes → después, hasta las 17:40)
 
 **Motor de plantillas (`server/render`, lo usan D y F; mismas firmas y nombres)**
 - Texto medido con las fuentes reales (opentype): títulos y cuerpo se ajustan por tamaño y renglones, nunca se
@@ -112,8 +146,11 @@ Actualizado: 17:40
 **Cómo probar**
 - `npx tsx server/entregables/marca/demo.ts` (3 negocios: Dulce Lupita, Bici Clínica, Textiles Ordaz) →
   `tmp/E2/marca/<negocio>/index.html`. Con IA real: `npx tsx --env-file=.env.local server/entregables/marca/demo.ts`.
-- `npx vitest run server/render server/entregables/marca` (29 pruebas en verde, incluye `segunda-vuelta.test.ts`
-  en las dos carpetas) · `npm run tipos:carril -- server/render server/entregables/marca` sin errores.
+- `npx vitest run server/render server/entregables/marca` (32 pruebas en verde, incluye `segunda-vuelta.test.ts`
+  en las dos carpetas: tamales sin nombre, ficha ajena y la paleta frente a la Inspectora) ·
+  `npm run tipos:carril -- server/render server/entregables/marca` sin errores (20:45).
+- Paleta frente a la Inspectora real (con llave, ~US$0.10): `npx tsx --env-file=.env.local tmp/E2/inspectora-paleta.ts`
+  (arma la paleta de Bici Clínica, la revisa la Inspectora de verdad, corrige y compara las dos versiones).
 - Hojas de contacto del motor: `npx tsx tmp/E2/matriz.ts <lupita|bici|ordaz> <plantilla|todas> --v=0,1,2 [--foto|--real] [--logo=archivo.svg]`.
 
 ## IA real (medido 17:35, Opus 5.5)
@@ -126,9 +163,21 @@ Actualizado: 17:40
 Por negocio, todo Marca: ~45 s y ~US$0.09. Topes: cada llamada termina a más tardar en 75–90 s y deja 60 s de
 margen antes de `ctx.limite`; si la IA no llega, se entrega la versión hecha con código y un aviso suave.
 
+**Dentro del producto (18:00, Bici Clínica, recorrido completo de 216 s sin caídas):** paleta 5.8 s + revisión de la
+Inspectora 15 s + corrección 9.4 s; logo (3 propuestas) 3.4 s; logo elegido, versión 2, ~14 s (11 s son de la
+Inspectora). Costo por entregable revisado: ~US$0.02 la paleta, ~US$0.05 la Inspectora, ~US$0.03 la corrección.
+La Inspectora (carril B) es lo que más pesa en tiempo y costo, no Marca.
+
 ## Falta / pendiente
-- Ver la ficha dentro del producto en 390×844 y 1100×720: el panel de vista previa no da capturas en este momento;
-  lo recorrí por el servidor (puerto 8786) y revisé los archivos que entrega.
+- **[coordinador]** `shared/catalogo.ts`: a `marca.textos` le falta `despuesDe: ['paleta']`. Si los textos terminan
+  antes que la paleta, la tarjeta del eslogan sale con la marca neutra (pasó en el recorrido de las 18:00). Pedido 20:34.
+- **[B2]** La Inspectora manda la marca neutra como "dato confirmado" (`server/platica/inspectora.ts:152`). De mi lado
+  ya está blindado; conviene arreglarlo allá para las demás constructoras. Pedido 20:34.
+- **[coordinador]** `pruebas/recorrido.ts` omite cámaras sin que el dueño lo pida (carrera del paso 1b) y con
+  `--aprobar` aprueba el logo sin elegir opción. Por eso en mis recorridos el manual y las plantillas no se armaron
+  dentro del producto; los revisé con el arnés y las pruebas. Pedido 20:34.
+- Ver la ficha dentro de la interfaz en 390×844 y 1100×720: el panel de vista previa no da capturas; lo recorrí por el
+  servidor (puerto 8786) y revisé los archivos que entrega.
 - El PDF del manual lo reviso por su vista PNG (mismo diseño); no hay programa para pasar PDF a imagen aquí.
 
 ## Decisiones (para D2, F2, A2 y coordinador)
@@ -144,3 +193,13 @@ margen antes de `ctx.limite`; si la IA no llega, se entrega la versión hecha co
 - `parTipograficoPorGiro` (misma firma) ahora sale de la tabla de giros (`server/render/giros.ts`).
 - Contenido guardado del logo: misma forma `{ pregunta, conceptos, elegida }`; `simbolo` ahora es un dibujo de
   `server/render/iconos.ts` (los símbolos viejos se traducen solos al rehacer).
+- (20:45) Giro nuevo `antojitos` en `server/render/giros.ts` (tamales, tortas, pozole, quesadillas…), con arte en
+  `recursos/arte/antojitos`. `taqueria` ahora es solo tacos y su etiqueta cambió a "Taquería". Si algún carril compara
+  por clave de giro, ya son dos claves distintas.
+- (20:45) En `server/entregables/marca/apoyo.ts`: `nombreReal(ctx)` da el nombre que dio el dueño o `null`;
+  `nombreNegocio(ctx)` da ese nombre o uno provisional con lo que vende («Tamales ricos»), solo para mostrar.
+  El kit guardado nunca lleva el provisional. `avisoSinNombre(ctx)` es el aviso de Marca (mismo tono que Redes).
+- (20:45) Motor: con `kit.nombre` vacío o "Tu negocio" y sin logo, las piezas salen sin firma (antes decían "Tu negocio").
+- (20:45) Al rehacer, todo lo que viene después de "Correcciones de la revisión de calidad" en la instrucción se toma
+  como notas de calidad, no como pedido del dueño (ese texto lo arma `server/orquesta/index.ts`). Si cambia, avísenme.
+- (20:45) Manual sin nombre del negocio: `contenido: null` y sin archivos (espera al logo, que es quien pide el nombre).

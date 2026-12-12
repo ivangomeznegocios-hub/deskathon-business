@@ -45,6 +45,7 @@ import {
   revisarTexto,
   temaParaAsesor,
   tipoDeUrl,
+  tratoConNombreDelNegocio,
   type ClavePendiente,
   type ParcheDatos,
   type Pendiente,
@@ -742,7 +743,7 @@ export async function turnoGerenta(deps: Deps, trabajo: Trabajo, entorno: Entorn
     if (registro.dichos.length === 0 && !registro.llamado) {
       // La IA terminó sin hablarle al dueño: se le dice su texto, o se sigue con las reglas.
       const texto = r.texto.trim();
-      if (texto && !revisarTexto(texto) && r.paro === 'fin') {
+      if (texto && !revisarTexto(texto) && !tratoConNombreDelNegocio(texto, negocio.nombre) && r.paro === 'fin') {
         await nucleo.decir(id, 'gerenta', { texto: texto.slice(0, 700) });
       } else {
         await respaldo(deps, estado, entorno, r.mensajes);

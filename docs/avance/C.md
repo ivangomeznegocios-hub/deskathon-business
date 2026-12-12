@@ -1,5 +1,15 @@
 # Carril C · avance
-Actualizado: 16:50
+Actualizado: 20:41 (C2 retoma el carril tras el reinicio)
+
+## C2 · 20:41 · estado al retomar
+- Lo que dejó el agente anterior (18:08) compila y pasa: `npm run tipos:carril -- server/hormigas server/herramientas`
+  limpio y `npx vitest run server/hormigas server/herramientas` 65/65. Cambios suyos sin publicar: H-33 (`haceCuanto`
+  en `server/herramientas/texto.ts` y frecuencia en `redes.ts`), H-13 (alerta de dominio ocupado aunque haya otro
+  libre, `infraestructura.ts`), H-36 (sin `countryCode` en la búsqueda de Maps, rescate de corridas vencidas y
+  registro del error del lector en `apify.ts`).
+- En curso (GRAVE, pedido del coordinador 20:31): una ficha de Google que solo se parece por nombre ya no se da por
+  suya. Archivos: `server/herramientas/apify.ts` (`fichaCoincide`), `server/hormigas/lecturas.ts` (`asegurarFicha`,
+  `completarPerfil`), `server/hormigas/visibilidad.ts`, `server/hormigas/marca.ts`.
 
 ## Ya funciona
 - **Las 5 revisoras están registradas** en `server/hormigas/index.ts` (`REVISORAS`): `marca`, `redes`,

@@ -17,9 +17,14 @@ la API con un guion).
   Costo de IA de toda la pasada: **US$3.22** (71 llamadas). Lecturas reales: Instagram, Facebook y Google Maps.
 - Re-pruebas con el código de las 17:40 (IA simulada, 17:41–17:46): negocio sin nombre, anuncios, paquete,
   recordatorio, orden de ataque y captura en una cámara gris.
+- 4.ª pasada (IA simulada, 20:28–20:45, código de las 18:07; la máquina se reinició entre las 18:07 y las 20:26):
+  "Tengo una pastelería en Puebla, se llama Pastelería Doña Chela. Hacemos pasteles de tres leches y para fiestas",
+  plática tocando la pantalla en celular, escaneo de las 24 fichas en celular y en panel, las 47 imágenes y archivos
+  revisados, página aprobada y publicada **en mi servidor local** (no en internet) y liga única.
 
-**Resumen (18:00): 0 GRAVES abiertos · 3 MEDIOS abiertos (H-37 solo pasa sin llave) · 12 DETALLES abiertos · 21 arreglados**
-(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-17, H-18, H-22, H-23, H-25, H-28, H-29, H-30, H-32)
+**Resumen (20:42): 0 GRAVES abiertos · 6 MEDIOS abiertos (H-37 solo pasa sin llave) · 13 DETALLES abiertos · 22 arreglados**
+(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-17, H-18, H-19, H-22, H-23, H-25, H-28, H-29, H-30, H-32)
+En total van 41 hallazgos (H-27 no se usó): 2 graves, 12 medios y 27 detalles.
 
 ---
 
@@ -44,6 +49,43 @@ Google y al compartir la liga). Evidencia: `tmp/H/landing3.html`. De quién es: 
   Evidencia: `tmp/H/p8-landing-borrador-390.png`, `tmp/H/p9-publica-390-menu.png`.
 
 ## MEDIOS
+
+### H-38 · [MEDIO] La paleta y el manual dicen "Tu color de siempre: el color que tus clientes ya reconocen" en un negocio que no tiene logo ni redes
+- Dónde: Marca → "Colores y tipografías" y "Manual de marca". 4.ª pasada, celular, IA simulada.
+- Pasos: 1. "Tengo una pastelería en Puebla, se llama Pastelería Doña Chela. Hacemos pasteles de tres leches y para
+  fiestas". 2. "Solo uso WhatsApp", "En mi local", "A personas", "No sé", el número, "No tengo todavía" (logo).
+  3. Abrir "Colores y tipografías" y "Manual de marca".
+- Esperaba: que el color se presente como propuesta ("te proponemos este azul…"). La misma ficha dice "No encontré
+  imágenes tuyas en lo que revisamos": el dueño no tiene ningún color "de siempre".
+- Pasó: primario #1F3A5F **"Tu color de siempre · El color que tus clientes ya reconocen"** y secundario "Tu color,
+  profundo" en la imagen de la paleta y en el manual (PDF). El texto "Por qué te queda bien" dice "Tu color principal le
+  da carácter y **el tu color, profundo** lo hace serio…", y en el manual la etiqueta sale cortada: **"Tu color de siempr"**.
+- Evidencia: `tmp/H/arch10/paleta__paleta-y-tipografias.png`, `tmp/H/arch10/manual_marca__manual-de-marca-pasteleria-dona-chela-vista.png`,
+  `tmp/H/estado10.json`. Código: `server/entregables/marca/paleta.ts:113-118` usa `colorPropioDetectado`, y
+  `coloresDetectados` (`server/entregables/marca/apoyo.ts:259`) cuenta como "detectados" los colores de `perfil.marca`
+  aunque su origen sea `propuesta` (la propuesta de la misma Marca), no solo `detectada`.
+- De quién es: **E** (E2).
+
+### H-40 · [MEDIO] Semana 1, martes: el título de la imagen se corta en "Pasteles de tres leches y"
+- Dónde: Redes → "Contenido" (semana 1), imagen `02-martes.png`; también se ve en "Así se verá tu perfil".
+- Pasos: los de H-38; abrir la semana 1.
+- Esperaba: el título completo ("Pasteles de tres leches y para fiestas", con letra más chica) o uno más corto.
+- Pasó: el título grande se corta a los 3 renglones sin aviso y queda terminando en **"y"**; se pierde "para fiestas".
+  Es la imagen que el dueño va a publicar tal cual.
+- Evidencia: `tmp/H/arch10/semana1__02-martes.png`, `tmp/H/arch10/semana1__asi-se-vera-tu-perfil.png`.
+- De quién es: **F** (el título que manda) + **E** (la plantilla recorta sin avisar).
+
+### H-41 · [MEDIO] La página publicada les muestra a los clientes "Aviso de privacidad (borrador)" y "revísalo con tu asesor o abogado"
+- Dónde: página publicada `/s/pasteleria-dona-chela` (publicada en mi servidor local, no en internet), pie de página.
+- Pasos: los de H-38; en "Tu página…" tocar "Me gusta", "Conéctate y lo publicamos" y "Sí, publícalo"; abrir la página.
+- Esperaba: que la nota de borrador la vea solo el dueño (en la vista previa o en la ficha), o que el aviso no se publique
+  hasta que él lo revise. Además, lo legal está fuera de alcance según las reglas del producto (solo se anota para el
+  asesor).
+- Pasó: el pie dice **"Aviso de privacidad (borrador)"** y al abrirlo: "Este texto es un borrador inicial generado como
+  punto de partida. Antes de tomarlo como definitivo, **revísalo con tu asesor o abogado**…". Es una nota para el dueño
+  que ven sus clientes. La ficha sí se lo avisa al dueño ("…y aviso de privacidad en borrador").
+- Evidencia: `tmp/H/publica10.html`, `tmp/H/v4-pag-4.png`. Código: `server/entregables/landing/constructora.ts:323-331`.
+- De quién es: **D** (D3) + **coordinador** (decidir si el aviso de privacidad entra, porque lo legal está fuera de alcance).
 
 ### H-25 · [MEDIO] Si el dueño deja para después "¿Dónde atiendes?", la Gerenta afirma "Vendes en línea" y Redes afirma lo contrario
 **Arreglado 17:51.** Con el código de las 17:48, el motivo de Visibilidad dice "Vamos a ver que te encuentren cuando te
@@ -178,6 +220,17 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 
 ## DETALLES
 
+### H-39 · [DETALLE] Logo C (sello redondo): las estrellitas doradas tapan la "P" y la última "A" del nombre
+- Con un nombre largo ("PASTELERÍA DOÑA CHELA") el arco del nombre llega hasta los separadores ✦ y quedan encima de la
+  primera y la última letra (versión grande, fondo claro). Además, en las tres propuestas el renglón de abajo repite el
+  giro: "Pastelería Doña Chela / PASTELERÍA · PUEBLA". Evidencia: `tmp/H/arch10/logo__propuesta-logo-c-pasteleria-dona-chela.png`,
+  acercamiento `tmp/H/zoom-logo-c.png`. De quién es: E.
+
+### H-42 · [DETALLE] Ya publicada, la ficha de la página sigue diciendo "Cuando confirmes la publicación, este QR abrirá tu página"
+- Tras "Sí, publícalo" la ficha muestra "Publicado", pero el bloque de la página sigue con la dirección del borrador
+  (`127.0.0.1:5189/s/borrador/ent-…`) y el QR dice "Cuando confirmes la publicación…". Evidencia: `tmp/H/v4-22-publicada.png`.
+  De quién es: D (textos del bloque) y A3 (qué dirección enseña).
+
 ### H-28 · [DETALLE] Resumen en celular: las filas del "orden de ataque" miden 416 px en una pantalla de 390
 **Arreglado 17:44:** las filas ya terminan en x = 376 dentro de la lista (sin desbordarse).
 - `.ataque__fila` va de x = 14 a 430: se corta el borde derecho de cada tarjeta y la flechita (x = 401–419) no se ve.
@@ -262,6 +315,7 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 - `/s/dulce-lupita` y el borrador. De quién es: D.
 
 ### H-19 · [DETALLE] Ficha ya publicada: "Falta" junto a "Publicado"
+**Arreglado 20:40:** ahora dice "Antes: Falta" junto a "Publicado" (`tmp/H/v4-22-publicada.png`).
 - Encabezado de "Tu página…" tras publicar. De quién es: A2.
 
 ### H-20 · [DETALLE] Sin red de seguridad: si algo falla al dibujarse, toda la app queda en blanco
@@ -337,7 +391,6 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 
 ## Falta probar
 - Publicar con IA real: prohibido con un negocio real (sí se probó publicar sin llave con el negocio de ejemplo).
-- H-19 ("Falta" junto a "Publicado"): hay que volver a publicar para verlo con la interfaz nueva.
 - H-20 (pantalla en blanco si falla una ficha): habría que forzar una falla; no lo hice.
 - H-24 ("Activarla" sin señal): en la pasada real ninguna hormiguita quedó fuera.
 - H-31 (liga en el recordatorio): solo se ve en la web publicada con https.

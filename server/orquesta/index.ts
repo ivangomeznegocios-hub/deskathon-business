@@ -29,6 +29,7 @@ import type { Veredicto } from '../ia/tipos';
 import {
   ErrorNucleo,
   ahora,
+  actividadFijada,
   asegurarSlug,
   filaNegocio,
   ganchos,
@@ -776,6 +777,7 @@ export const orquesta: Orquesta = {
 
     await mutar(negocioId, (m) => {
       if (m.estado.negocio.etapa === 'platica') m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'llamado' });
+      actividadFijada(negocioId, 'gerenta');
       if ((m.estado.actividad.gerenta ?? null) !== null) m.emitir('hilo.actividad', { hilo: 'gerenta', texto: null });
       m.recalcular();
     });
@@ -885,6 +887,7 @@ export const orquesta: Orquesta = {
   async solicitarResumen(negocioId) {
     await mutar(negocioId, (m) => {
       m.interno.resumenPedido = true;
+      actividadFijada(negocioId, 'gerenta');
       if (!m.estado.cierre && (m.estado.actividad.gerenta ?? null) !== 'Preparando tu resumen…') m.emitir('hilo.actividad', { hilo: 'gerenta', texto: 'Preparando tu resumen…' });
     });
     await encolar({ negocioId, tipo: 'resumen', hormiga: null });
