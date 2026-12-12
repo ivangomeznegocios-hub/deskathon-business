@@ -1399,6 +1399,8 @@ function planearImagenes(ctx: ContextoConstruccion, datos: DatosConfirmados): Pl
         cuantas: faltan,
         limite: Math.min(ctx.limite - 45_000, Date.now() + 55_000),
         excluir: previas.map((a) => a.credito.titulo),
+        // Lo que pidió al rehacer guía qué fotos se buscan ("con fotos de castillos").
+        pedido: comentario,
         bitacora: (m, d) => ctx.bitacora(m, d),
         traer: ajusteFotos.traer,
       });

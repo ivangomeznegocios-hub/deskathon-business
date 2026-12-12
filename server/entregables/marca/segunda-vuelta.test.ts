@@ -122,6 +122,29 @@ describe('Marca · segunda vuelta (E2)', () => {
     expect(delDueno.kit!.tipografias!.titulos).not.toBe(delDueno.kit!.tipografias!.cuerpo);
   }, 60_000);
 
+  it('Paleta: «Hazlo de nuevo» sin pedido no repite el color principal ni las dos letras; si pide conservar, se respeta', async () => {
+    const { ctx } = arnesBici();
+    const neutra = kitNeutro('Bici Clínica');
+    const base = ctx('paleta', { kit: neutra });
+    const primera = await CONSTRUCTORAS_MARCA.paleta!(base);
+    const anterior = { numero: 1, contenido: primera.contenido, comentarioDueno: null };
+    // Sin IA de verdad la propuesta sale de la tabla del giro: aun así, al rehacer no puede salir lo mismo.
+    const segunda = await CONSTRUCTORAS_MARCA.paleta!({ ...base, version: 2, anterior, instruccion: 'Hazlo de nuevo con otra propuesta distinta.' });
+    expect(segunda.kit!.colores!.primario).not.toBe(primera.kit!.colores!.primario);
+    const mismasLetras =
+      segunda.kit!.tipografias!.titulos === primera.kit!.tipografias!.titulos && segunda.kit!.tipografias!.cuerpo === primera.kit!.tipografias!.cuerpo;
+    expect(mismasLetras).toBe(false);
+    expect(segunda.kit!.tipografias!.titulos).not.toBe(segunda.kit!.tipografias!.cuerpo);
+    // Y la tercera tampoco repite la segunda.
+    const tercera = await CONSTRUCTORAS_MARCA.paleta!({ ...base, version: 3, anterior: { numero: 2, contenido: segunda.contenido, comentarioDueno: null }, instruccion: 'Hazlo de nuevo con otra propuesta distinta.' });
+    expect(tercera.kit!.colores!.primario).not.toBe(segunda.kit!.colores!.primario);
+    // Si pide un color, ese manda; si pide conservar, se queda.
+    const cafes = await CONSTRUCTORAS_MARCA.paleta!({ ...base, version: 2, anterior, instruccion: 'en cafés, más medieval' });
+    expect(cafes.kit!.colores!.primario.toUpperCase()).toBe('#7A4A2B');
+    const conserva = await CONSTRUCTORAS_MARCA.paleta!({ ...base, version: 2, anterior, instruccion: 'Conserva los colores, solo cambia la letra' });
+    expect(conserva.kit!.colores!.primario).toBe(primera.kit!.colores!.primario);
+  }, 60_000);
+
   it('H-37 y H-26: "Vendo tamales ricos" sin nombre: textos de tamales (no de tacos) y nunca "Tu negocio"', async () => {
     expect(giroDe('Tamales').clave).toBe('antojitos');
     expect(giroDe('Tacos al pastor').clave).toBe('taqueria');

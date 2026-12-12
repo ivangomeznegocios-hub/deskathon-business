@@ -52,7 +52,11 @@ function hablaDeSusFotos(t: string): boolean {
 export function pideOtrasFotos(comentario: string | null | undefined): boolean {
   const t = (comentario ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   if (hablaDeSusFotos(t)) return false;
-  return /\b(otras?|cambia\w*|diferentes?|distintas?|nuevas?|mejores)\b[^.]{0,25}\b(fotos?|imagen\w*)|(fotos?|imagen\w*)[^.]{0,25}\b(otras?|diferentes?|distintas?|nuevas?|mejores)\b|no me gusta\w* (las |la )?(fotos?|imagen\w*)/.test(t);
+  return /\b(otras?|cambia\w*|diferentes?|distintas?|nuevas?|mejores)\b[^.]{0,25}\b(fotos?|imagen\w*)|(fotos?|imagen\w*)[^.]{0,25}\b(otras?|diferentes?|distintas?|nuevas?|mejores)\b|no me gusta\w* (las |la )?(fotos?|imagen\w*)/.test(t)
+    // "con fotos de castillos", "ponle más fotos", "no tiene fotos": pide fotos de algo, o más fotos.
+    || /\b(fotos?|imagen(?:es)?) (de|con|sobre) \w{3,}|\b(ponle|pon|quiero|agrega\w*|mete\w*|mas|faltan?|no tiene) (\w+ ){0,2}(fotos?|imagen(?:es)?)\b/.test(t)
+    // El «Hazlo de nuevo» sin comentario: no le convenció, que tampoco le salgan las mismas fotos.
+    || /otra propuesta distinta/.test(t);
 }
 
 /**

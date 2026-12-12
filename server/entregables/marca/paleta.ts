@@ -68,6 +68,7 @@ const PROHIBIDAS = /\b(scraping|prompt|pipeline|api|deploy|token|backend|render|
 const VARIACIONES: { patron: RegExp; primario: ColorNombrado; secundario: ColorNombrado; acento?: ColorNombrado }[] = [
   { patron: /rosa|fucsia/, primario: { nombre: 'Rosa Intenso', hex: '#D61F69', uso: 'Color principal vibrante, como lo pediste' }, secundario: { nombre: 'Ciruela', hex: '#4A0E2E', uso: 'Fondos y encabezados con profundidad' } },
   { patron: /coral|durazno/, primario: { nombre: 'Coral Vivo', hex: '#E0533D', uso: 'Color principal cálido, como lo pediste' }, secundario: { nombre: 'Café Profundo', hex: '#3B1F17', uso: 'Fondos y encabezados con calidez' } },
+  { patron: /caf[eé]s?\b|marr[oó]n|chocolate|tierra|madera|cuero|medieval|pergamino|r[uú]stic/, primario: { nombre: 'Café Nogal', hex: '#7A4A2B', uso: 'Color principal cálido y con historia' }, secundario: { nombre: 'Café Tostado', hex: '#2E1B10', uso: 'Fondos firmes y encabezados' }, acento: { nombre: 'Oro Viejo', hex: '#C6923A', uso: 'Detalles que llaman la vista' } },
   { patron: /azul|serio|corporativ|formal/, primario: { nombre: 'Azul Marino', hex: '#1F4FA8', uso: 'Color principal serio y confiable' }, secundario: { nombre: 'Azul Noche', hex: '#0F1B33', uso: 'Fondos formales y encabezados' } },
   { patron: /verde|natural|org[aá]nic/, primario: { nombre: 'Verde Hoja', hex: '#2F7D4A', uso: 'Color principal fresco y natural' }, secundario: { nombre: 'Pino Oscuro', hex: '#143326', uso: 'Fondos con presencia y calma' } },
   { patron: /morado|lila|violeta/, primario: { nombre: 'Violeta', hex: '#6D3FC4', uso: 'Color principal creativo' }, secundario: { nombre: 'Uva Profundo', hex: '#2A1157', uso: 'Fondos con elegancia' } },
@@ -222,6 +223,79 @@ function propuestaGuardada(contenido: unknown): PropuestaPaleta | null {
 }
 
 const mismoHex = (a: string, b: string) => normalizarHex(a, '') !== '' && normalizarHex(a, '') === normalizarHex(b, '');
+
+/* ═══════════════════════════ Al rehacer: que no salga lo mismo ═══════════════════════════ */
+
+/** Qué tan lejos están dos tonos en la rueda de color (0 a 180). */
+function distanciaDeTono(a: string, b: string): { tono: number; claridad: number; viveza: number; grises: boolean } {
+  const p = rgbAHsl(hexARgb(normalizarHex(a, '#777777')));
+  const q = rgbAHsl(hexARgb(normalizarHex(b, '#777777')));
+  const d = Math.abs(p.h - q.h);
+  return { tono: Math.min(d, 360 - d), claridad: Math.abs(p.l - q.l), viveza: Math.abs(p.s - q.s), grises: p.s < 0.12 && q.s < 0.12 };
+}
+
+/** ¿Dos colores se ven casi iguales? (mismo tono, parecida claridad y viveza). */
+function casiIguales(a: string, b: string): boolean {
+  if (mismoHex(a, b)) return true;
+  const d = distanciaDeTono(a, b);
+  return (d.grises || d.tono < 14) && d.claridad < 0.1 && d.viveza < 0.2;
+}
+
+/** ¿Se nota a simple vista que es otro color? */
+function seVeDistinto(a: string, b: string): boolean {
+  const d = distanciaDeTono(a, b);
+  return !d.grises && (d.tono >= 35 || d.claridad >= 0.28);
+}
+
+/** El dueño pidió dejar los colores como están ("conserva el color", "solo cambia la letra"). */
+const QUIERE_CONSERVAR = /conserv|mant[eé]n|d[eé]ja(me)? (el|los|mis|sus) color|mism[oa]s? color|sin cambiar (el|los) color|solo (c[aá]mbia(me|le)? )?(la|las) (letra|tipograf)/;
+
+/** La paleta que el dueño ya vio (al rehacer). En la vuelta de corrección, lo anterior todavía no lo ha visto. */
+function paletaQueYaVio(ctx: ContextoConstruccion): PropuestaPaleta | null {
+  if (partesInstruccion(ctx.instruccion).deCalidad) return null;
+  return propuestaGuardada(ctx.anterior?.contenido);
+}
+
+/**
+ * «Hazlo de nuevo» nunca devuelve lo mismo: si la propuesta repite el color principal de la que el dueño ya vio
+ * (y él no pidió conservarlo ni nombró un color), se cambia por otra combinación, distinta en cada vuelta.
+ * Las letras también cambian si se repitieron las dos.
+ */
+function distintaDeLaVista(p: PropuestaPaleta, ctx: ContextoConstruccion, giro: Giro): PropuestaPaleta {
+  const vista = paletaQueYaVio(ctx);
+  if (!vista) return p;
+  const pedido = pedidoDelDueno(ctx);
+  if (QUIERE_CONSERVAR.test(pedido)) return p;
+  let out = p;
+  const nombroColor = VARIACIONES.some((v) => v.patron.test(pedido));
+  if (!nombroColor && casiIguales(p.primario.hex, vista.primario.hex)) {
+    const candidatas: { primario: ColorNombrado; secundario: ColorNombrado; acento?: ColorNombrado }[] = [
+      ...VARIACIONES,
+      { primario: { ...giro.paleta.primario }, secundario: { ...giro.paleta.secundario }, acento: { ...giro.paleta.acento } },
+    ];
+    for (let i = 0; i < candidatas.length; i++) {
+      const c = candidatas[(Math.max(1, ctx.version) + i) % candidatas.length];
+      if (!seVeDistinto(c.primario.hex, vista.primario.hex)) continue;
+      const usoNuevo = (uso: string) => uso.replace(/,? como lo pediste/i, '');
+      out = {
+        ...out,
+        primario: { ...c.primario, uso: usoNuevo(c.primario.uso) },
+        secundario: { ...c.secundario, uso: usoNuevo(c.secundario.uso) },
+        acento: c.acento ? { ...c.acento } : out.acento,
+        texto: { ...out.texto, hex: mezclarHex(c.secundario.hex, '#0B0B0F', 0.55) },
+        porque: `Como la anterior no te convenció, cambié la combinación completa: ahora manda el ${c.primario.nombre.toLowerCase()} con el ${c.secundario.nombre.toLowerCase()} de base. Si quieres un color en especial, dime cuál y lo armo alrededor.`,
+      };
+      break;
+    }
+  }
+  if (mismaFamilia(out.tipografias.titulos, vista.tipografias.titulos) && mismaFamilia(out.tipografias.cuerpo, vista.tipografias.cuerpo) && !/letra|tipograf/.test(pedido)) {
+    const otra = [...giro.alternas, 'Fraunces', 'Playfair Display', 'Poppins', 'Montserrat', 'Lora', 'DM Serif Display']
+      .filter((f) => FAMILIAS_CATALOGO.includes(f))
+      .find((f) => !mismaFamilia(f, vista.tipografias.titulos) && !mismaFamilia(f, out.tipografias.cuerpo));
+    if (otra) out = { ...out, tipografias: { ...out.tipografias, titulos: otra } };
+  }
+  return out;
+}
 
 /** ¿La propuesta repite los colores principales de la marca vigente (2 de primario, secundario y acento)? */
 function repiteColoresDelKit(p: PropuestaPaleta, kit: KitMarca): boolean {
@@ -452,14 +526,20 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
 
   const giro = giroDelNegocio(ctx);
   const ref = giro.paleta;
+  // Al rehacer: lo que el dueño ya vio y lo que pidió, tal cual lo dijo.
+  const vista = paletaQueYaVio(ctx);
+  const pedido = (partesInstruccion(ctx.instruccion).delDueno ?? '').trim();
   const sistema = [
     'Eres la diseñadora de marca de DeskANT.',
     REGLAS_MARCA_COMUNES,
     'Propón una paleta de 5 colores (#RRGGBB) con nombres memorables en español y su uso, más 2 tipografías del catálogo.',
     `Catálogo para TÍTULOS (nombre exacto): ${FAMILIAS_CATALOGO.join(', ')}.`,
     `Catálogo para TEXTOS (nombre exacto): ${FAMILIAS_CUERPO.join(', ')}.`,
-    'La paleta debe tener carácter y sentirse de ESTE giro: evita la combinación genérica de azul marino con gris salvo que el negocio lo pida. Primario con color de verdad (no gris), secundario oscuro y firme pero con su propio tono (azul, verde, vino, café…: que no se confunda con el texto casi negro), acento que contraste con el primario, fondo claro y limpio, texto casi negro con buen contraste. Dos tipografías distintas que combinen: una con personalidad para títulos y otra muy legible para textos.',
-    `Referencia para el giro "${giro.etiqueta}" (puedes mejorarla, no copiarla a ciegas): primario ${ref.primario.nombre} ${ref.primario.hex}, secundario ${ref.secundario.nombre} ${ref.secundario.hex}, acento ${ref.acento.nombre} ${ref.acento.hex}, fondo ${ref.fondo.hex}, texto ${ref.texto.hex}; letras ${giro.tipografias.titulos} + ${giro.tipografias.cuerpo}.`,
+    'La paleta se piensa para ESTE negocio, no para su giro en general: parte de su mundo (lo que vende, sus materiales o ingredientes, el ambiente, la época o el lugar, a quién le vende y cómo habla) y saca de ahí los colores y sus nombres. Dos negocios del mismo giro NO deben recibir la misma paleta.',
+    'La paleta debe tener carácter: evita la combinación genérica de azul marino con gris salvo que el negocio lo pida. Primario con color de verdad (no gris), secundario oscuro y firme pero con su propio tono (azul, verde, vino, café…: que no se confunda con el texto casi negro), acento que contraste con el primario, fondo claro y limpio, texto casi negro con buen contraste. Dos tipografías distintas que combinen: una con personalidad para títulos y otra muy legible para textos.',
+    vista
+      ? 'El dueño ya vio una propuesta y pidió otra: la nueva debe verse CLARAMENTE distinta. Cambia el color principal a otra familia de color (salvo que pida conservarlo o nombre un color) y cambia al menos una de las dos letras. Si pide algo ("en cafés", "más sobrio", "más medieval"), eso manda.'
+      : `Solo como piso de calidad, esto es lo que le saldría a cualquier negocio del giro "${giro.etiqueta}": primario ${ref.primario.nombre} ${ref.primario.hex}, secundario ${ref.secundario.nombre} ${ref.secundario.hex}, acento ${ref.acento.nombre} ${ref.acento.hex}; letras ${giro.tipografias.titulos} + ${giro.tipografias.cuerpo}. No lo copies: úsalo solo si de verdad es lo que mejor le queda a este negocio en particular.`,
     'Si en los datos vienen "Colores que ya usa en su página actual", respeta el color principal que ya usa y arma la paleta a su alrededor. Si no viene ninguno, todo es propuesta nueva: nunca digas que un color es "suyo", "de siempre" o "que sus clientes ya reconocen".',
     'muestraTitulo: el eslogan si ya existe, o una frase corta que diría el negocio (sin inventar datos).',
     partesInstruccion(ctx.instruccion).deCalidad && ctx.kit.origen !== 'detectada'
@@ -470,13 +550,23 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     .join('\n\n');
 
   const respaldo = propuestaSimulada(ctx);
+  const entrada = [
+    resumenNegocioConfirmado(ctx),
+    ...(vista
+      ? [
+          '',
+          `LA PROPUESTA QUE YA VIO Y NO LE CONVENCIÓ (no la repitas): primario ${vista.primario.nombre} ${vista.primario.hex}, secundario ${vista.secundario.nombre} ${vista.secundario.hex}, acento ${vista.acento.nombre} ${vista.acento.hex}; letras ${vista.tipografias.titulos} + ${vista.tipografias.cuerpo}.`,
+        ]
+      : []),
+    ...(pedido ? [`LO QUE PIDIÓ EL DUEÑO (lo dictó de viva voz; entiende la idea aunque venga con muletillas): «${pedido}»`] : []),
+  ].join('\n');
   let dato: PropuestaPaleta;
   let sinIA = false;
   try {
     const r = await ctx.ia.generarEstructurado({
       rol: 'constructora',
       sistema,
-      entrada: resumenNegocioConfirmado(ctx),
+      entrada,
       esquema: EsquemaPaleta,
       esfuerzo: 'medium',
       limite: Math.min(ctx.limite - 60_000, Date.now() + 90_000),
@@ -488,6 +578,8 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
     dato = respaldo;
     sinIA = true;
   }
+  // «Hazlo de nuevo» nunca devuelve lo mismo, con IA o sin ella.
+  dato = distintaDeLaVista(dato, ctx, giro);
 
   await ctx.avance('Revisando contraste y letras…', 0.55);
 
