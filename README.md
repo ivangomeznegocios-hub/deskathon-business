@@ -21,7 +21,7 @@ Nada se publica ni se conecta sin la aprobación del dueño. Nunca se inventan d
 
 <p>
   <img src="web/panel-base/screenshots/02-hormiguero.png" alt="El hormiguero con las hormiguitas trabajando y el avance de cada una" width="49%">
-  <img src="web/panel-base/screenshots/03-logo.png" alt="Una solución lista: el logo, en tres pasos, para aprobar o pedir de nuevo" width="49%">
+  <img src="web/panel-base/screenshots/03-logo.png" alt="Una solución lista: el logo, en dos pasos, para aprobar o pedir de nuevo" width="49%">
 </p>
 <p>
   <img src="web/panel-base/screenshots/04-resumen.png" alt="El resumen: la calificación antes y ahora, y por dónde seguir" width="49%">
@@ -47,8 +47,8 @@ Para volver a compilar el panel: `VITE_API=https://deskant.vercel.app npm run bu
    no se usa. Hace pocas preguntas, con botones, y todas se pueden dejar para después.
 3. **Llama solo a las hormiguitas que hacen falta**, y dice por qué entra cada una. Cada hormiguita abre su
    túnel con sus habitaciones y las revisa: verde, amarillo, rojo o gris (*"no pude leerlo"*).
-4. **Cada habitación trae su solución ya hecha**, en tres pasos: qué encontramos (con su fuente), qué te
-   preparamos y qué hacemos. El dueño dice *Me gusta*, *Hazlo de nuevo* o *Después*, y puede platicar con
+4. **Cada habitación trae su solución ya hecha**, en dos pasos: qué encontramos (con su fuente) y qué te
+   preparamos. Al final el dueño dice *Me gusta*, *Hazlo de nuevo* (y qué quiere distinto) o *Después*, y puede platicar con
    esa hormiguita para ajustarla (*"pruébalo en otro color"*).
 5. **El resumen**: la calificación antes y ahora, por dónde seguir, la comparación con su competencia, las
    tareas que solo él puede hacer y lo que le toca ver a un asesor. Se descarga como una sola página que
