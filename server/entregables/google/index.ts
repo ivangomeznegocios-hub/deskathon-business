@@ -10,6 +10,8 @@ import { construirTablaCorrecciones } from './correcciones';
 import { construirFichaGoogle } from './ficha';
 import { construirQrResenas } from './qr';
 import { construirRespuestasResenas } from './resenas';
+import { construirSeoPagina } from './seo';
+import { construirComparativaCompetencia } from './competencia';
 import { conDatosSeguros } from '../redes/negocio';
 
 // Lugar, reseñas, dirección, teléfono y horario solo de una ficha de Google confirmada como del dueño (nunca
@@ -22,4 +24,8 @@ export const CONSTRUCTORAS_GOOGLE: Partial<Record<TipoEntregable, Constructora>>
   tabla_correcciones: conDatosSeguros(construirTablaCorrecciones, { aviso: false }),
   busquedas_objetivo: conDatosSeguros(construirBusquedasObjetivo, { aviso: false }),
   texto_asistentes: conDatosSeguros(construirTextoAsistentes),
+  // Vuelta del dueño (habitación `visibilidad.seo`, "Que tu página salga en Google").
+  seo_pagina: conDatosSeguros(construirSeoPagina),
+  // Vuelta del dueño (habitación `visibilidad.competencia`, "Tu competencia").
+  comparativa_competencia: conDatosSeguros(construirComparativaCompetencia, { aviso: false }),
 };

@@ -22,6 +22,7 @@ import { acciones, useEstado, useVista, vista } from './estado';
 import { Guia } from './guia/Guia';
 import { Hormiguero, RetratoHormiga } from './hormiguero';
 import { Inicio } from './inicio/Inicio';
+import { olvidarRegreso, preguntarALaGerenta } from './platica/Gerenta';
 import { Reabrir, negocioSinAbrir } from './inicio/Reabrir';
 import { GaleriaBloques } from './trabajo/bloques/Galeria';
 import { Cajon } from './trabajo/Cajon';
@@ -116,6 +117,41 @@ function Aplicacion() {
   if (abierto) ultimoAbierto.current = objetivoVivo;
   const objetivo = amplio ? objetivoVivo : ultimoAbierto.current;
   const gerentaAbierta = abierto && !v.resumenAbierto && v.camaraId === null && v.hormiga === 'gerenta';
+  // "Volver a …" en el panel de la Gerenta solo mientras sigue abierta desde ahí.
+  useEffect(() => {
+    if (!gerentaAbierta) olvidarRegreso();
+  }, [gerentaAbierta]);
+
+  // En computadora, al abrir el panel el foco va a su encabezado (teclado y lectores de pantalla) y al cerrarlo
+  // regresa al dock, para que nadie se quede "en ningún lado". No se lo quita a quien escribe o recorre el dock.
+  const estabaAbierto = useRef(abierto);
+  useEffect(() => {
+    const antes = estabaAbierto.current;
+    estabaAbierto.current = abierto;
+    if (!amplio || antes === abierto) return;
+    const activo = document.activeElement as HTMLElement | null;
+    const escribiendo = !!activo && (activo.tagName === 'TEXTAREA' || activo.tagName === 'INPUT');
+    if (abierto) {
+      if (escribiendo || activo?.closest('.dock')) return;
+      requestAnimationFrame(() => raiz.current?.querySelector<HTMLElement>('.app__trabajo .panel__cabeza')?.focus({ preventScroll: true }));
+    } else if (!activo || activo === document.body) {
+      raiz.current?.querySelector<HTMLElement>('.dock [aria-current="true"], .dock button')?.focus({ preventScroll: true });
+    }
+  }, [amplio, abierto]);
+
+  // En computadora, Escape cierra el panel de la derecha y vuelve el hormiguero completo (si no estás escribiendo).
+  // En el celular lo hace el cajón.
+  useEffect(() => {
+    if (!amplio || !abierto) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const activo = document.activeElement as HTMLElement | null;
+      if (activo && (activo.tagName === 'TEXTAREA' || activo.tagName === 'INPUT' || activo.isContentEditable)) return;
+      cerrarCajon();
+    };
+    document.addEventListener('keydown', alTeclear);
+    return () => document.removeEventListener('keydown', alTeclear);
+  }, [amplio, abierto]);
 
   // Franja viva del hormiguero que queda a la vista sobre el cajón (≈ 20 % de alto, mínimo 64 px).
   const franja = Math.max(64, Math.round(alto * 0.2) - ALTO_BARRA);
@@ -136,7 +172,7 @@ function Aplicacion() {
             <Hormiguero className="app__lienzo" />
           </Resguardo>
           {estado && amplio && <Guia amplio />}
-          {estado && !gerentaAbierta && <PreguntaGerenta amplio={amplio} />}
+          {estado && !gerentaAbierta && <PreguntaGerenta amplio={amplio && !abierto} />}
         </section>
         {!estado ? (
           sinAbrir ? <Reabrir alAbrir={alReabrir} alEmpezarOtro={() => setSinAbrir(null)} /> : <Inicio />
@@ -175,7 +211,7 @@ function PreguntaGerenta({ amplio }: { amplio: boolean }) {
     <button
       type="button"
       className={`pregunta-gerenta ${espera ? 'pregunta-gerenta--espera' : ''}`}
-      onClick={() => vista.abrirHormiga('gerenta')}
+      onClick={preguntarALaGerenta}
       aria-label={espera ? 'La Gerenta te hizo una pregunta: ir con ella' : 'Pregúntale a la Gerenta'}
     >
       <span className="pregunta-gerenta__retrato">

@@ -109,12 +109,16 @@ export function cuentaDe(estado: EstadoNegocio, p: EstadoPresentacion = valor): 
   return { van, total: llamadas.length };
 }
 
-/** "Siguiente": la da por presentada, desbloquea su túnel y, si era la última, "¡Ya las conoces!". */
+/**
+ * "Siguiente": la da por presentada y, si era la última, "¡Ya las conoces!" y se desbloquea todo (¡fum! en cada
+ * túnel, uno tras otro). El ¡fum! de cada una sale al llegar la vista a su túnel (lo hace el hormiguero).
+ */
 export function presentada(estado: EstadoNegocio, clave: ClaveRama, ahora = Date.now()): void {
   if (valor.presentadas.includes(clave)) return;
   const presentadas = [...valor.presentadas, clave];
-  const quedan = colaDe(estado, { ...valor, presentadas }).length;
-  poner({ presentadas, fum: { ...valor.fum, [clave]: ahora }, final: quedan === 0 });
+  const final = colaDe(estado, { ...valor, presentadas }).length === 0;
+  const fum = final ? { ...valor.fum, ...Object.fromEntries(presentadas.map((c, i) => [c, ahora + 250 + i * 220])) } : valor.fum;
+  poner({ presentadas, fum, final });
   guardar();
 }
 

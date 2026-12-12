@@ -24,7 +24,7 @@
  * solo salta esa petición, una nueva revisión cuando llega la captura, archivos en cada solución y el paquete
  * completo en una carpeta por hormiguita.
  */
-import { CATALOGO, elementoDe } from '../../../shared/catalogo';
+import { CATALOGO, CATALOGO_AL_TERMINAR, PREGUNTA_PERSONALIZADO, elementoDe, esAlTerminar, noEsEncargo } from '../../../shared/catalogo';
 import type {
   AccionCamara,
   AccionEntregable,
@@ -108,8 +108,56 @@ function preguntaPendiente(hilo: ClaveHormiga): boolean {
   return false;
 }
 
+/** Como el núcleo: cuando un túnel ya terminó lo básico, se abre su "Trabajo personalizado" y su hormiguita pregunta. */
+function abrirPersonalizadas(): void {
+  if (!estado || estado.negocio.etapa === 'platica' || estado.negocio.etapa === 'llamado') return;
+  for (const e of CATALOGO_AL_TERMINAR) {
+    if (!hormiga(e.hormiga).activada) continue;
+    const suyas = estado.camaras.filter((c) => c.hormiga === e.hormiga);
+    if (suyas.length === 0 || suyas.some((c) => c.clave === e.clave)) continue;
+    if (!suyas.every((c) => camaraTerminada(c, estado!.tareas ?? []))) continue;
+    const nueva: Camara = {
+      id: `cam-${e.clave}`,
+      hormiga: e.hormiga,
+      clave: e.clave,
+      titulo: e.titulo,
+      estado: 'semaforo',
+      semaforo: null,
+      porque: 'Pídeme lo que quieras y me pongo a trabajar.',
+      etiqueta: null,
+      progreso: null,
+      orden: Math.max(...suyas.map((c) => c.orden)) + 1,
+      ordenAtaque: null,
+      prioridad: e.prioridad,
+      entregableId: null,
+      necesita: null,
+    };
+    // Como el núcleo: primero recuerda (una vez) lo que dejó para después; al último, la pregunta.
+    const paraDespues = (estado.tareas ?? []).filter((t) => t.hormiga === e.hormiga && t.estado === 'despues');
+    if (paraDespues.length > 0) {
+      const mas = paraDespues.length === 2 ? ' y 1 más' : paraDespues.length > 2 ? ` y ${paraDespues.length - 1} más` : '';
+      decir(e.hormiga, 'hormiga', `Te recuerdo, sin prisa: dejaste para después «${paraDespues[0].titulo}»${mas}. Cuando quieras, en su habitación tocas "Ya lo hice" o "No lo quiero".`, { camaraId: paraDespues[0].camaraId });
+    }
+    emitir('tunel.creado', { hormiga: e.hormiga, camaras: [nueva] });
+    decir(e.hormiga, 'hormiga', PREGUNTA_PERSONALIZADO[e.hormiga], { camaraId: nueva.id });
+  }
+}
+
+/** Lo que el dueño le pide en su "Trabajo personalizado" se pone en obra (como la ruta de mensajes del servidor). */
+function pedirEncargo(hilo: ClaveHormiga, texto: string, camaraId: string | null, anterior: MensajeVisible | undefined): boolean {
+  if (!estado || hilo === 'gerenta' || noEsEncargo(texto)) return false;
+  const id = camaraId ?? (anterior?.autor === 'hormiga' ? anterior.camaraId : null);
+  const c = id ? camara(id) : undefined;
+  if (!c || c.hormiga !== hilo || !esAlTerminar(c.clave) || c.estado === 'construyendo') return false;
+  const e = c.entregableId ? estado.entregables.find((x) => x.id === c.entregableId) : undefined;
+  if (e) emitir('entregable.guardado', { ...e, estado: 'construyendo', actualizadoEn: ahora() });
+  construir(c.clave, (e?.version ?? 0) + 1, texto.trim());
+  return true;
+}
+
 function recalcular(): void {
   if (!estado) return;
+  abrirPersonalizadas();
   for (const h of estado.hormigas) {
     if (h.clave === 'gerenta' || !h.activada) continue;
     const suyas = estado.camaras.filter((c) => c.hormiga === h.clave);
@@ -117,7 +165,7 @@ function recalcular(): void {
     const { estado: nuevo, progreso } = calcularEstadoHormiga(suyas, preguntaPendiente(h.clave), estado.tareas ?? []);
     if (h.estado !== nuevo || h.progreso !== progreso) emitir('hormiga.estado', { ...h, estado: nuevo, progreso, etiqueta: nuevo === 'trabajando' ? h.etiqueta : null });
   }
-  const puntaje = calcularPuntaje(estado.camaras, estado.puntaje.antes != null ? estado.puntaje : null);
+  const puntaje = calcularPuntaje(estado.camaras, estado.puntaje.antes != null ? estado.puntaje : null, { congelar: estado.negocio.etapa !== 'platica' });
   if (JSON.stringify(puntaje) !== JSON.stringify(estado.puntaje)) emitir('puntaje.actualizado', puntaje);
 
   const orden = calcularOrdenAtaque(estado.camaras, new Set(estado.alertas.map((a) => a.camaraId).filter(Boolean) as string[]));
@@ -302,6 +350,28 @@ function abrirTunel(h: ClaveRama, esperaRevision: number): void {
   luego(esperaRevision, () => revisar(h, 0));
 }
 
+/** Qué hormiguita ve cada tema, para que la Gerenta diga a quién ir (demostración: por palabras). */
+const TEMAS_AYUDA: { rama: ClaveRama; patron: RegExp; clave: string }[] = [
+  { rama: 'marca', patron: /logo|color|marca|eslogan|letra|tipograf/i, clave: 'marca.logo' },
+  { rama: 'redes', patron: /instagram|facebook|tiktok|redes|publica|historia|video|seguidor/i, clave: 'redes.contenido' },
+  { rama: 'visibilidad', patron: /google|maps|mapa|rese[ñn]a|ficha|encuentr/i, clave: 'visibilidad.ficha' },
+  { rama: 'infraestructura', patron: /p[aá]gina|web|whats|cotiza|liga|dominio/i, clave: 'infra.pagina' },
+  { rama: 'publicidad', patron: /anuncio|publicidad|promoci/i, clave: 'publicidad.anuncios' },
+];
+
+function ayudaDeLaGerenta(texto: string): { texto: string; camaraId: string | null } {
+  if (/venta|cobr|factur|precio|impuesto|contrat|legal|abogad|emplead|sueldo/i.test(texto)) {
+    return { texto: 'Eso lo ve mejor una persona de Punto Empresarios: ya te lo dejé anotado en tu resumen para tu asesor.', camaraId: null };
+  }
+  const tema = TEMAS_AYUDA.find((t) => t.patron.test(texto));
+  if (!tema) return { texto: 'Aquí estoy para ayudarte. Toca cualquier habitación del hormiguero para ver qué hizo cada hormiguita, o dime qué buscas y te digo con quién ir.', camaraId: null };
+  const h = estado ? hormiga(tema.rama) : null;
+  const c = estado?.camaras.find((x) => x.clave === tema.clave) ?? estado?.camaras.find((x) => x.hormiga === tema.rama);
+  const nombre = ELENCO[tema.rama].nombre;
+  if (!h?.activada) return { texto: `Eso lo ve ${nombre}, pero hoy no la llamamos. Si quieres, actívala desde su lugar en el dock y se pone a trabajar.`, camaraId: null };
+  return { texto: `Eso lo ve ${nombre}. Tócale a su habitación "${c?.titulo ?? 'en su túnel'}" y ahí le pides lo que quieras.`, camaraId: c?.id ?? null };
+}
+
 /** En `?auto`, la hormiguita que pregunta algo recibe respuesta: el primer botón, o "Después" si pide un archivo. */
 function autoContestar(m: MensajeVisible): void {
   if (!AUTO || m.autor !== 'hormiga' || (m.botones.length === 0 && !m.pide) || m.tarjetas.length > 0) return;
@@ -434,6 +504,11 @@ function construir(clave: string, version: number, comentario: string | null, op
     const entregable: Entregable = D.entregableDemo(tipo, version);
     entregable.actualizadoEn = ahora();
     if (comentario) entregable.versiones[version - 1].comentarioDueno = comentario;
+    if (tipo === 'encargo') {
+      // Uno por habitación personalizada (cada hormiguita tiene el suyo), con lo que pidió el dueño.
+      const principal = camara(`cam-${clave}`) ?? grupo[0];
+      Object.assign(entregable, D.encargoDemo(clave, principal?.id ?? `cam-${clave}`, principal?.hormiga ?? 'marca', comentario, version));
+    }
     if (opcion) {
       entregable.vista = entregable.vista.map((b) => (b.tipo === 'opciones' ? { ...b, elegida: opcion } : b));
       // Con la propuesta elegida, los archivos ya son el logo final (claro, oscuro e ícono).
@@ -526,13 +601,21 @@ export const clienteSimulado: ClienteApi = {
       } else if (fase === 'preguntas' && estado?.negocio.etapa === 'platica') {
         contestarPregunta(m.texto);
       } else {
-        // La Gerenta es ayuda en cualquier momento (también después del resumen).
+        // La Gerenta es ayuda en cualquier momento (también después del resumen): contesta corto y dice a quién ir.
         emitir('hilo.actividad', { hilo: 'gerenta', texto: 'Pensando…' });
         luego(1400, () => {
           emitir('hilo.actividad', { hilo: 'gerenta', texto: null });
-          decir('gerenta', 'hormiga', 'Anotado. Si es de tus redes, tu marca o tu página, tócale a esa hormiguita en el hormiguero; si es de ventas, cobros o legal, lo dejo en la lista para tu asesor.');
+          const ayuda = ayudaDeLaGerenta(m.texto);
+          decir('gerenta', 'hormiga', ayuda.texto, { camaraId: ayuda.camaraId });
         });
       }
+    } else if (!m.boton && pedirEncargo(m.hilo, m.texto, m.camaraId ?? null, anterior)) {
+      // Su "Trabajo personalizado": ya está en obra; la hormiguita solo contesta.
+      emitir('hilo.actividad', { hilo: m.hilo, texto: 'Anotando tu encargo…' });
+      luego(900, () => {
+        emitir('hilo.actividad', { hilo: m.hilo, texto: null });
+        decir(m.hilo, 'hormiga', '¡Va! Me pongo a trabajar en eso. Te aviso en cuanto lo tenga listo.', { camaraId: m.camaraId ?? anterior?.camaraId ?? null });
+      });
     } else if (anterior?.presentacion && anterior.autor === 'hormiga' && anterior.botones.length > 0) {
       // Contestó la pregunta de su presentación (o la dejó para después).
       const despues = /despu[eé]s/i.test(`${m.boton ?? ''} ${m.texto}`);
@@ -573,10 +656,22 @@ export const clienteSimulado: ClienteApi = {
     if (!ultimaLista()?.tarjetas.some((t) => t.estado === 'pendiente')) seguirApertura();
   },
 
+  async continuarLista(_id, respuestas) {
+    for (const r of respuestas) await clienteSimulado.confirmarActivo(_id, r.activoId, r.confirmado, { turno: false });
+    const { mensaje } = await clienteSimulado.enviarMensaje(_id, { hilo: 'gerenta', texto: 'Continuar', boton: BOTON_CONTINUAR });
+    return { mensaje };
+  },
+
   async cambiarTarea(_id, tareaId, c) {
     const tarea = (estado?.tareas ?? []).find((t) => t.id === tareaId);
     if (!tarea) throw new Error('No encontramos esa tarea. Puede que ya no exista.');
-    emitir('tarea.guardada', { ...tarea, estado: c.estado, respuesta: c.estado === 'hecha' ? (c.respuesta?.trim() || tarea.respuesta) : tarea.respuesta, actualizadaEn: ahora() });
+    const respuesta = c.estado === 'hecha' ? (c.respuesta?.trim() || tarea.respuesta) : tarea.respuesta;
+    emitir('tarea.guardada', { ...tarea, estado: c.estado, respuesta, actualizadaEn: ahora() });
+    // Como el servidor: el dato que pedía la tarea queda dicho en la plática de su hormiguita, y ella contesta.
+    if (c.estado === 'hecha' && respuesta && tarea.pide === 'texto') {
+      decir(tarea.hormiga, 'dueno', `${tarea.titulo}: ${respuesta}`, { camaraId: tarea.camaraId });
+      luego(900, () => decir(tarea.hormiga, 'hormiga', '¡Gracias! Ya lo tengo. Si quieres que lo ponga en tu solución, toca "Hazlo de nuevo" y lo dejo listo.', { camaraId: tarea.camaraId }));
+    }
     recalcular();
   },
 

@@ -23,6 +23,8 @@ interface DatosInfra {
   /** Dirección de su página: el dominio (si no es prestado), aunque el registro no conteste. */
   hostSitio: string | null;
   dominioPropio: string | null;
+  /** El dominio propio salió de lo que dijo el dueño ("Ya es mío"), no de su página. */
+  dominioDelDueno?: boolean;
   /** Si no tiene: cómo están los dominios con su nombre. */
   candidatos: EstadoDominio[];
   capturas: CapturaLeida[];
@@ -101,12 +103,16 @@ async function leer(r: Revision): Promise<void> {
       }
     }),
   );
-  // Una dirección prestada (wixsite, negocio.site…) no es su dominio: ni se consulta su registro.
-  d.dominioPropio = host && !esSubdominioGratis(host) ? dominioRegistrable(host) : null;
+  // Una dirección prestada (wixsite, negocio.site…) no es su dominio: ni se consulta su registro. Si el dueño ya nos
+  // dijo "Ya es mío" de un dominio (la plática lo guarda en `notas.dominio_propio`), ese es el suyo: se revisa su registro
+  // y no se vuelve a avisar que está ocupado.
+  const delDueno = dominioRegistrable(r.ctx.negocio.perfil.notas?.dominio_propio ?? '');
+  d.dominioPropio = host && !esSubdominioGratis(host) ? dominioRegistrable(host) : delDueno;
+  d.dominioDelDueno = !!delDueno && d.dominioPropio === delDueno;
   if (r.tiene('infra.dominio') || r.tiene('infra.pagina')) {
     // Con tope: si el registro no contesta, el dominio queda sin confirmar (nunca se inventa).
     const tope = Math.max(8_000, Math.min(30_000, r.ctx.quedaMs() - 120_000));
-    if (host && !esSubdominioGratis(host)) {
+    if (d.dominioPropio) {
       const dom = d.dominioPropio;
       if (dom) {
         await r.avance('Buscando tu dominio…');
@@ -446,7 +452,10 @@ function dictamenDominio(r: Revision, d: DatosInfra): Dictamen | null {
         ? `Tienes dominio propio (${x.dominio}), pero vence el ${vence}: renuévalo para no perder tu página.`
         : `Tienes dominio propio: ${x.dominio}${vence ? `, pagado hasta el ${vence}` : ''}.`,
       detalle: titular ? `Aparece registrado a nombre de "${titular}". Si no eres tú ni tu empresa, pídele a quien lo registró que te lo pase a tu nombre.` : 'El registro no muestra a nombre de quién está; revísalo en la cuenta donde pagas el dominio.',
-      evidencias: [ev.medicion(fuente, `Consulta del ${fecha} de ${x.dominio}: registrado${x.registrador ? ` con ${x.registrador}` : ''}${creado ? ` desde el ${creado}` : ''}${vence ? `, vence el ${vence}` : ''}${titular ? `, a nombre de ${titular}` : ''}.`, x.fuenteUrl)],
+      evidencias: [
+        ev.medicion(fuente, `Consulta del ${fecha} de ${x.dominio}: registrado${x.registrador ? ` con ${x.registrador}` : ''}${creado ? ` desde el ${creado}` : ''}${vence ? `, vence el ${vence}` : ''}${titular ? `, a nombre de ${titular}` : ''}.`, x.fuenteUrl),
+        ...(d.dominioDelDueno ? [ev.dueno(`Nos dijiste que ${x.dominio} es tuyo.`)] : []),
+      ],
       firmeza: 'firme',
     };
   }
@@ -463,6 +472,17 @@ function dictamenDominio(r: Revision, d: DatosInfra): Dictamen | null {
     };
   }
   if (d.dominioPropio) {
+    // Nos dijo que el dominio es suyo y el registro no contestó: vale lo que dijo (no se le vuelve a preguntar).
+    if (d.dominioDelDueno) {
+      return {
+        camara: 'infra.dominio',
+        semaforo: 'verde',
+        resumen: `Tienes dominio propio: ${d.dominioPropio}.`,
+        detalle: 'Esta vez el registro de dominios no contestó y no pude ver hasta cuándo está pagado: revísalo en la cuenta donde pagas el dominio.',
+        evidencias: [ev.dueno(`Nos dijiste que ${d.dominioPropio} es tuyo.`)],
+        firmeza: 'firme',
+      };
+    }
     // Su página está en un dominio propio, pero el registro no contestó: lo que se ve se dice; lo demás no se inventa.
     if (d.sitio?.abre) {
       return {

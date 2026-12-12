@@ -39,6 +39,8 @@ export function camaraTerminada(c: Camara, tareas: readonly Tarea[] = []): boole
   if (c.estado === 'listo' || c.estado === 'omitido') return true;
   if (c.estado !== 'semaforo') return false;
   if (c.necesita) return false;
+  // Trabajo personalizado esperando que el dueño le pida algo: no hay nada pendiente.
+  if (elementoDe(c.clave)?.alTerminar) return true;
   if (c.semaforo === 'verde') return true;
   // Amarillo, rojo o gris: termina solo si no hay nada que construirle.
   return !elementoDe(c.clave)?.solucion;
@@ -77,10 +79,11 @@ function calificar(camaras: Camara[], ahora: boolean): number | null {
 
 /**
  * Calificación 0–100. `antesGuardado` es el "Antes" ya congelado (o null si aún no termina la revisión).
- * El "Antes" se congela la primera vez que la revisión está completa.
+ * El "Antes" se congela la primera vez que la revisión está completa. Con `congelar: false` (durante la apertura,
+ * cuando las hormiguitas revisan temprano con datos que todavía pueden cambiar) no se congela todavía.
  */
-export function calcularPuntaje(camaras: Camara[], antesGuardado: Puntaje | null): Puntaje {
-  const completa = revisionCompleta(camaras);
+export function calcularPuntaje(camaras: Camara[], antesGuardado: Puntaje | null, o: { congelar?: boolean } = {}): Puntaje {
+  const completa = o.congelar !== false && revisionCompleta(camaras);
   const ramas = RAMAS.filter((r) => camaras.some((c) => c.hormiga === r));
   const desglose: DesgloseRama[] = ramas.map((hormiga) => {
     const suyas = camaras.filter((c) => c.hormiga === hormiga);
@@ -236,5 +239,6 @@ export function calcularGuia(estado: EstadoNegocio): Guia | null {
   // Lo que dejó para después se recuerda aquí, una sola vez y sin insistir (no detiene nada).
   const paraDespues = tareas.filter((t) => t.estado === 'despues').length;
   const recordatorio = paraDespues === 1 ? ' Te quedó 1 tarea para después.' : paraDespues > 1 ? ` Te quedaron ${paraDespues} tareas para después.` : '';
-  return { texto: `¡Ya quedó lo principal! Vamos a ver cómo va tu negocio.${recordatorio}`, boton: 'Ver mi resumen', destino: { tipo: 'resumen' } };
+  // El resumen no es el final: las hormiguitas siguen listas para lo que les pida.
+  return { texto: `¡Ya quedó lo principal! Mira cómo va tu negocio; si quieres más, pídeselo a cualquier hormiguita.${recordatorio}`, boton: 'Ver mi resumen', destino: { tipo: 'resumen' } };
 }

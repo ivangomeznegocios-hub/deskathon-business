@@ -10,6 +10,8 @@
  * - La IA escribe; si falla o se acaba el tiempo, se arma por código según el tipo de negocio.
  * - La reseña citada sale tal cual de Google (la pone el código, no la IA).
  * - Sin fotos del dueño se usa diseño tipográfico con su marca (el arte abstracto se veía genérico).
+ * Vuelta del dueño (§5): el dueño elige el estilo de sus imágenes (fotos reales · ilustraciones de su giro · solo sus
+ * colores) con un bloque `opciones` con vista previa; al elegir, se rehace en ese estilo (ver `./estilo.ts`).
  */
 import { z } from 'zod';
 import type { ArchivoRef, BloqueVista, PublicacionVista } from '../../../shared/contrato';
@@ -25,6 +27,7 @@ import {
   redesElegidasDelNegocio,
   slugLimpio,
 } from './comun';
+import { bloqueEstilo, estiloDeImagenes, ilustracionDelGiro, type EstiloImagen } from './estilo';
 import { componerImagenMarca, crearMiniaturaPublicaciones, crearVistaPerfil, generarFotoSegura } from './imagenes';
 import { type DatosBase, cortarNatural, datosBase, hashtagDe, hashtagNatural, invitacionCorta, normalizar, ofertaBreve, tituloLimpio } from './negocio';
 import { claveDeRed, presenciaDe, textoDias } from './recomendacion';
@@ -508,31 +511,39 @@ ${listaRanuras}${notaResena}`,
 
   await ctx.avance('Diseñando tus 7 imágenes…', 0.45);
 
-  // Fotos reales del dueño (o de sus publicaciones confirmadas): van en las ranuras que lucen foto.
+  // Estilo de las imágenes (§5): con sus fotos reales, con ilustraciones de su giro o solo con sus colores. Lo elige el
+  // dueño con el bloque de opciones; la primera vez, sus fotos si las hay y si no, ilustraciones.
   const fotosReales = await cargarFotosReales(ctx, 4);
+  const { estilo, elegido: estiloElegido } = estiloDeImagenes(ctx, fotosReales.length > 0);
   const ranurasConFoto = plan.map((r, i) => (r.conFoto ? i : -1)).filter((i) => i >= 0);
   const fotoDe = new Map<number, { bytes: Uint8Array; mime: string }>();
-  ranurasConFoto.forEach((idx, k) => {
-    const f = fotosReales[k];
-    if (f) fotoDe.set(idx, { bytes: f.bytes, mime: f.mime });
-  });
   let usoFotoIA = false;
-  if (fotosReales.length === 0) {
-    // Foto con IA solo si el interruptor está encendido, y solo de ambientación (nunca el producto).
-    const gen = await generarFotoSegura(`Ambientación cálida y realista para ${base.oferta}${base.enCiudad}, sin texto, sin personas reconocibles`, 'cuadrado');
-    if (gen) {
-      fotoDe.set(0, gen);
-      usoFotoIA = true;
+  if (estilo === 'fotos') {
+    // Fotos reales del dueño (o de sus publicaciones confirmadas): van en las ranuras que lucen foto.
+    ranurasConFoto.forEach((idx, k) => {
+      const f = fotosReales[k];
+      if (f) fotoDe.set(idx, { bytes: f.bytes, mime: f.mime });
+    });
+    if (fotosReales.length === 0) {
+      // Foto con IA solo si el interruptor está encendido, y solo de ambientación (nunca el producto).
+      const gen = await generarFotoSegura(`Ambientación cálida y realista para ${base.oferta}${base.enCiudad}, sin texto, sin personas reconocibles`, 'cuadrado');
+      if (gen) {
+        fotoDe.set(0, gen);
+        usoFotoIA = true;
+      }
+    }
+  } else if (estilo === 'ilustraciones') {
+    for (const [k, idx] of ranurasConFoto.entries()) {
+      const arte = await ilustracionDelGiro(ctx, k);
+      if (arte) fotoDe.set(idx, arte);
     }
   }
 
-  const imagenes: { archivo: ArchivoRef; bytes: Uint8Array; mime: string }[] = [];
-  for (let i = 0; i < plan.length; i++) {
+  const componerDia = (i: number, foto: { bytes: Uint8Array; mime: string } | null) => {
     const ranura = plan[i];
     const pub = publicaciones[i];
-    const foto = fotoDe.get(i) ?? null;
     const diseno = foto && ranura.conFoto ? ranura.conFoto : ranura.sinFoto;
-    const compuesta = await componerImagenMarca({
+    return componerImagenMarca({
       formato: 'cuadrado',
       plantilla: diseno.plantilla,
       kit: ctx.kit,
@@ -545,6 +556,12 @@ ${listaRanuras}${notaResena}`,
       variante: diseno.variante,
       salida: foto ? 'jpeg' : 'png',
     });
+  };
+
+  const imagenes: { archivo: ArchivoRef; bytes: Uint8Array; mime: string }[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const foto = fotoDe.get(i) ?? null;
+    const compuesta = await componerDia(i, foto);
     const ext = compuesta.mime === 'image/jpeg' ? 'jpg' : 'png';
     const archivo = await ctx.archivos.guardar({
       nombre: `${String(i + 1).padStart(2, '0')}-${slugLimpio(dias[i].dia) || `dia${i + 1}`}.${ext}`,
@@ -587,20 +604,40 @@ ${listaRanuras}${notaResena}`,
 
   const archivos: ArchivoRef[] = [...imagenes.map((x) => x.archivo), ...(perfil ? [perfil] : [])];
 
+  // Vista previa de cada estilo: la de esta versión y la misma publicación en los otros dos (si se puede hacer).
+  const muestra = ranurasConFoto[0] ?? 0;
+  const previas: Partial<Record<EstiloImagen, string>> = { [estilo]: imagenes[muestra].archivo.url };
+  await Promise.all(
+    (['fotos', 'ilustraciones', 'colores'] as EstiloImagen[])
+      .filter((e) => e !== estilo && !(e === 'fotos' && fotosReales.length === 0))
+      .map(async (e) => {
+        try {
+          const foto = e === 'fotos' ? { bytes: fotosReales[0].bytes, mime: fotosReales[0].mime } : e === 'ilustraciones' ? await ilustracionDelGiro(ctx, 0) : null;
+          if (e === 'ilustraciones' && !foto) return;
+          const img = await componerDia(muestra, foto);
+          const a = await ctx.archivos.guardar({ nombre: `estilo-${e}.${img.mime === 'image/jpeg' ? 'jpg' : 'png'}`, mime: img.mime, bytes: img.bytes, origen: 'generado' });
+          previas[e] = a.url;
+        } catch (err) {
+          ctx.bitacora(`semana1: no salió la muestra del estilo ${e}`, err instanceof Error ? err.message : String(err));
+        }
+      }),
+  );
+
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
-  if (fotosReales.length === 0) {
+  if (fotosReales.length === 0 && estilo === 'fotos') {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
       texto: usoFotoIA
         ? 'La foto del lunes es de ambientación; las demás van con tus colores. Mándame 3 o 4 fotos de tu trabajo y las rehago con ellas.'
-        : 'Van con tus colores porque aún no tengo fotos tuyas. Mándame 3 o 4 fotos de tu trabajo y las rehago con ellas.',
+        : 'Aún no tengo fotos tuyas: por ahora van con tus colores. Mándame 3 o 4 fotos de tu trabajo y las rehago con ellas.',
     });
   }
   vista.push(
     { tipo: 'calendario', titulo: `Tu semana 1: del lunes ${dias[0].fecha} al domingo ${dias[6].fecha}`, dias: calendarioDias },
     { tipo: 'publicaciones', titulo: 'Tus 7 publicaciones, listas para copiar', publicaciones: publicacionesVista },
+    bloqueEstilo(estilo, { hayFotos: fotosReales.length > 0, previas }),
   );
   if (perfil) {
     vista.push({ tipo: 'imagen', titulo: 'Así se verá tu perfil al terminar la semana', url: perfil.url, alt: `Vista de cómo se verá el perfil de ${base.nombre} con las 7 publicaciones`, fondo: 'claro' });
@@ -620,8 +657,9 @@ ${listaRanuras}${notaResena}`,
     },
   ];
 
+  // Sus fotos se le piden (una vez, con "Después") si no hay y no eligió otro estilo a propósito.
   const preguntas =
-    fotosReales.length === 0
+    fotosReales.length === 0 && (estilo === 'fotos' || !estiloElegido)
       ? [
           {
             texto: '¿Me pasas 3 o 4 fotos de tu trabajo o de tu negocio? Con ellas vuelvo a hacer las imágenes de tu semana 1 con tus fotos reales.',
@@ -641,7 +679,8 @@ ${listaRanuras}${notaResena}`,
       publicaciones: publicaciones.map((p, i) => ({ ...p, dia: dias[i].dia, fecha: dias[i].fecha, hora: horas[i], imagen: imagenes[i].archivo.nombre })),
       fechas: dias,
       plan: plan.map((r) => r.clave),
-      fotosRealesUsadas: Math.min(fotosReales.length, ranurasConFoto.length),
+      fotosRealesUsadas: estilo === 'fotos' ? Math.min(fotosReales.length, ranurasConFoto.length) : 0,
+      estilo,
       deIA: ia.deIA,
       usoFotoIA,
       usoAmbientacion: usoFotoIA,

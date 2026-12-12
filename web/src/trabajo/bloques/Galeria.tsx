@@ -29,6 +29,20 @@ const EJEMPLOS: { tipo: BloqueVista['tipo']; nota: string; bloque: BloqueVista }
   },
   { tipo: 'galeria', nota: 'Galería (claro, oscuro y cuadros)', bloque: vistaDe('logo', 'galeria') },
   { tipo: 'opciones', nota: 'Opciones para elegir', bloque: vistaDe('logo', 'opciones') },
+  {
+    tipo: 'opciones',
+    nota: 'Opciones de estilo (ya viene una elegida): miniaturas lado a lado',
+    bloque: {
+      tipo: 'opciones',
+      pregunta: '¿Cómo prefieres tus imágenes?',
+      elegida: 'estilo_ilustraciones',
+      opciones: [
+        { id: 'estilo_fotos', titulo: 'Con fotos reales', descripcion: 'Súbeme 3 o 4 fotos tuyas y las uso.' },
+        { id: 'estilo_ilustraciones', titulo: 'Con ilustraciones', imagenUrl: imagenDemo('Ilustración', ROSA, 600, 600) },
+        { id: 'estilo_colores', titulo: 'Solo mis colores', imagenUrl: imagenDemo('Tus colores', VINO, 600, 600) },
+      ],
+    },
+  },
   { tipo: 'paleta', nota: 'Paleta copiable', bloque: vistaDe('paleta', 'paleta') },
   { tipo: 'tipografias', nota: 'Tipografías', bloque: vistaDe('paleta', 'tipografias') },
   { tipo: 'publicaciones', nota: 'Carrusel de publicaciones', bloque: vistaDe('semana1', 'publicaciones') },
@@ -54,6 +68,7 @@ const EJEMPLOS: { tipo: BloqueVista['tipo']; nota: string; bloque: BloqueVista }
   { tipo: 'qr', nota: 'QR descargable', bloque: vistaDe('qr_resenas', 'qr') },
   { tipo: 'sitio', nota: 'Vista previa de la página', bloque: vistaDe('landing', 'sitio') },
   { tipo: 'anuncio', nota: 'Anuncio', bloque: vistaDe('anuncios', 'anuncio') },
+  { tipo: 'anuncio', nota: 'Anuncio en Google (como resultado de búsqueda)', bloque: vistaDe('anuncios_google', 'anuncio') },
   {
     tipo: 'archivo',
     nota: 'Archivo',

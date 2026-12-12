@@ -69,6 +69,23 @@ export function nombreArchivo(texto: string, respaldo = 'deskant'): string {
   );
 }
 
+const TECNICO = [
+  /\b(is not|not defined|not a function|undefined|null|TypeError|ReferenceError|SyntaxError|RangeError|Failed to fetch|NetworkError|Load failed|Unexpected token|JSON|fetch|Cannot read|status code|aborted|timeout)\b/i,
+  /\bNaN\b|Error:/,
+  /[{}<>]|=>/,
+];
+
+/**
+ * Un problema que se le enseña al dueño, en palabras llanas: los avisos que vienen del servidor ya están en
+ * español y se quedan igual; si llega algo de la computadora ("x is not defined", "Failed to fetch"), se cambia
+ * por una frase amable.
+ */
+export function mensajeLlano(texto: string | null | undefined): string {
+  const t = (texto ?? '').trim();
+  if (!t || TECNICO.some((r) => r.test(t))) return 'Algo no salió bien. Vuelve a intentar en un momento.';
+  return t;
+}
+
 /** Lista en español: "Marca, Redes y Visibilidad". */
 export function listaHumana(partes: string[]): string {
   if (partes.length <= 1) return partes[0] ?? '';

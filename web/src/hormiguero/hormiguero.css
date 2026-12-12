@@ -81,6 +81,13 @@
 .hg-mundo {
   position: relative;
 }
+/* Celular con el cajón arriba (A5 pone `data-cajon` en la app): holgura abajo para que hasta el último túnel
+   pueda subir a la franja que queda a la vista (sin esto, las habitaciones de Infraestructura quedaban tapadas). */
+[data-cajon='abierto'] .hg-raiz::after {
+  content: '';
+  display: block;
+  height: calc(100% - var(--franja, 120px));
+}
 
 .hg-lienzo {
   position: absolute;
@@ -150,8 +157,20 @@
   font: inherit;
 }
 
+/* Que se note que se toca: con ratón, contorno blanco y sombra; la marca de arriba se levanta un poco. */
 .hg-camara:hover {
   background: rgba(255, 248, 238, 0.08);
+}
+@media (hover: hover) {
+  .hg-camara:hover {
+    background: rgba(255, 248, 238, 0.16);
+    box-shadow:
+      0 0 0 3px rgba(255, 255, 255, 0.85),
+      0 8px 16px rgba(26, 12, 5, 0.35);
+  }
+  .hg-camara:hover .hg-camara__marca {
+    margin-top: -3px;
+  }
 }
 
 .hg-camara:focus-visible {
@@ -279,6 +298,16 @@
   color: #ffffff;
   background: #15803d;
   animation: hg-respira 1.5s ease-in-out infinite;
+}
+/* Trabajo personalizado: invita a pedirle algo (late suave, sin prisa). */
+.hg-camara__marca--pideme {
+  color: #ffffff;
+  background: #1d4ed8;
+  animation: hg-respira 2.2s ease-in-out infinite;
+}
+.hg-camara__mas {
+  font-size: 1.25em;
+  line-height: 0.9;
 }
 .hg-camara__marca--terminada {
   color: #4a3200;
@@ -610,6 +639,12 @@
   background: #fffdf9;
   box-shadow: -3px -3px 0 0 var(--color-hormiga, #f59e0b);
   transform: rotate(45deg);
+}
+/* Arriba de la hormiguita (cuando abajo ya no cabe): la flechita apunta hacia abajo. */
+.hg-presenta--arriba::before {
+  top: auto;
+  bottom: -10px;
+  box-shadow: 3px 3px 0 0 var(--color-hormiga, #f59e0b);
 }
 .hg-presenta--final {
   --color-hormiga: #f59e0b;

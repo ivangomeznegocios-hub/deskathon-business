@@ -1353,7 +1353,9 @@
 }
 .mini-pub__ver {
   align-self: flex-start;
-  margin: 0 10px;
+  margin: -7px 2px;
+  padding: 7px 8px;
+  min-height: 36px;
   font-size: 14px;
 }
 .mini-pub__acciones {
@@ -1372,4 +1374,323 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+/* A4 · Ícono de la red junto a su nombre en tablas y textos para copiar. */
+.con-red {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.con-red > svg {
+  flex: none;
+}
+
+/* A4 · Opciones de estilo (fotos reales / ilustraciones / solo tus colores): miniaturas lado a lado. */
+.estilos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  gap: 10px;
+}
+.estilo {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto);
+  text-align: center;
+  cursor: pointer;
+}
+.estilo:disabled {
+  cursor: default;
+}
+.estilo__imagen {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid var(--borde);
+  border-radius: 14px;
+  background: #fff;
+  transition:
+    border-color var(--transicion),
+    box-shadow var(--transicion),
+    transform 160ms ease;
+}
+.estilo__imagen img,
+.estilo__imagen .imagen-respaldo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.estilo:not(:disabled):hover .estilo__imagen {
+  border-color: #cfb89f;
+  transform: translateY(-2px);
+}
+.estilo:not(:disabled):active .estilo__imagen {
+  transform: scale(0.97);
+}
+.estilo--elegida .estilo__imagen {
+  border-color: #15803d;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.2);
+}
+.estilo__palomita {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #15803d;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.estilo__vacia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 8px;
+  background: repeating-linear-gradient(135deg, #faf5ee 0 8px, #f3ebe0 8px 16px);
+  color: var(--texto-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.estilo__titulo {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.estilo--elegida .estilo__titulo {
+  color: #15803d;
+}
+
+/* A4 · Tabla de datos cortos apilada en tarjetas: los datos en rejilla (dos o tres por renglón). */
+@container tabla (max-width: 439px) {
+  .bloque-tabla--datos .tabla tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 2px 14px;
+  }
+  .bloque-tabla--datos .tabla tbody th {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A4 · Anuncio de Google: como un resultado de búsqueda (CF 01:36), sin imagen ni avatar redondo grande. */
+.anuncio--google {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 16px 16px;
+}
+.anuncio-g__patrocinado {
+  color: #202124;
+  font-size: 14px;
+  font-weight: 800;
+}
+.anuncio-g__quien {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.anuncio-g__icono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #dadce0;
+  border-radius: 50%;
+  background: #f1f3f4;
+  color: #4d5156;
+  font-size: 13px;
+  font-weight: 800;
+}
+.anuncio-g__nombre {
+  color: #202124;
+  font-size: 15px;
+}
+.anuncio-g__titular {
+  margin-top: 4px;
+  color: #1a0dab;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.anuncio-g__texto {
+  margin: 0;
+  color: #4d5156;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.anuncio-g__liga {
+  margin-top: 4px;
+  color: #1a0dab;
+  font-size: 15px;
+}
+
+/* A4 · Tarjetas de texto (no de datos cortos): la etiqueta va en el mismo renglón que su texto ("Para qué: …"),
+   un renglón menos por dato. */
+@container tabla (max-width: 439px) {
+  .bloque-tabla--ancha:not(.bloque-tabla--datos) .tabla td::before {
+    content: attr(data-columna) ':';
+    display: inline;
+    margin-right: 6px;
+  }
+}
+
+/* A4 · Dato corto (nombre, categoría, teléfono): su botón "Copiar" va a la derecha, en el mismo renglón. */
+.campo-dato--corto dd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.campo-dato--corto .campo-dato__valor {
+  flex: 1;
+  min-width: 0;
+}
+.campo-dato--corto .campo-dato__copiar {
+  flex: none;
+  margin-top: 0;
+}
+
+/* A4 · Imagen que se ve en grande al tocarla (bloque `imagen`). */
+.ampliable {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.bloque-imagen .ampliable img {
+  margin: 0 auto;
+}
+.ampliable__lupa {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.94);
+  color: var(--texto);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.2);
+}
+.en-grande {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgb(24 18 12 / 0.84);
+  animation: en-grande-entra 180ms ease-out;
+}
+.en-grande__caja {
+  max-width: min(1080px, 100%);
+  max-height: calc(100% - 64px);
+  overflow: auto;
+  border-radius: 12px;
+  background: #fff;
+}
+.en-grande__caja img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 112px);
+  width: auto;
+  height: auto;
+}
+.en-grande__cerrar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--texto);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+@keyframes en-grande-entra {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* En la galería, la imagen ampliable llena su recuadro 4:3 como antes (también las cuadradas: sin esto
+   crecían más que el recuadro y la lupa quedaba cortada). */
+.galeria__item .lienzo-imagen {
+  position: relative;
+}
+.galeria__item .ampliable {
+  position: absolute;
+  inset: 0;
+}
+.galeria__item .ampliable__lupa {
+  right: 6px;
+  bottom: 6px;
+  width: 30px;
+  height: 30px;
+}
+/* A4 · Las imágenes de las publicaciones (tira y carrusel), del anuncio y la vista del archivo también se tocan
+   para verlas en grande; cada una sigue llenando su recuadro. */
+.mini-pub__imagen,
+.publicacion__imagen,
+.anuncio__imagen,
+.archivo__vista {
+  position: relative;
+}
+.mini-pub__imagen .ampliable,
+.publicacion__imagen .ampliable,
+.anuncio__imagen .ampliable,
+.archivo__vista .ampliable {
+  position: absolute;
+  inset: 0;
+}
+.mini-pub__imagen .ampliable__lupa {
+  right: 6px;
+  bottom: 6px;
+  width: 28px;
+  height: 28px;
+}
+.archivo__vista .ampliable__lupa {
+  right: 3px;
+  bottom: 3px;
+  width: 22px;
+  height: 22px;
+}
+.archivo__vista .ampliable__lupa svg {
+  width: 14px;
+  height: 14px;
 }

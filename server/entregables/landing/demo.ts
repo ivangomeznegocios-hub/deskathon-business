@@ -254,6 +254,61 @@ const CASOS_EXTRA: CasoDemo[] = [
     sinLecturas: true,
   },
   {
+    // D5: taquería con local y marca neutra (portada con foto de ambiente o ilustración).
+    clave: 'taqueria',
+    titulo: 'Taquería El Fogón · tacos al pastor en Guadalajara, marca neutra',
+    negocio: {
+      slug: 'taqueria-el-fogon',
+      nombre: 'Taquería El Fogón',
+      frase: 'Tacos al pastor y de suadero en Guadalajara, se llama Taquería El Fogón',
+      giro: 'Taquería',
+      tipo: 'fisico',
+      cliente: 'personas',
+      ciudad: 'Guadalajara',
+      whatsapp: '33 3456 7890',
+      perfil: {
+        atiendeEnZona: true,
+        queVende: 'Tacos al pastor, de suadero y de bistec, con salsas de la casa',
+        horario: 'Martes a domingo de 6:00 pm a 12:00 am',
+        productos: [
+          { nombre: 'Tacos al pastor', descripcion: 'Con piña, cebolla y cilantro.', fuente: 'Dueño' },
+          { nombre: 'Tacos de suadero', descripcion: 'Suavecitos, en tortilla de maíz.', fuente: 'Dueño' },
+          { nombre: 'Orden para llevar', descripcion: 'Por docena, con sus salsas.', fuente: 'Dueño' },
+        ],
+      },
+    },
+    kit: kitNeutro('Taquería El Fogón'),
+    sinLecturas: true,
+  },
+  {
+    // D5: consultorio dental (salud), con dirección y horario.
+    clave: 'dentista',
+    titulo: 'Sonrisa Clara · consultorio dental en Mérida',
+    negocio: {
+      slug: 'sonrisa-clara',
+      nombre: 'Sonrisa Clara',
+      frase: 'Consultorio dental familiar en Mérida, se llama Sonrisa Clara',
+      giro: 'Consultorio dental',
+      tipo: 'fisico',
+      cliente: 'personas',
+      ciudad: 'Mérida',
+      whatsapp: '999 123 4567',
+      perfil: {
+        atiendeEnZona: true,
+        queVende: 'Limpiezas, resinas, blanqueamiento y ortodoncia para toda la familia',
+        direccion: 'Calle 60 #350, Centro, Mérida, Yuc.',
+        horario: 'Lunes a viernes de 9:00 a 19:00; Sábado de 9:00 a 14:00',
+        productos: [
+          { nombre: 'Limpieza dental', descripcion: 'Revisión y limpieza profunda.', fuente: 'Dueño' },
+          { nombre: 'Blanqueamiento', descripcion: 'En consultorio, con valoración previa.', fuente: 'Dueño' },
+          { nombre: 'Ortodoncia', descripcion: 'Brackets y seguimiento mensual.', fuente: 'Dueño' },
+        ],
+      },
+    },
+    kit: kitNeutro('Sonrisa Clara'),
+    sinLecturas: true,
+  },
+  {
     clave: 'sin-nombre',
     titulo: 'Sin nombre todavía (H-26) · "Vendo tamales ricos", Toluca, sin WhatsApp',
     negocio: {
@@ -333,6 +388,15 @@ async function correrDemo() {
       if (a) archivosDemo.set(id, a);
     }
   };
+  /** Registra todo archivo "/f/<id>/…" que aparezca en el contenido o la vista (fotos de ambiente, ilustración, muestras). */
+  const registrarRutas = async (arnes: ReturnType<typeof crearArnes>, ...cosas: unknown[]) => {
+    const ids = new Set<string>();
+    JSON.stringify(cosas, (_k, v) => {
+      if (typeof v === 'string') for (const m of v.matchAll(/\/f\/([^/"?]+)\//g)) ids.add(decodeURIComponent(m[1]));
+      return v;
+    });
+    await registrarArchivos(arnes, [...ids]);
+  };
 
   // 1. Caso principal: Dulce Lupita (pastelería con local, reseñas y redes del ejemplo)
   const arnes = crearArnes({ carpeta: 'D' });
@@ -345,6 +409,7 @@ async function correrDemo() {
     const resLanding = await CONSTRUCTORAS_LANDING.landing!(ctxLanding);
     const contenidoPrincipal = resLanding.contenido as ContenidoLanding;
     await registrarArchivos(arnes, [...resLanding.archivos.map((a) => a.id), ...(resLanding.miniatura ? [resLanding.miniatura.id] : [])]);
+    await registrarRutas(arnes, resLanding.contenido, resLanding.vista);
 
     const htmlBorrador = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: true });
     const htmlPublicada = dibujarLanding(contenidoPrincipal, ctxLanding.kit, ctxLanding.negocio, { borrador: false });
@@ -435,6 +500,34 @@ async function correrDemo() {
     const resCaso = await CONSTRUCTORAS_LANDING.landing!(ctxCaso);
     const contenidoCaso = resCaso.contenido as ContenidoLanding;
     await registrarArchivos(arnesCaso, resCaso.archivos.map((a) => a.id));
+    await registrarRutas(arnesCaso, resCaso.contenido, resCaso.vista, resCaso.miniatura);
+    const opcionesEstilo = resCaso.vista.find((b) => b.tipo === 'opciones');
+    console.log(
+      `   imágenes: estilo=${contenidoCaso.estiloImagenes} · ambiente=${(contenidoCaso.ambiente ?? []).length} · fotos del negocio=${contenidoCaso.fotos.length}${
+        opcionesEstilo && opcionesEstilo.tipo === 'opciones' ? ` · opciones=${opcionesEstilo.opciones.map((o) => `${o.id}${o.imagenUrl ? '+img' : ''}`).join('/')}` : ''
+      }`,
+    );
+    for (const a of contenidoCaso.ambiente ?? []) console.log(`     · ${a.ancho}×${a.alto} «${a.credito.titulo}» de ${a.credito.autor} (${a.credito.licencia}) — ${a.alt}`);
+    // Con ESTILOS=1, cada caso también se rehace en los otros dos estilos (como si el dueño tocara la opción).
+    if (process.env.ESTILOS === '1') {
+      for (const estilo of ['fotos', 'ilustraciones', 'colores'] as const) {
+        if (estilo === contenidoCaso.estiloImagenes) continue;
+        const ctxEstilo = arnesCaso.contextoConstruccion('landing', {
+          entregableId: `ent-${caso.clave}-${estilo}`,
+          version: 2,
+          activos: ctxCaso.activos,
+          anterior: { numero: 1, contenido: contenidoCaso, comentarioDueno: null },
+          opcionElegida: estilo,
+        });
+        ctxEstilo.negocio.perfil = ctxCaso.negocio.perfil;
+        const t1 = Date.now();
+        const resEstilo = await CONSTRUCTORAS_LANDING.landing!(ctxEstilo);
+        await registrarRutas(arnesCaso, resEstilo.contenido, resEstilo.vista, resEstilo.miniatura);
+        borradores.set(`ent-${caso.clave}-${estilo}`, { negocio: ctxEstilo.negocio, tipo: 'landing', version: 2, contenido: resEstilo.contenido, kit: ctxEstilo.kit, publicado: false });
+        indice.push({ href: `/s/borrador/ent-${caso.clave}-${estilo}`, texto: `Estilo «${estilo}»: ${caso.titulo}` });
+        console.log(`   ↳ estilo ${estilo} en ${segundosDesde(t1)} → ${(resEstilo.contenido as ContenidoLanding).estiloImagenes}`);
+      }
+    }
     const htmlCaso = dibujarLanding(contenidoCaso, ctxCaso.kit, ctxCaso.negocio, { borrador: false });
     writeFileSync(path.join(arnes.carpeta, `landing-${caso.clave}.html`), htmlCaso, 'utf8');
     writeFileSync(path.join(arnes.carpeta, `landing-${caso.clave}.json`), JSON.stringify(contenidoCaso, null, 2), 'utf8');

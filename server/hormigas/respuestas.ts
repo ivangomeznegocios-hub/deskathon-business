@@ -127,6 +127,11 @@ export interface BusquedaGuardada {
   /** La búsqueda en Google, para "ver la fuente". */
   url: string | null;
   buscadoEn: string;
+  /** Cómo salió SU resultado en Google (título y texto tal cual), si salió. Para "Así te ve Google hoy". */
+  titulo?: string | null;
+  descripcion?: string | null;
+  /** Lo que salió antes o en vez de él (sin lo suyo): para ver quién le gana esa búsqueda. Máximo 5. */
+  otros?: { posicion: number; titulo: string; url: string }[];
 }
 
 export function busquedasGuardadas(lecturas: Record<string, unknown>): BusquedaGuardada[] {

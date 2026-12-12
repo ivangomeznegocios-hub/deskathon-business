@@ -8,7 +8,7 @@
 import type { BloqueVista } from '../../../shared/contrato';
 import type { Canal } from './textos';
 
-export type ModoCotizador = 'pedido' | 'informes' | 'cotizar';
+export type ModoCotizador = 'pedido' | 'informes' | 'cita' | 'cotizar';
 
 /** Contacto del asesor (las mismas variables de entorno que usa el cierre del resumen). Solo https. */
 export function contactoAsesorPagina(env: Record<string, string | undefined> = process.env): { texto: string; url: string } | null {
@@ -64,7 +64,7 @@ function escaparAtributo(t: string): string {
 
 /** Código para pegar en cualquier página que permita "insertar HTML". Solo un marco con la dirección del cotizador. */
 export function codigoInsertarCotizador(url: string, nombre: string, modo: ModoCotizador = 'cotizar'): string {
-  const que = modo === 'pedido' ? 'Haz tu pedido' : modo === 'informes' ? 'Pide informes' : 'Cotiza';
+  const que = modo === 'pedido' ? 'Haz tu pedido' : modo === 'informes' ? 'Pide informes' : modo === 'cita' ? 'Agenda tu cita' : 'Cotiza';
   return `<iframe src="${escaparAtributo(url)}" title="${escaparAtributo(`${que} con ${nombre}`)}" loading="lazy" style="width:100%;max-width:1000px;height:1150px;border:0;border-radius:16px;display:block;margin:0 auto"></iframe>`;
 }
 
@@ -82,7 +82,7 @@ export interface DatosBloquesCotizador {
 }
 
 export function bloquesCotizador(d: DatosBloquesCotizador): BloqueVista[] {
-  const nombreCot = d.modo === 'pedido' ? 'tu formulario de pedidos' : d.modo === 'informes' ? 'tu formulario de informes' : 'tu cotizador';
+  const nombreCot = d.modo === 'pedido' ? 'tu formulario de pedidos' : d.modo === 'informes' ? 'tu formulario de informes' : d.modo === 'cita' ? 'tu formulario de citas' : 'tu cotizador';
   const Nombre = nombreCot.charAt(0).toUpperCase() + nombreCot.slice(1);
   const bloques: BloqueVista[] = [
     { tipo: 'sitio', titulo: `Prueba ${nombreCot} como si fueras tu cliente`, url: d.urlVistaPrevia, alto: 640 },
@@ -98,7 +98,9 @@ export function bloquesCotizador(d: DatosBloquesCotizador): BloqueVista[] {
           texto:
             d.modo === 'informes'
               ? 'No inventamos costos: llega una solicitud clara con lo que quiere aprender y tú contestas con la información. Si me pasas tus costos en el chat, los agrego.'
-              : 'Sin tu lista de precios no inventamos montos: llega una solicitud clara y tú contestas con tu precio. Si me pasas tus precios en el chat, los agrego.',
+              : d.modo === 'cita'
+                ? 'No inventamos precios: llega una solicitud de cita clara y tú confirmas el día, la hora y el costo. Si me pasas tus precios en el chat, los agrego.'
+                : 'Sin tu lista de precios no inventamos montos: llega una solicitud clara y tú contestas con tu precio. Si me pasas tus precios en el chat, los agrego.',
         },
   ];
 

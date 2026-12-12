@@ -110,12 +110,16 @@ export const REVISION_DEMO: Record<string, RevisionDemo> = {
   'visibilidad.datos': { semaforo: 'amarillo', porque: 'El teléfono de tu Facebook es distinto al de tu ficha de Google.', revisando: 'Comparando tus datos…', construyendo: 'Armando tus correcciones…', evidencia: { tipo: 'enlace', fuente: 'Facebook', url: FB, cita: 'Teléfono en Facebook: 222 123 4567. En Google: 222 765 4321.' } },
   'visibilidad.google': { semaforo: 'amarillo', porque: 'Apareces al buscar tu nombre, pero no al buscar "pasteles para boda en Puebla".', revisando: 'Buscándote en Google…', construyendo: 'Eligiendo tus búsquedas…', evidencia: { tipo: 'medicion', fuente: 'Búsqueda en Google', url: 'https://www.google.com/search?q=pasteles+para+boda+en+Puebla', cita: 'Búsqueda "pasteles para boda en Puebla", 11 dic 2026: no apareces en los primeros 20 resultados.' } },
   'visibilidad.asistentes': { semaforo: 'rojo', porque: 'Al preguntarle a un asistente de IA por pasteles de boda en Puebla, no te menciona.', revisando: 'Preguntando por ti…', construyendo: 'Escribiendo tus respuestas…', evidencia: { tipo: 'medicion', fuente: 'Prueba con asistente de IA', cita: 'Pregunta "¿dónde pido un pastel de boda en Puebla?", 11 dic 2026: 5 negocios mencionados, ninguno es Dulce Lupita.' } },
+  'visibilidad.competencia': { semaforo: 'amarillo', porque: 'Vas a menos de 20 puntos del promedio de 3 pastelerías de Puebla: te ganan en reseñas y en fotos.', revisando: 'Mirando a tu competencia…', construyendo: 'Armando tu marcador…', evidencia: { tipo: 'medicion', fuente: 'Google Maps', url: 'https://www.google.com/maps/search/pasteler%C3%ADa+Puebla', cita: 'Búsqueda "pastelería Puebla" en Google Maps, 11 dic 2026: 3 negocios con 4.4 a 4.8 estrellas y 90 a 180 reseñas.' } },
+  'visibilidad.seo': { semaforo: 'amarillo', porque: 'Tu página no dice en su título que haces pasteles de boda ni que estás en Puebla. Calificación: 45 de 100.', revisando: 'Viendo cómo te lee Google…', construyendo: 'Escribiendo tus textos…', evidencia: { tipo: 'medicion', fuente: 'Tu página', url: 'https://www.dulcelupita.demo/', cita: 'Título de la página, 11 dic 2026: "Inicio".' } },
   'infra.pagina': { semaforo: 'rojo', porque: 'No encontramos una página de tu negocio.', revisando: 'Buscando tu página…', construyendo: 'Armando tu página web…', evidencia: { tipo: 'medicion', fuente: 'Búsqueda en Google', url: 'https://www.google.com/search?q=%22Dulce+Lupita%22+Puebla+sitio', cita: 'Búsqueda "Dulce Lupita" Puebla, 11 dic 2026: solo aparecen tus redes y tu ficha de Google.' } },
   'infra.cotizador': { semaforo: 'rojo', porque: 'Hoy un cliente tiene que escribirte para saber cuánto cuesta un pastel.', revisando: 'Viendo cómo cotizas…', construyendo: 'Construyendo tu cotizador…', evidencia: { tipo: 'enlace', fuente: 'Instagram', url: IG, cita: 'Biografía: "Precios por mensaje directo".' } },
   'infra.whatsapp': { semaforo: 'amarillo', porque: 'Tu WhatsApp aparece escrito en Instagram, pero no hay botón para escribirte en un toque.', revisando: 'Probando tu WhatsApp…', construyendo: 'Conectando tu WhatsApp…', evidencia: { tipo: 'enlace', fuente: 'Instagram', url: IG, cita: 'Biografía con el número escrito como texto, sin enlace.' } },
   'infra.liga': { semaforo: 'rojo', porque: 'Tus perfiles no tienen una liga que lleve a todo lo tuyo.', revisando: 'Revisando tus enlaces…', construyendo: 'Juntando tus enlaces…', evidencia: { tipo: 'enlace', fuente: 'Instagram', url: IG, cita: 'Biografía sin enlace.' } },
   'infra.dominio': { semaforo: 'rojo', porque: 'Todavía no tienes un dominio propio.', revisando: 'Buscando tu dominio…', construyendo: 'Buscando dominios libres…', evidencia: { tipo: 'medicion', fuente: 'Consulta de dominios', cita: 'dulcelupita.mx, consulta del 11 dic 2026: sin registro a tu nombre.' } },
-  'publicidad.anuncios': { semaforo: 'rojo', porque: 'No encontramos anuncios activos de tu negocio.', revisando: 'Buscando tus anuncios…', construyendo: 'Dibujando tus anuncios…', evidencia: { tipo: 'medicion', fuente: 'Biblioteca de anuncios de Meta', url: 'https://www.facebook.com/ads/library/', cita: 'Búsqueda "Dulce Lupita", 11 dic 2026: 0 anuncios activos.' } },
+  'publicidad.anuncios': { semaforo: 'rojo', porque: 'No encontramos anuncios activos de tu negocio. Te conviene empezar en Instagram y Facebook, donde se ven los pasteles.', revisando: 'Buscando tus anuncios…', evidencia: { tipo: 'medicion', fuente: 'Biblioteca de anuncios de Meta', url: 'https://www.facebook.com/ads/library/', cita: 'Búsqueda "Dulce Lupita", 11 dic 2026: 0 anuncios activos.' } },
+  'publicidad.meta': { semaforo: 'rojo', porque: 'Hoy no te anuncias en Facebook ni en Instagram.', revisando: 'Revisando tus anuncios…', construyendo: 'Dibujando tus anuncios…', evidencia: { tipo: 'medicion', fuente: 'Biblioteca de anuncios de Meta', url: 'https://www.facebook.com/ads/library/', cita: 'Página "Dulce Lupita Pasteles", 11 dic 2026: 0 anuncios activos.' } },
+  'publicidad.google': { semaforo: 'rojo', porque: 'No apareces con anuncios cuando buscan "pasteles para boda en Puebla".', revisando: 'Buscándote en Google…', construyendo: 'Escribiendo tus anuncios…', evidencia: { tipo: 'medicion', fuente: 'Búsqueda en Google', url: 'https://www.google.com/search?q=pasteles+para+boda+en+Puebla', cita: 'Búsqueda "pasteles para boda en Puebla", 11 dic 2026: sin anuncios tuyos.' } },
 };
 
 /**
@@ -298,6 +302,35 @@ const VISTAS: Partial<Record<TipoEntregable, BloqueVista[]>> = {
   ],
   anuncios: [
     { tipo: 'anuncio', plataforma: 'Instagram y Facebook', imagenUrl: imagenDemo('Tu pastel de boda,\na tu medida', ROSA), titular: 'Pasteles de boda en Puebla', texto: 'Cotiza el tuyo en 1 minuto.', boton: 'Enviar mensaje', publico: 'Mujeres de 24 a 38 años en Puebla y Cholula, comprometidas', presupuesto: '$70 al día durante 10 días' },
+  ],
+  anuncios_meta: [
+    { tipo: 'anuncio', plataforma: 'Instagram y Facebook', imagenUrl: imagenDemo('Tu pastel de boda,\na tu medida', ROSA), titular: 'Pasteles de boda en Puebla', texto: 'Cotiza el tuyo en 1 minuto.', boton: 'Enviar mensaje', publico: 'Mujeres de 24 a 38 años en Puebla y Cholula, comprometidas', presupuesto: '$70 al día durante 10 días' },
+    { tipo: 'aviso', tono: 'info', texto: 'Muy pronto: conecta tu cuenta de anuncios y los dejamos montados.' },
+  ],
+  comparativa_competencia: [
+    { tipo: 'tabla', titulo: 'Tu marcador', columnas: ['Negocio', 'Estrellas', 'Reseñas', 'Fotos', 'Página', 'Puntos'], filas: [
+      ['Dulce Lupita (tú)', '4.6', '23', '4', 'En camino', '58'],
+      ['La Casa del Pastel', '4.4', '180', '60', 'Sí', '81'],
+      ['Azúcar y Canela', '4.8', '95', '40', 'Sí', '77'],
+      ['Tartas Sofía', '4.5', '40', '12', 'No', '55'],
+    ] },
+    { tipo: 'campos', titulo: 'Así vas', campos: [
+      { etiqueta: 'Aquí te ganan', valor: 'Tienen muchas más reseñas y fotos en Google.' },
+      { etiqueta: 'Aquí les ganas', valor: 'Tu calificación (4.6) es de las más altas.' },
+    ] },
+    { tipo: 'aviso', tono: 'info', texto: 'Datos de ejemplo: con tu negocio de verdad, aquí salen tus competidores reales con su enlace.' },
+  ],
+  seo_pagina: [
+    { tipo: 'campos', titulo: 'Así te verían en Google', campos: [
+      { etiqueta: 'Título de tu página', valor: 'Pasteles de boda en Puebla | Dulce Lupita', copiable: true },
+      { etiqueta: 'Descripción', valor: 'Pasteles de boda y eventos hechos a tu medida en Puebla, decorados a mano y con entrega en tu salón. Cotiza por WhatsApp.', copiable: true },
+      { etiqueta: 'Frase grande de tu portada', valor: 'Pasteles de boda a tu medida en Puebla', copiable: true },
+    ] },
+    { tipo: 'aviso', tono: 'info', texto: 'Muy pronto vas a poder conectar tu página para que lo hagamos por ti.' },
+  ],
+  anuncios_google: [
+    { tipo: 'anuncio', plataforma: 'Búsquedas de Google', titular: 'Pasteles de boda en Puebla', texto: 'Hechos a tu medida y con entrega en tu salón. Escríbenos por WhatsApp.', publico: 'Quien busca "pasteles para boda en Puebla"', presupuesto: '$60 al día durante 10 días' },
+    { tipo: 'aviso', tono: 'info', texto: 'Muy pronto: conecta tu cuenta de anuncios y los dejamos montados.' },
   ],
   plantillas: [
     { tipo: 'galeria', titulo: 'Tus 3 plantillas', imagenes: [
@@ -629,7 +662,7 @@ export function entregableDemo(tipo: TipoEntregable, version = 1): Entregable {
     archivos: archivosDemo(tipo, vista),
     miniaturaUrl: miniaturaDemo(tipo, vista),
     // Nada se descarga como nota (vuelta del dueño): las recomendaciones de redes son tareas, no un archivo.
-    salidas: { descargar: tipo !== 'recomendacion_redes', conectar: publicable ? 'publicar' : tipo === 'semana1' || tipo === 'ficha_google' ? 'pronto' : 'no' },
+    salidas: { descargar: tipo !== 'recomendacion_redes', conectar: publicable ? 'publicar' : (['semana1', 'ficha_google', 'anuncios_meta', 'anuncios_google', 'seo_pagina'] as TipoEntregable[]).includes(tipo) ? 'pronto' : 'no' },
     publicadoUrl: null,
     descargado: false,
     versiones: Array.from({ length: version }, (_, i) => ({ numero: i + 1, creadoEn: HOY_DEMO, comentarioDueno: null })),
@@ -732,6 +765,29 @@ export const TAREAS_DEMO: Partial<Record<TipoEntregable, Pick<Tarea, 'titulo' | 
   ficha_google: [{ titulo: 'Pega tu ficha nueva en Google', detalle: 'Entra a tu perfil de negocio, toca "Editar perfil" y pega cada texto de esta habitación.', red: 'google_maps', pide: null }],
 };
 
+/**
+ * El "Trabajo personalizado" de la demostración: uno por habitación, con lo que pidió el dueño. En la demostración
+ * no se construye de verdad: se enseña su pedido y qué entregaría la hormiguita.
+ */
+export function encargoDemo(clave: string, camaraId: string, hormiga: ClaveRama, pedido: string | null, version = 1): Partial<Entregable> {
+  const texto = pedido?.trim() || 'Tu encargo';
+  return {
+    id: `ent-encargo-${clave}`,
+    camaraId,
+    hormiga,
+    titulo: TITULO_ENTREGABLE.encargo,
+    vista: [
+      { tipo: 'texto', titulo: 'Lo que me pediste', texto: `«${texto}»` },
+      { tipo: 'imagen', titulo: 'Así quedó', url: imagenDemo(`Tu encargo\n${texto.slice(0, 28)}`, ROSA, 1080, 1080), alt: `Vista de ejemplo de: ${texto}`, fondo: 'claro' },
+      { tipo: 'aviso', tono: 'info', texto: 'Esto es una demostración: con tu negocio de verdad, aquí te queda listo lo que le pidas a tu hormiguita. Si no te gusta, toca "Hazlo de nuevo" y dile qué cambiar.' },
+    ],
+    archivos: [],
+    miniaturaUrl: imagenDemo('Encargo', ROSA, 192, 144),
+    salidas: { descargar: false, conectar: 'no' },
+    versiones: Array.from({ length: version }, (_, i) => ({ numero: i + 1, creadoEn: HOY_DEMO, comentarioDueno: i === version - 1 ? texto : null })),
+  };
+}
+
 /** Con su página confirmada, la revisión de su página cambia (la demostración del navegador). */
 export const REVISION_CON_PAGINA_DEMO: Record<string, { semaforo: Semaforo; porque: string; evidencia: { tipo: TipoEvidencia; fuente: string; url?: string; cita: string } }> = {
   'infra.pagina': {
@@ -751,4 +807,4 @@ export const PLATICA_DEMO: { texto: string; botones?: string[]; tarjetas?: strin
 ];
 
 export const CIERRE_PLATICA_DEMO = '¡Buenísimo! Ya entendí tu negocio. Voy a ir llamando solo a las hormiguitas que sí necesitas hoy.';
-export const CIERRE_RESUMEN_DEMO = 'Tu pastelería ya tiene con qué verse y venderse mejor. Empieza por publicar tu página y tu semana 1: es lo que más rápido se nota.';
+export const CIERRE_RESUMEN_DEMO = 'Tu pastelería ya tiene con qué verse y venderse mejor. Empieza por publicar tu página y tu semana 1: es lo que más rápido se nota. Y esto sigue: pídele más a cualquier hormiguita, platica con un asesor de Punto Empresarios o programa tu próxima revisión.';

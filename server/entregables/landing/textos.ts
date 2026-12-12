@@ -509,7 +509,14 @@ export function subtituloCotizador(canal: Canal, tienePrecios: boolean): string 
 }
 
 /** Frase corta de cómo pedir según el canal confirmado (para el subtítulo del héroe). */
-export function comoPedir(canal: Canal, tieneCotizador: boolean, pedido = false): string {
+export function comoPedir(canal: Canal, tieneCotizador: boolean, pedido = false, cita = false): string {
+  if (tieneCotizador && cita) {
+    // Consultorios, estéticas, barberías: se agenda una cita.
+    if (canal === 'whatsapp') return 'Elige el servicio y agenda tu cita por WhatsApp en un minuto.';
+    if (canal === 'correo') return 'Elige el servicio y pide tu cita por correo en un minuto.';
+    if (canal === 'telefono') return 'Pide tu cita en un minuto o llámanos.';
+    return 'Pide tu cita en un minuto.';
+  }
   if (tieneCotizador && pedido) {
     // Comida que se pide (tamales, tacos…): se arma un pedido, no una solicitud.
     if (canal === 'whatsapp') return 'Elige lo que se te antoja y mándanos tu pedido por WhatsApp en un minuto.';
@@ -556,7 +563,7 @@ export interface HechosNegocio {
 type Punto = LandingIA['queHacemos']['puntos'][number];
 
 /** `pedido`: vende comida que se pide (tamales, tacos…): se habla de pedidos, no de cotizaciones. */
-export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding, pedido = false): Punto[] {
+export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding, pedido = false, cita = false): Punto[] {
   const puntos: Punto[] = [];
   const t = normalizar(h.textoConfirmado);
 
@@ -616,13 +623,17 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding, pedi
     puntos.push(
       pedido
         ? { titulo: 'Pide por WhatsApp', descripcion: 'Eliges lo que se te antoja aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' }
-        : { titulo: 'Cotiza por WhatsApp', descripcion: 'Eliges tus opciones aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' },
+        : cita
+          ? { titulo: 'Agenda por WhatsApp', descripcion: 'Eliges el servicio aquí y tu mensaje sale listo. Te confirmamos día y hora.', icono: 'reloj' }
+          : { titulo: 'Cotiza por WhatsApp', descripcion: 'Eliges tus opciones aquí y tu mensaje sale listo. Te contestamos directo.', icono: 'mensaje' },
     );
   } else {
     puntos.push(
       pedido
         ? { titulo: 'Tu pedido en un minuto', descripcion: 'Marca lo que se te antoja y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' }
-        : { titulo: 'Tu solicitud en un minuto', descripcion: 'Marca lo que necesitas y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' },
+        : cita
+          ? { titulo: 'Tu cita en un minuto', descripcion: 'Marca el servicio y te dejamos el mensaje ya escrito para enviarlo.', icono: 'reloj' }
+          : { titulo: 'Tu solicitud en un minuto', descripcion: 'Marca lo que necesitas y te dejamos el mensaje ya escrito para enviarlo.', icono: 'mensaje' },
     );
   }
 

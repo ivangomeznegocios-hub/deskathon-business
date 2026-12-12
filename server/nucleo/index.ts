@@ -22,6 +22,7 @@ import {
   type Camara,
   type CambioTarea,
   type ClaveHormiga,
+  type ClaveRama,
   type Competidor,
   type DatosEvento,
   type EstadoNegocio,
@@ -35,8 +36,9 @@ import {
   type TipoEntregable,
   type TipoEvento,
 } from '../../shared/contrato';
+import { CATALOGO_AL_TERMINAR, PREGUNTA_PERSONALIZADO } from '../../shared/catalogo';
 import { aplicarEvento, estadoVacio, normalizarEstado } from '../../shared/reductor';
-import { calcularEstadoHormiga, calcularGuia, calcularOrdenAtaque, calcularPuntaje } from '../../shared/reglas';
+import { calcularEstadoHormiga, calcularGuia, calcularOrdenAtaque, calcularPuntaje, camaraTerminada } from '../../shared/reglas';
 import { db, j, type Conexion } from '../db';
 import type { MensajeIA } from '../ia/tipos';
 import type { Archivos, FilaNegocio, KitMarca, Lecturas, Nucleo, PerfilNegocio, SitioGuardado, TareaNueva } from '../tipos';
@@ -157,7 +159,49 @@ export interface Mutacion {
 }
 
 /** Lo que la columna conecta al arrancar para no importar en círculo. */
-export const ganchos: { alLlegarAlResumen?: (negocioId: string) => unknown } = {};
+export const ganchos: {
+  alLlegarAlResumen?: (negocioId: string) => unknown;
+  /** ¿Hay quién construya este tipo de solución? (lo conecta server/registro.ts). Sin gancho: no. */
+  puedeConstruir?: (tipo: TipoEntregable) => boolean;
+} = {};
+
+/**
+ * Trabajo personalizado: cuando todas las habitaciones de un túnel ya quedaron (terminadas u omitidas), se abre
+ * su habitación "Trabajo personalizado" y su hormiguita pregunta en qué se pone a trabajar. Solo después de la
+ * apertura y solo si hay quién construya lo que pidan (con IA real, si no hay constructora no aparece).
+ */
+function abrirPersonalizadas(m: Mutacion): void {
+  const etapa = m.estado.negocio.etapa;
+  if (etapa === 'platica' || etapa === 'llamado') return;
+  for (const elemento of CATALOGO_AL_TERMINAR) {
+    if (!elemento.solucion || !ganchos.puedeConstruir?.(elemento.solucion)) continue;
+    const rama = elemento.hormiga;
+    if (!m.hormiga(rama)?.activada) continue;
+    const suyas = m.estado.camaras.filter((c) => c.hormiga === rama);
+    if (suyas.length === 0 || suyas.some((c) => c.clave === elemento.clave)) continue;
+    if (!suyas.every((c) => camaraTerminada(c, m.estado.tareas ?? []))) continue;
+    const camara: Camara = {
+      id: nuevoId(10, 'cam-'),
+      hormiga: rama,
+      clave: elemento.clave,
+      titulo: elemento.titulo,
+      estado: 'semaforo',
+      semaforo: null,
+      porque: 'Pídeme lo que quieras y me pongo a trabajar.',
+      etiqueta: null,
+      progreso: null,
+      orden: Math.max(...suyas.map((c) => c.orden)) + 1,
+      ordenAtaque: null,
+      prioridad: elemento.prioridad,
+      entregableId: null,
+      necesita: null,
+    };
+    // Primero recuerda (una vez) lo que dejó para después; al último, la pregunta: así es lo que queda a la vista.
+    recordarTareas(m, rama);
+    m.emitir('tunel.creado', { hormiga: rama, camaras: [camara] });
+    m.emitir('mensaje.guardado', { id: nuevoId(10, 'men-'), hilo: rama, autor: 'hormiga', texto: PREGUNTA_PERSONALIZADO[rama], botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: camara.id, creadoEn: ahora() });
+  }
+}
 
 function preguntaPendiente(estado: EstadoNegocio, hilo: ClaveHormiga): boolean {
   for (let i = estado.mensajes.length - 1; i >= 0; i--) {
@@ -184,7 +228,32 @@ function igual(a: unknown, b: unknown): boolean {
   return ka.length === kb.length && ka.every((k) => igual(oa[k], ob[k]));
 }
 
+/**
+ * Cuando una hormiguita termina lo básico (o al llegar al resumen), recuerda UNA vez, sin preguntar ni insistir, lo
+ * que el dueño dejó para después en sus habitaciones, con el enlace a esa habitación. No lleva botones: no la pone en
+ * "Te necesita". `rama`: solo las de esa hormiguita.
+ */
+function recordarTareas(m: Mutacion, rama?: ClaveRama): void {
+  const ya = (m.interno.tareasRecordadas ?? {}) as Record<string, true>;
+  const porRama = new Map<string, Tarea[]>();
+  for (const t of m.estado.tareas ?? []) {
+    if (t.estado !== 'despues' || ya[t.id] || (rama && t.hormiga !== rama)) continue;
+    porRama.set(t.hormiga, [...(porRama.get(t.hormiga) ?? []), t]);
+  }
+  if (porRama.size === 0) return;
+  const nuevas = { ...ya };
+  for (const [rama, tareas] of porRama) {
+    const [primera, ...resto] = tareas;
+    const mas = resto.length === 1 ? ' y 1 más' : resto.length > 1 ? ` y ${resto.length} más` : '';
+    const texto = `Te recuerdo, sin prisa: dejaste para después «${primera.titulo}»${mas}. Cuando quieras, en su habitación tocas "Ya lo hice" o "No lo quiero".`;
+    m.emitir('mensaje.guardado', { id: nuevoId(10, 'men-'), hilo: rama as ClaveHormiga, autor: 'hormiga', texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: primera.camaraId, creadoEn: ahora() });
+    for (const t of tareas) nuevas[t.id] = true;
+  }
+  m.interno.tareasRecordadas = nuevas;
+}
+
 function recalcular(m: Mutacion): void {
+  abrirPersonalizadas(m);
 
   for (const clave of HORMIGAS) {
     const h = m.hormiga(clave);
@@ -201,7 +270,10 @@ function recalcular(m: Mutacion): void {
     if (h.estado !== estado || h.progreso !== progreso) m.ponerHormiga(clave, { estado, progreso, etiqueta: estado === 'trabajando' ? h.etiqueta : null });
   }
 
-  const puntaje = calcularPuntaje(m.estado.camaras, m.estado.puntaje.antes != null ? m.estado.puntaje : null);
+  // Durante la apertura las hormiguitas revisan temprano con datos que todavía cambian: el "Antes" se congela
+  // cuando ya se trabaja (después del cierre y de la segunda vuelta de lo que cambió).
+  const etapa = m.estado.negocio.etapa;
+  const puntaje = calcularPuntaje(m.estado.camaras, m.estado.puntaje.antes != null ? m.estado.puntaje : null, { congelar: etapa === 'trabajando' || etapa === 'resumen' });
   if (!igual(puntaje, m.estado.puntaje)) m.emitir('puntaje.actualizado', puntaje);
 
   const conAlerta = new Set(m.estado.alertas.map((a) => a.camaraId).filter(Boolean) as string[]);
@@ -214,6 +286,7 @@ function recalcular(m: Mutacion): void {
   const activas = m.estado.hormigas.filter((h) => h.activada && h.clave !== 'gerenta');
   if (m.estado.negocio.etapa === 'trabajando' && activas.length > 0 && activas.every((h) => h.estado === 'termino')) {
     m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'resumen' });
+    recordarTareas(m);
     if (!m.estado.cierre && !m.interno.resumenPedido) {
       m.interno.resumenPedido = true;
       m.despues(() => ganchos.alLlegarAlResumen?.(m.id));
@@ -618,6 +691,34 @@ export async function confirmarActivo(negocioId: string, activoId: string, confi
 }
 
 /**
+ * Varios renglones de la lista a la vez (el "Continuar" de la lista), en un solo cambio. Los que no existen se
+ * ignoran. Devuelve cuántos se contestaron.
+ */
+export async function confirmarVarios(negocioId: string, respuestas: { activoId: string; confirmado: 'si' | 'no' }[]): Promise<number> {
+  return mutar(negocioId, (m) => {
+    let n = 0;
+    for (const r of respuestas.slice(0, 40)) {
+      const activo = m.estado.activos.find((a) => a.id === r.activoId);
+      if (activo) {
+        if (activo.confirmado !== r.confirmado) m.emitir('activo.guardado', { ...activo, confirmado: r.confirmado });
+        n++;
+        continue;
+      }
+      for (let i = m.estado.mensajes.length - 1; i >= 0; i--) {
+        const mensaje = m.estado.mensajes[i];
+        if (!mensaje.tarjetas.some((t) => t.activoId === r.activoId)) continue;
+        const tarjetas = mensaje.tarjetas.map((t) => (t.activoId === r.activoId ? { ...t, estado: r.confirmado } : t));
+        if (!igual(tarjetas, mensaje.tarjetas)) m.emitir('mensaje.guardado', { ...mensaje, tarjetas });
+        n++;
+        break;
+      }
+    }
+    m.recalcular();
+    return n;
+  });
+}
+
+/**
  * ¿Quedan renglones sin contestar en la ÚLTIMA lista de la Gerenta? (activos y tarjetas de dato; las tarjetas de
  * activos reflejan su estado). Solo cuenta la última lista: con el "Continuar", lo que el dueño no marcó en una
  * lista anterior se queda pendiente para siempre y no debe detener a nadie. Sin ninguna lista todavía, cuenta lo
@@ -672,6 +773,7 @@ export function ponerTareas(m: Mutacion, camara: Camara, nuevas: TareaNueva[]): 
       estado: previa?.estado ?? 'pendiente',
       respuesta: previa?.respuesta ?? null,
       actualizadaEn: previa?.actualizadaEn ?? ahora(),
+      ...(n.rehacer && n.pide === 'texto' ? { rehacer: true } : {}),
     };
     if (!previa || !igual({ ...previa, actualizadaEn: '' }, { ...tarea, actualizadaEn: '' })) m.emitir('tarea.guardada', tarea);
   }

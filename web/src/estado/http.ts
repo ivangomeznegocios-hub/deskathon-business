@@ -47,6 +47,7 @@ export const clienteHttp: ClienteApi = {
   confirmarActivo: async (id, activoId, confirmado, o) => {
     await pedir(`${n(id)}/activos/${encodeURIComponent(activoId)}`, json('POST', o?.turno === false ? { confirmado, turno: false } : { confirmado }));
   },
+  continuarLista: (id, respuestas) => pedir(`${n(id)}/lista`, json('POST', { respuestas })),
   subirArchivo: (id, archivo, nombre) => {
     const forma = new FormData();
     forma.append('archivo', archivo, nombre);

@@ -23,7 +23,14 @@ interface DatosPublicidad {
 
 const datos = new WeakMap<Revision, DatosPublicidad>();
 
-const FRASES: Record<string, string> = { 'publicidad.anuncios': 'Buscando tus anuncios…' };
+const FRASES: Record<string, string> = {
+  'publicidad.anuncios': 'Buscando tus anuncios…',
+  'publicidad.meta': 'Viendo Facebook e Instagram…',
+  'publicidad.google': 'Viendo tus anuncios de Google…',
+};
+
+/** Punto 24: Publicidad en tres habitaciones (la de "dónde te conviene", la de Meta y la de Google). */
+const CAMARAS_PUBLICIDAD = ['publicidad.anuncios', 'publicidad.meta', 'publicidad.google'] as const;
 
 const BOTONES: BotonRapido[] = [
   { valor: 'anuncios_si', texto: 'Sí, ahorita sí' },
@@ -111,7 +118,125 @@ function segunSuFacebook(r: Revision, paginaFacebook: string | null): AnunciosLe
 
 async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   const d = datos.get(r);
-  if (!d || !r.tiene('publicidad.anuncios')) return [];
+  if (!d || !CAMARAS_PUBLICIDAD.some((c) => r.tiene(c))) return [];
+  const general = r.tiene('publicidad.anuncios') ? await dictamenAnuncios(r, d) : [];
+  return [...general, ...(await dictamenesPorPlataforma(r, d))];
+}
+
+/**
+ * Las habitaciones de Facebook e Instagram y de Google (punto 24). Lo que se sabe de Meta sale de su biblioteca
+ * pública de anuncios; de Google no hay una lista pública que leer: vale lo que dijo el dueño y la etiqueta de
+ * Google Ads de su página. Lo que no se sabe queda en gris, con UNA sola pregunta para todo Publicidad.
+ */
+async function dictamenesPorPlataforma(r: Revision, d: DatosPublicidad): Promise<Dictamen[]> {
+  const out: Dictamen[] = [];
+  const conviene = dondeAnunciarse(r);
+  const primeroGoogle = /^Google/.test(conviene.donde);
+  const tieneDestino = !!(d.sitio?.abre || r.ctx.negocio.whatsapp);
+  const sinDestino = tieneDestino ? '' : ' Antes de pagar, ten a dónde llegan: tu WhatsApp o tu página.';
+  const dicho = d.respuesta === 'si' ? 'Sí' : d.respuesta === 'no' ? 'No' : d.respuesta === 'antes' ? 'Antes sí, ya no' : null;
+  const evDueno = dicho ? ev.dueno(`A "¿Hoy pagas anuncios en internet?" contestaste: ${dicho}.`) : null;
+  const s = d.sitio?.abre ? d.sitio : null;
+
+  if (r.abierta('publicidad.meta')) {
+    const porque = primeroGoogle ? 'A tu negocio le conviene más Google, pero aquí también puedes probar.' : `Es donde más te conviene empezar: ${conviene.porque}.`;
+    if (d.anuncios) {
+      const n = d.anuncios.activos;
+      const evidencia =
+        d.anuncios.segun === 'pagina_facebook'
+          ? ev.medicion('Tu página de Facebook', `Al leer tu página de Facebook (${d.anuncios.pagina}) el ${fechaCorta(d.anuncios.leidoEn)}, decía que no está publicando anuncios.`, d.anuncios.bibliotecaUrl)
+          : ev.medicion('Biblioteca de anuncios de Meta', `Revisamos la biblioteca pública de anuncios de Meta para ${d.anuncios.pagina} el ${r.fecha}: ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram.`, d.anuncios.bibliotecaUrl);
+      out.push(
+        n > 0
+          ? {
+              camara: 'publicidad.meta',
+              semaforo: tieneDestino ? 'verde' : 'amarillo',
+              resumen: `Hoy tienes ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram.${tieneDestino ? ' ¡Bien!' : ''}`,
+              detalle: `${tieneDestino ? 'Te dejamos otros para probar y comparar.' : 'No encontramos a dónde llegan los interesados (tu página o tu WhatsApp).'}`,
+              evidencias: [evidencia],
+              firmeza: 'firme',
+            }
+          : {
+              camara: 'publicidad.meta',
+              semaforo: primeroGoogle ? 'amarillo' : 'rojo',
+              resumen: d.respuesta === 'si' ? 'Nos dijiste que sí te anuncias, pero hoy no vemos anuncios tuyos en Facebook ni en Instagram.' : 'Hoy no te anuncias en Facebook ni en Instagram.',
+              detalle: `${porque}${sinDestino}`,
+              evidencias: [evidencia, ...(evDueno ? [evDueno] : [])],
+              firmeza: 'firme',
+            },
+      );
+    } else if (evDueno) {
+      out.push({
+        camara: 'publicidad.meta',
+        semaforo: d.respuesta === 'si' ? 'amarillo' : primeroGoogle ? 'amarillo' : 'rojo',
+        resumen: d.respuesta === 'si' ? 'Nos dijiste que sí te anuncias. Aquí tienes anuncios nuevos para Facebook e Instagram.' : d.respuesta === 'antes' ? 'Ya no te anuncias en Facebook ni en Instagram.' : 'Todavía no te anuncias en Facebook ni en Instagram.',
+        detalle: `${porque}${sinDestino}`,
+        evidencias: [evDueno],
+        firmeza: 'firme',
+      });
+    } else {
+      await preguntarAnuncios(r, 'publicidad.meta', d.paginaFacebook ? 'Hoy no pude revisar la biblioteca pública de anuncios.' : 'No tengo tu página de Facebook para revisar tus anuncios.');
+    }
+  }
+
+  if (r.abierta('publicidad.google')) {
+    const porque = primeroGoogle ? `Es donde más te conviene empezar: ${conviene.porque}.` : 'Te sirve para quien ya busca lo que vendes; empieza después de Facebook e Instagram.';
+    const etiqueta = !!s?.senales.etiquetaGoogleAds;
+    const evEtiqueta = s && etiqueta ? [ev.enlace('Tu página', s.urlFinal ?? s.url, 'Tu página tiene la etiqueta de Google Ads, que sirve para medir lo que traen tus anuncios de Google.')] : [];
+    if (evDueno) {
+      out.push({
+        camara: 'publicidad.google',
+        semaforo: d.respuesta === 'si' ? (etiqueta ? 'verde' : 'amarillo') : primeroGoogle ? 'rojo' : 'amarillo',
+        resumen:
+          d.respuesta === 'si'
+            ? etiqueta ? 'Te anuncias y tu página ya mide lo que te traen tus anuncios de Google.' : 'Nos dijiste que sí te anuncias. Aquí tienes anuncios para Google, por si quieres probar.'
+            : d.respuesta === 'antes' ? 'Ya no te anuncias en Google.' : 'Todavía no te anuncias en Google.',
+        detalle: `${porque}${s ? '' : ' Un anuncio de Google necesita una página a dónde llevar a la gente.'}`,
+        evidencias: [evDueno, ...evEtiqueta],
+        firmeza: 'firme',
+      });
+    } else if (etiqueta) {
+      out.push({
+        camara: 'publicidad.google',
+        semaforo: 'amarillo',
+        resumen: 'Tu página ya tiene la etiqueta de Google Ads: sirve para medir lo que traen tus anuncios de Google.',
+        detalle: porque,
+        evidencias: evEtiqueta,
+        firmeza: 'firme',
+      });
+    } else {
+      // De Google no hay lista pública de anuncios: se pregunta (si ya se preguntó en otra habitación, no se repite).
+      await preguntarAnuncios(r, 'publicidad.google', 'De Google no hay una lista pública de anuncios que pueda revisar.');
+    }
+  }
+  return out;
+}
+
+const yaPregunto = new WeakSet<Revision>();
+
+/**
+ * La pregunta de siempre, con botones (se puede dejar para después). Una sola vez por revisión: la primera habitación
+ * de Publicidad que la necesita la hace; las demás quedan en gris esperando esa misma respuesta.
+ */
+async function preguntarAnuncios(r: Revision, clave: string, porque: string): Promise<void> {
+  if (!r.abierta(clave)) return;
+  if (yaPregunto.has(r)) {
+    await r.cerrar(clave, { semaforo: 'gris', porque: `${porque} Contéstame la pregunta de anuncios y lo reviso.`, necesita: null });
+    return;
+  }
+  yaPregunto.add(r);
+  // Por la cola de peticiones (una a la vez, sin repetir y nada en la apertura: `enviarPedidos`).
+  await r.preguntar(clave, {
+    semaforo: 'gris',
+    porque,
+    necesita: { tipo: 'dato', texto: PREGUNTA },
+    mensaje: 'Una pregunta rápida: ¿hoy pagas anuncios en internet (Facebook, Instagram, Google o TikTok)? Si no quieres contestar ahorita, no pasa nada.',
+    botones: BOTONES,
+  });
+}
+
+/** "Anuncios y dónde te conviene": si hoy se anuncia y en qué plataforma le conviene. */
+async function dictamenAnuncios(r: Revision, d: DatosPublicidad): Promise<Dictamen[]> {
   const conviene = dondeAnunciarse(r);
   const tieneDestino = !!(d.sitio?.abre || r.ctx.negocio.whatsapp);
   const detalleBase = `Dónde te conviene: ${conviene.donde}, porque ${conviene.porque}.${tieneDestino ? '' : ' Antes de pagar anuncios, ten a dónde llegan: tu WhatsApp o tu página.'}`;
@@ -197,10 +322,7 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
       : d.paginaFacebook
         ? 'Hoy no pude revisar la biblioteca pública de anuncios.'
         : 'No tengo tu página de Facebook para revisar tus anuncios.';
-    await r.cerrar('publicidad.anuncios', { semaforo: 'gris', porque, necesita: { tipo: 'dato', texto: PREGUNTA } });
-    await r.ctx
-      .decir('Una pregunta rápida: ¿hoy pagas anuncios en internet (Facebook, Instagram, Google o TikTok)? Si no quieres contestar ahorita, no pasa nada.', { botones: BOTONES, pide: { tipo: 'dato', texto: PREGUNTA }, camara: 'publicidad.anuncios' })
-      .catch(() => undefined);
+    await preguntarAnuncios(r, 'publicidad.anuncios', porque);
   }
   return [];
 }

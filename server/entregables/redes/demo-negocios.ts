@@ -32,7 +32,11 @@ const ORDEN: TipoEntregable[] = [
   'tabla_correcciones',
   'busquedas_objetivo',
   'texto_asistentes',
-  'anuncios',
+  'seo_pagina',
+  'comparativa_competencia',
+  // Publicidad en tres (punto 24): `publicidad.anuncios` es solo revisión; los anuncios van en estas dos.
+  'anuncios_meta',
+  'anuncios_google',
 ];
 
 const TODAS = { ...CONSTRUCTORAS_REDES, ...CONSTRUCTORAS_GOOGLE, ...CONSTRUCTORAS_PUBLICIDAD };

@@ -16,8 +16,10 @@ import {
   construirResumenDatos,
   enlaceWhatsapp,
   nombreNegocio,
+  pedidoDelDueno,
   redesElegidasDelNegocio,
 } from './comun';
+import { estiloDeImagenes, ilustracionDelGiro } from './estilo';
 import { componerImagenMarca, crearMiniaturaMarca } from './imagenes';
 import { type DatosBase, datosBase, ofertaBreve } from './negocio';
 import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto, primeraQueQuepa } from './seguro';
@@ -159,7 +161,7 @@ export const AVISO_GRABAR_AQUI = 'Muy pronto vas a poder grabarte aquí mismo co
 function eleccionCuadro(ctx: ContextoConstruccion): string | null {
   const o = ctx.opcionElegida?.trim();
   if (o === OPCION_A_CUADRO || o === OPCION_SIN_CARA) return o;
-  const pidio = ctx.instruccion ?? '';
+  const pidio = pedidoDelDueno(ctx.instruccion) ?? '';
   if (/(no|sin)\s+(quiero\s+)?(salir|aparecer|mi cara|cara)|me da pena/i.test(pidio)) return OPCION_SIN_CARA;
   const antes = (ctx.anterior?.contenido as { salirACuadro?: string } | null | undefined)?.salirACuadro;
   return antes === OPCION_A_CUADRO || antes === OPCION_SIN_CARA ? antes : null;
@@ -269,9 +271,13 @@ ${REGLAS_COMUNES_F}`;
   await ctx.avance('Diseñando tus 3 historias verticales…', 0.55);
 
   // Fotos reales solo donde lucen: la encuesta (1) y la invitación (3). La 2 es una lista de pasos.
-  // Sin fotos del negocio no se usa arte genérico: el diseño de marca basta.
+  // Sin fotos del negocio no se usa arte genérico: el diseño de marca basta. Si el dueño ya eligió un estilo en otra
+  // solución (semana 1, anuncios: `notas.estilo_imagenes`), se respeta aquí también (§5: no se le pregunta dos veces).
   const fotosReales = await cargarFotosReales(ctx, 2);
-  const fotoDe = [fotosReales[0] ?? null, null, fotosReales[1] ?? null];
+  const preferido = estiloDeImagenes(ctx, fotosReales.length > 0);
+  const usar = preferido.elegido ? preferido.estilo : fotosReales.length ? 'fotos' : 'colores';
+  const fotoPara = async (k: number) => (usar === 'fotos' ? (fotosReales[k] ?? null) : usar === 'ilustraciones' ? await ilustracionDelGiro(ctx, k) : null);
+  const fotoDe = [await fotoPara(0), null, await fotoPara(1)];
   const disenos: Array<{ plantilla: string; variante: number }> = [
     { plantilla: fotoDe[0] ? 'foto_franja' : 'tipografia', variante: 1 },
     { plantilla: 'tip', variante: 2 },
@@ -323,9 +329,16 @@ ${REGLAS_COMUNES_F}`;
 
   const archivos: ArchivoRef[] = imagenesHistorias.map((r) => r.arch);
 
-  const vista: BloqueVista[] = [];
+  // Lo visual primero (vuelta del dueño): sus historias arriba; los avisos, abajo.
+  const vista: BloqueVista[] = [
+    {
+      tipo: 'publicaciones',
+      titulo: 'Tus 3 historias listas (formato vertical)',
+      publicaciones: publicacionesHistorias,
+    },
+  ];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
-  if (fotosReales.length === 0) {
+  if (fotosReales.length === 0 && usar === 'colores') {
     vista.push({
       tipo: 'aviso',
       tono: 'info',
@@ -334,11 +347,6 @@ ${REGLAS_COMUNES_F}`;
   }
 
   vista.push(
-    {
-      tipo: 'publicaciones',
-      titulo: 'Tus 3 historias listas (formato vertical)',
-      publicaciones: publicacionesHistorias,
-    },
     {
       tipo: 'campos',
       titulo: 'Cómo grabarlos',

@@ -18,6 +18,7 @@ import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, truncar, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar, yaSePidioLaFicha } from '../redes/fichaPropia';
+import { dibujarFicha } from './dibujos';
 import { comoTeVeGoogleHoy } from './hoy';
 import { type DatosBase, categoriaGoogleSugerida, datosBase, normalizar, telefonoDelDueno, telefonosLeidos, yaDiceConQuien } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
@@ -205,13 +206,7 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
         valor: otrosTelefonos.map((t) => t.mostrar).join('\n'),
         copiable: true,
       });
-      if (sobreTelefonos?.tipo !== 'ambos') {
-        avisos.push({
-          tipo: 'aviso',
-          tono: 'info',
-          texto: `También vi ${unirListaEs(otrosTelefonos.map((t) => `el ${t.mostrar} en ${t.fuente}`))}. Si también es tuyo (por ejemplo, para llamadas), déjalo como adicional; si ya no lo usas, no lo pongas.`,
-        });
-      }
+      // Menos texto: el campo ya dice dónde salió el adicional, y "¿Los dos son tuyos?" lo pregunta la revisión.
     }
   } else if (distintosLeidos.filter((t) => t.diez !== numeroViejo).length === 1) {
     const t = distintosLeidos.filter((x) => x.diez !== numeroViejo)[0];
@@ -221,9 +216,6 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     const [principal, ...otros] = distintosLeidos.filter((t) => t.diez !== numeroViejo);
     campos.push({ etiqueta: `Teléfono principal (el que aparece en ${principal.fuente})`, valor: principal.mostrar, copiable: true });
     campos.push({ etiqueta: `Teléfono adicional (el que aparece en ${unirListaEs(otros.map((t) => t.fuente))})`, valor: otros.map((t) => t.mostrar).join('\n'), copiable: true });
-    if (sobreTelefonos?.tipo !== 'ambos') {
-      avisos.push({ tipo: 'aviso', tono: 'info', texto: `Vi ${otros.length + 1} teléfonos tuyos. Si todos son tuyos (por ejemplo, uno para WhatsApp y otro para llamadas), así está bien; si uno ya no lo usas, no lo pongas.` });
-    }
   } else {
     faltantes.push('tu teléfono');
     campos.push({ etiqueta: 'Teléfono', valor: 'Pendiente: confírmame tu número y lo dejo listo. No pongo uno que no me hayas dado.', copiable: false });
@@ -283,13 +275,30 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     '',
   ].join('\n');
 
-  const [archivo, miniatura] = await Promise.all([
+  // Lo visual primero: así se verá su ficha con lo que sí es suyo (estrellas y reseñas reales, si se leyeron).
+  const CORTO: Record<string, string> = { 'tu dirección': 'Dirección', 'tu teléfono': 'Teléfono', 'tu horario': 'Horario', 'el nombre de tu negocio': 'Nombre' };
+  const faltaEnTarjeta = [...faltantes.map((f) => CORTO[f] ?? f), ...(g?.fotos != null && g.fotos < 10 ? ['Fotos'] : [])];
+  const [archivo, miniatura, tarjeta] = await Promise.all([
     guardarArchivoTexto(ctx, 'ficha-google.txt', lineasTxt),
     crearMiniaturaMarca(ctx, 'miniatura-ficha-google.png', 'Google Maps', 'Tu ficha lista'),
+    dibujarFicha(ctx, {
+      nombre: nombre ?? base.nombre,
+      categoria,
+      donde: direccionConfirmada ? direccionConfirmada.replace(/,?\s*(M[ée]xico)\.?\s*$/i, '').split(',').map((x) => x.trim()).filter(Boolean).slice(-2).join(', ') : base.ciudad,
+      estrellas: g?.calificacion ?? null,
+      resenas: g?.totalResenas ?? null,
+      telefono: Boolean(telDueno || distintosLeidos.some((t) => t.diez !== numeroViejo)),
+      sitioWeb: Boolean(destino && destino.origen !== 'whatsapp'),
+      horario: horarioConfirmado,
+      descripcion,
+      falta: faltaEnTarjeta,
+      existe: tieneFicha,
+    }),
   ]);
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  if (tarjeta) vista.push({ tipo: 'imagen', titulo: tieneFicha ? 'Así se verá tu ficha completa' : 'Así se verá tu ficha nueva', url: tarjeta.url, alt: `Tu ficha de Google: ${nombre ?? base.nombre}, ${categoria}.`, fondo: 'claro' });
   // Punto 22: primero cómo se ve hoy, en bloques (estrellas, reseñas y lugar en las búsquedas, con fecha y fuente).
   vista.push(...comoTeVeGoogleHoy(ctx, { para: 'ficha' }));
   if (parecida) {
@@ -323,7 +332,8 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
     });
   }
   vista.push(...avisos);
-  if (faltantes.length > 0) {
+  // Lo pendiente ya se ve en la tarjeta ("Falta: Horario"); el aviso largo solo si no se pudo dibujar.
+  if (faltantes.length > 0 && !tarjeta) {
     vista.push({
       tipo: 'aviso',
       tono: 'info',

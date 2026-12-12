@@ -6,8 +6,10 @@
  *    tareas y lo ya platicado plegado. Abajo, la caja para pedirle algo (con micrófono).
  */
 import { useMemo, type CSSProperties } from 'react';
-import { ELENCO, TEXTO_ESTADO_HORMIGA, type Camara, type ClaveRama } from '../../../shared/contrato';
+import { esAlTerminar } from '../../../shared/catalogo';
+import { ELENCO, TEXTO_ESTADO_HORMIGA, type Camara, type ClaveRama, type Tarea } from '../../../shared/contrato';
 import { camarasDe } from '../../../shared/reductor';
+import { avanceEquipo, tareasPendientes } from '../../../shared/reglas';
 import { acciones, useEstado, vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 import { Redactor } from '../platica/Redactor';
@@ -34,7 +36,9 @@ export function EspacioHormiga({ clave, amplio }: { clave: ClaveRama; amplio: bo
   const f = ELENCO[clave];
   const tareas = tareasDe(estado, clave);
 
-  const porcentaje = h.progreso != null ? Math.round(h.progreso * 100) : null;
+  // El mismo número que el dock y la barra ("Avance del equipo"): lo que ya quedó de sus habitaciones, no solo lo
+  // que lleva construido (antes aquí decía 100 % y en el dock 80 % para la misma hormiguita).
+  const porcentaje = h.activada ? (avanceEquipo(estado).porHormiga[clave] ?? (h.progreso != null ? Math.round(h.progreso * 100) : null)) : null;
   const subtitulo = h.activada
     ? h.estado
       ? `${TEXTO_ESTADO_HORMIGA[h.estado]}${porcentaje != null && h.estado === 'trabajando' ? ` · ${porcentaje} %` : ''}`
@@ -64,7 +68,7 @@ export function EspacioHormiga({ clave, amplio }: { clave: ClaveRama; amplio: bo
       etiqueta={`Espacio de ${f.nombre}`}
       clave={`hormiga-${clave}`}
       color={f.color}
-      cabeza={<CabezaPanel clave={clave} titulo={f.area} subtitulo={subtitulo} alCerrar={() => vista.cerrar()} textoCerrar={amplio ? 'Cerrar y ver todo el hormiguero' : 'Bajar el cajón'} />}
+      cabeza={<CabezaPanel clave={clave} titulo={f.area} subtitulo={subtitulo} alCerrar={() => vista.cerrar()} textoCerrar={amplio ? 'Cerrar y ver todo el hormiguero' : 'Bajar el cajón'} estadoRetrato={h.activada ? h.estado : null} />}
       pie={h.activada ? <Redactor hilo={clave} invitacion={`Pídele algo a ${f.nombre}…`} /> : null}
     >
       {h.activada === false && <NotaDescartada clave={clave} motivo={h.motivo} />}
@@ -138,12 +142,25 @@ function BotonActivar({ clave }: { clave: ClaveRama }) {
   );
 }
 
-/** Lo que se ve de un vistazo en cada habitación: "?" si te necesita, "¿Te gusta?" si está lista, estrella si quedó. */
-function senal(c: Camara): { clase: string; texto: string } | null {
-  if (c.necesita && c.estado !== 'listo' && c.estado !== 'omitido') return { clase: 'necesita', texto: '?' };
+/**
+ * Lo que se ve de un vistazo en cada habitación (lo mismo que en el hormiguero): "?" si te necesita o te dejó
+ * una tarea, "¿Te gusta?" si está lista, "+" si espera que le pidas algo, estrella si quedó.
+ */
+function senal(c: Camara, tarea: Tarea | null): { clase: string; texto: string } | null {
+  if ((c.necesita && c.estado !== 'listo' && c.estado !== 'omitido') || tarea) return { clase: 'necesita', texto: '?' };
   if (c.estado === 'esperando_visto_bueno') return { clase: 'gusta', texto: '¿Te gusta?' };
+  if (pideAlgo(c)) return { clase: 'pideme', texto: '+' };
   if (c.estado === 'listo') return { clase: 'terminada', texto: '★' };
   return null;
+}
+
+/** "Trabajo personalizado" que todavía espera que le pidas algo. */
+const pideAlgo = (c: Camara) => esAlTerminar(c.clave) && c.estado === 'semaforo' && !c.entregableId;
+
+/** La primera tarea que espera al dueño en esta habitación (si la habitación no está esperando otra cosa). */
+function tareaQueEspera(c: Camara, tareas: readonly Tarea[]): Tarea | null {
+  if (c.estado === 'esperando_visto_bueno' || c.estado === 'construyendo') return null;
+  return tareasPendientes(c, tareas)[0] ?? null;
 }
 
 /** Habitaciones de una hormiguita: estado + semáforo + frase viva + avance. */
@@ -154,13 +171,32 @@ export function ListaCamaras({ camaras }: { camaras: Camara[] }) {
       {camaras.map((c) => {
         const ent = c.entregableId ? estado?.entregables.find((e) => e.id === c.entregableId) : null;
         const viva = c.estado === 'revisando' || c.estado === 'construyendo' ? c.etiqueta : null;
-        const detalle = viva ?? (c.necesita ? c.necesita.texto : c.estado === 'esperando_visto_bueno' && ent ? `${ent.titulo}: ¿te gusta?` : c.porque);
-        const s = senal(c);
+        const tarea = estado ? tareaQueEspera(c, estado.tareas ?? []) : null;
+        // Una sola señal por habitación: si ya la dice la señal ("?", "¿Te gusta?", "+", ★), no se repite con la
+        // insignia de estado ni en el renglón de abajo.
+        const detalleCompleto =
+          viva ??
+          (c.necesita
+            ? c.necesita.texto
+            : tarea
+              ? `Te dejó una tarea: «${tarea.titulo}»`
+              : c.estado === 'esperando_visto_bueno' && ent
+                ? ent.titulo
+                : pideAlgo(c)
+                  ? 'Pídeme lo que quieras y te lo dejo hecho.'
+                  : c.estado === 'listo'
+                    ? ent
+                      ? `Terminada · ${ent.titulo}`
+                      : 'Terminada'
+                    : c.porque);
+        // Si dice lo mismo que el título ("Las redes que te convienen" dos veces), no se repite.
+        const detalle = detalleCompleto && detalleCompleto.trim().toLowerCase() !== c.titulo.trim().toLowerCase() ? detalleCompleto : null;
+        const s = senal(c, tarea);
         return (
           <li key={c.id}>
             <button
               type="button"
-              className={`camara camara--${c.estado} ${c.necesita && c.estado !== 'listo' && c.estado !== 'omitido' ? 'camara--necesita' : ''}`}
+              className={`camara camara--${c.estado} ${(c.necesita && c.estado !== 'listo' && c.estado !== 'omitido') || tarea ? 'camara--necesita' : ''}`}
               style={{ '--color-hormiga': ELENCO[c.hormiga].color } as CSSProperties}
               onClick={() => vista.abrirCamara(c.id)}
               aria-label={`${c.titulo}. ${c.estado === 'listo' ? 'Terminada. ' : ''}${detalle ?? ''}`}
@@ -187,11 +223,7 @@ export function ListaCamaras({ camaras }: { camaras: Camara[] }) {
                 )}
               </span>
               <span className="camara__estado">
-                {c.estado === 'listo' ? (
-                  <span className="insignia insignia--verde insignia--chica">★ Terminada</span>
-                ) : (
-                  <InsigniaCamara camara={c} chica />
-                )}
+                {s ? null : <InsigniaCamara camara={c} chica />}
                 {c.semaforo && c.estado !== 'semaforo' && c.estado !== 'por_revisar' && c.estado !== 'revisando' && c.estado !== 'listo' && (
                   <span className="camara__semaforo">
                     <FormaSemaforo semaforo={c.semaforo} tamano={14} conNombre />

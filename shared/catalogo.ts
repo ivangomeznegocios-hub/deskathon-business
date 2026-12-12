@@ -42,6 +42,12 @@ export interface ElementoCatalogo {
   /** Pista para el mobiliario pixel de la cámara. */
   mobiliario: string;
   aplica(perfil: PerfilParaCatalogo): boolean;
+  /**
+   * No entra al abrir el túnel: aparece sola cuando todas las demás habitaciones de su túnel están terminadas u
+   * omitidas (el "Trabajo personalizado"). Mientras espera que el dueño le pida algo cuenta como terminada; lo
+   * que pide se construye con su texto como instrucción. Viven en `CATALOGO_AL_TERMINAR`, no en `CATALOGO`.
+   */
+  alTerminar?: boolean;
 }
 
 const siempre = () => true;
@@ -167,6 +173,18 @@ export const CATALOGO: ElementoCatalogo[] = [
     queEntrega: 'Texto y preguntas frecuentes para que los asistentes te entiendan.',
     prioridad: 'P1', peso: 2, impacto: 2, esfuerzo: 2, solucion: 'texto_asistentes', mobiliario: 'radar', aplica: siempre,
   },
+  {
+    clave: 'visibilidad.seo', hormiga: 'visibilidad', titulo: 'Que tu página salga en Google',
+    queRevisa: 'Si el título, la descripción y la frase grande de su página dicen qué vende y dónde, como los lee Google.',
+    queEntrega: 'Título, descripción, frase de portada y preguntas frecuentes listos para pegar.',
+    prioridad: 'P1', peso: 2, impacto: 4, esfuerzo: 1, solucion: 'seo_pagina', despuesDe: ['landing', 'texto_asistentes'], mobiliario: 'binoculares', aplica: siempre,
+  },
+  {
+    clave: 'visibilidad.competencia', hormiga: 'visibilidad', titulo: 'Tu competencia',
+    queRevisa: 'Cómo vas contra 3 negocios de tu mismo giro (en tu ciudad si atiendes en una zona), solo con señales públicas.',
+    queEntrega: 'Marcador con la misma calificación para todos, aquí te gana / aquí le ganas y tareas para alcanzarlos.',
+    prioridad: 'P1', peso: 2, impacto: 3, esfuerzo: 2, solucion: 'comparativa_competencia', mobiliario: 'tablero', aplica: siempre,
+  },
 
   /* ───────────── Infraestructura (24) ───────────── */
   {
@@ -200,19 +218,89 @@ export const CATALOGO: ElementoCatalogo[] = [
     prioridad: 'P1', peso: 3, impacto: 3, esfuerzo: 3, solucion: 'dominios', mobiliario: 'cartel_dominios', aplica: siempre,
   },
 
-  /* ───────────── Publicidad (6) ───────────── */
+  /* ───────────── Publicidad (6) · en tres habitaciones desde la vuelta del dueño ───────────── */
   {
-    clave: 'publicidad.anuncios', hormiga: 'publicidad', titulo: 'Anuncios y dónde te conviene anunciarte',
-    queRevisa: 'Si tiene anuncios activos (bibliotecas públicas de anuncios) y en qué plataforma le conviene.',
-    queEntrega: 'Anuncios listos con imagen, texto, público y presupuesto sugeridos.',
-    prioridad: 'P1', peso: 6, impacto: 4, esfuerzo: 3, solucion: 'anuncios', despuesDe: ['paleta', 'landing'], mobiliario: 'cartelera', aplica: siempre,
+    clave: 'publicidad.anuncios', hormiga: 'publicidad', titulo: 'Tus anuncios hoy y dónde te conviene',
+    queRevisa: 'Si tiene anuncios activos (bibliotecas públicas de anuncios) y en qué plataforma le conviene anunciarse.',
+    queEntrega: 'Lo que vimos de tus anuncios y dónde te conviene empezar (los anuncios listos van en las otras dos).',
+    prioridad: 'P1', peso: 2, impacto: 4, esfuerzo: 2, solucion: null, mobiliario: 'cartelera', aplica: siempre,
+  },
+  {
+    clave: 'publicidad.meta', hormiga: 'publicidad', titulo: 'Anuncios en Facebook e Instagram',
+    queRevisa: 'Si se anuncia en Facebook o Instagram y cómo se ven sus anuncios.',
+    queEntrega: 'Anuncios listos para Facebook e Instagram, con imagen, texto, público y presupuesto sugeridos.',
+    prioridad: 'P1', peso: 2, impacto: 4, esfuerzo: 3, solucion: 'anuncios_meta', despuesDe: ['paleta', 'landing'], mobiliario: 'fotos', aplica: siempre,
+  },
+  {
+    clave: 'publicidad.google', hormiga: 'publicidad', titulo: 'Anuncios en Google',
+    queRevisa: 'Si aparece con anuncios cuando buscan lo que vende.',
+    queEntrega: 'Anuncios para las búsquedas de Google, con sus frases y un presupuesto sugerido.',
+    prioridad: 'P1', peso: 2, impacto: 4, esfuerzo: 3, solucion: 'anuncios_google', despuesDe: ['landing'], mobiliario: 'letrero', aplica: siempre,
   },
 ];
 
-const POR_CLAVE = new Map(CATALOGO.map((e) => [e.clave, e]));
+/**
+ * Habitaciones que aparecen solas cuando su túnel ya terminó lo básico (`alTerminar`): el "Trabajo personalizado"
+ * de cada hormiguita. Van aparte para que quien recorre `CATALOGO` (túneles, pruebas de otros carriles) no las vea.
+ */
+export const CATALOGO_AL_TERMINAR: ElementoCatalogo[] = (
+  [
+    ['marca', 'marca.personalizado'],
+    ['redes', 'redes.personalizado'],
+    ['visibilidad', 'visibilidad.personalizado'],
+    ['publicidad', 'publicidad.personalizado'],
+    ['infraestructura', 'infra.personalizado'],
+  ] as const
+).map(([hormiga, clave]) => ({
+  clave,
+  hormiga,
+  titulo: 'Trabajo personalizado',
+  queRevisa: 'Lo que le pidas a esta hormiguita cuando ya terminó lo básico.',
+  queEntrega: 'Lo que le pediste, hecho y listo para usar.',
+  prioridad: 'P1' as const,
+  // No mueve la calificación: es trabajo extra que pide el dueño.
+  peso: 0,
+  impacto: 3,
+  esfuerzo: 1,
+  solucion: 'encargo' as const,
+  mobiliario: 'mesa_de_trabajo',
+  aplica: siempre,
+  alTerminar: true,
+}));
+
+const POR_CLAVE = new Map([...CATALOGO, ...CATALOGO_AL_TERMINAR].map((e) => [e.clave, e]));
 
 export function elementoDe(clave: string): ElementoCatalogo | undefined {
   return POR_CLAVE.get(clave);
+}
+
+/** ¿Es una habitación que aparece al terminar el túnel (trabajo personalizado)? */
+export function esAlTerminar(clave: string): boolean {
+  return !!elementoDe(clave)?.alTerminar;
+}
+
+/** Lo que dice cada hormiguita cuando aparece su "Trabajo personalizado" (mensaje con `camaraId` de esa habitación). */
+export const PREGUNTA_PERSONALIZADO: Record<ClaveRama, string> = {
+  marca: 'Ya terminé lo básico de tu marca. ¿En qué me pongo a trabajar ahora? Pídeme lo que quieras: un volante, una tarjeta, otra versión de tu logo…',
+  redes: 'Ya terminé lo básico de tus redes. ¿En qué me pongo a trabajar ahora? Pídeme lo que quieras: más publicaciones, ideas para una promoción, textos para tus historias…',
+  visibilidad: 'Ya terminé lo básico para que te encuentren. ¿En qué me pongo a trabajar ahora? Pídeme lo que quieras: más respuestas a reseñas, textos para Google, preguntas frecuentes…',
+  publicidad: 'Ya terminé lo básico de tus anuncios. ¿En qué me pongo a trabajar ahora? Pídeme lo que quieras: otro anuncio, una promoción para una fecha especial…',
+  infraestructura: 'Ya terminé lo básico de tu página. ¿En qué me pongo a trabajar ahora? Pídeme lo que quieras: una sección nueva, otro texto, tus preguntas frecuentes…',
+};
+
+const PIDE_ALGO = /\b(haz|hazme|haces|harias|hagan|quiero|quisiera|necesito|ocupo|ayudame|me ayudas|puedes|podrias|crea|creame|disena|disename|escribe|escribeme|arma|armame|prepara|preparame|dame|ponme|genera|cambia|agrega|mejora|busca|buscame)\b/;
+const NO_PIDE = /^(no|nada|ningun[ao]?|despues|luego|ahorita no|por ahora no|todavia no|asi esta bien|gracias|ok|okay|va|vale|listo|ya|si|claro|bueno|perfecto|no se|hola|buenas|buenos dias|que tal|hey|oye)\b/;
+const PREGUNTA_ABIERTA = /^(que|cual|cuales|como|cuanto|cuanta|cuantos|cuantas|donde|cuando|quien|por que|para que)\b/;
+
+/**
+ * "No", "nada", "después", "gracias", "sí"… o una pregunta abierta ("¿Qué me recomiendas?"): contestar así a
+ * "¿En qué me pongo a trabajar?" no es un encargo (eso lo contesta su plática). Lo demás sí se pone en obra.
+ */
+export function noEsEncargo(texto: string): boolean {
+  const t = texto.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/^[¡¿\s]+/, '');
+  if (t.length < 3) return true;
+  if (/\?\s*$/.test(t) && PREGUNTA_ABIERTA.test(t)) return true;
+  return NO_PIDE.test(t) && !PIDE_ALGO.test(t);
 }
 
 /** Elementos que le tocan a una rama para este negocio. `conP1=false` deja solo lo imprescindible. */
@@ -227,7 +315,10 @@ export const RAMA_DE_ENTREGABLE: Record<TipoEntregable, ClaveRama> = {
   ficha_google: 'visibilidad', tabla_correcciones: 'visibilidad', respuestas_resenas: 'visibilidad', qr_resenas: 'visibilidad',
   busquedas_objetivo: 'visibilidad', texto_asistentes: 'visibilidad',
   landing: 'infraestructura', liga_unica: 'infraestructura', dominios: 'infraestructura',
-  anuncios: 'publicidad',
+  anuncios: 'publicidad', anuncios_meta: 'publicidad', anuncios_google: 'publicidad',
+  seo_pagina: 'visibilidad', comparativa_competencia: 'visibilidad',
+  // El trabajo personalizado existe en las cinco ramas: la que lo hace es la de su habitación (`Camara.hormiga`).
+  encargo: 'marca',
 };
 
 export const TITULO_ENTREGABLE: Record<TipoEntregable, string> = {
@@ -238,7 +329,10 @@ export const TITULO_ENTREGABLE: Record<TipoEntregable, string> = {
   ficha_google: 'Tu ficha de Google lista', tabla_correcciones: 'Qué corregir y dónde', respuestas_resenas: 'Respuestas a tus reseñas',
   qr_resenas: 'Tu QR para pedir reseñas', busquedas_objetivo: 'Dónde te conviene aparecer', texto_asistentes: 'Tu texto para asistentes de IA',
   landing: 'Tu página', liga_unica: 'Tu liga única', dominios: 'Dominios para tu negocio',
-  anuncios: 'Tus anuncios listos',
+  anuncios: 'Tus anuncios listos', anuncios_meta: 'Tus anuncios para Facebook e Instagram', anuncios_google: 'Tus anuncios para Google',
+  seo_pagina: 'Tus textos para subir en Google', comparativa_competencia: 'Tu competencia',
+  // Se lee bien en la voz de la hormiguita y en la de la Gerenta ("Marca ya tiene lo que pediste").
+  encargo: 'Lo que pediste',
 };
 
 /** Solo estos se publican en nuestro hospedaje, y solo con la confirmación final del dueño. */

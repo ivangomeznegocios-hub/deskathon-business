@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { urlPropia } from '../../estado';
 import { BotonCopiar } from '../../ui/Copiar';
 import { hexLegible, textoSobre } from '../../ui/color';
-import { IconoPalomita } from '../../ui/iconos';
+import { IconoFoto, IconoPalomita } from '../../ui/iconos';
 import { Imagen } from '../../ui/Imagen';
 import { TituloBloque, type B } from './basicos';
 
@@ -15,11 +15,66 @@ interface PropsOpciones {
   ocupado?: boolean;
 }
 
+/** Ids de las opciones de estilo de imagen (D5 en la página; CF en la semana 1 y los anuncios). */
+const ES_ESTILO = /(^|_)(fotos|ilustraciones|colores)$/;
+
 export function BloqueOpciones({ b, alElegir, ocupado = false }: PropsOpciones) {
   const [tocada, setTocada] = useState<string | null>(null);
   useEffect(() => setTocada(null), [b.elegida]);
   const elegida = tocada ?? b.elegida;
   const puedeElegir = !!alElegir && !ocupado;
+
+  // Opciones de estilo (§5: "con fotos reales / con ilustraciones / solo mis colores", ids `estilo_*` de CF y D5):
+  // no son una decisión pendiente sino un cambio, así que van chicas, lado a lado, con la elegida resaltada. Las
+  // demás (p. ej. tres logos) siguen grandes, una debajo de otra, con su descripción.
+  const deEstilo = b.opciones.length >= 2 && b.opciones.length <= 4 && b.opciones.every((o) => ES_ESTILO.test(o.id));
+  if (deEstilo) {
+    const tocadaAhora = tocada && tocada !== b.elegida ? b.opciones.find((o) => o.id === tocada) : null;
+    return (
+      <section className="bloque bloque-opciones bloque-opciones--estilos">
+        <h4 className="bloque__titulo">{b.pregunta}</h4>
+        <ul className="estilos" style={{ '--n': b.opciones.length } as CSSProperties}>
+          {b.opciones.map((o) => {
+            const es = elegida === o.id;
+            return (
+              <li key={o.id}>
+                <button
+                  type="button"
+                  className={`estilo ${es ? 'estilo--elegida' : ''}`}
+                  aria-pressed={es}
+                  aria-label={`${o.titulo}${es ? ' (así está ahora)' : ''}${o.descripcion ? `. ${o.descripcion}` : ''}`}
+                  disabled={!puedeElegir && !es}
+                  onClick={() => {
+                    if (!puedeElegir || es) return;
+                    setTocada(o.id);
+                    alElegir?.(o.id);
+                  }}
+                >
+                  <span className="estilo__imagen">
+                    {o.imagenUrl ? (
+                      <Imagen src={o.imagenUrl} alt="" />
+                    ) : (
+                      <span className="estilo__vacia">
+                        <IconoFoto tamano={26} />
+                        {o.descripcion && <span>{o.descripcion}</span>}
+                      </span>
+                    )}
+                    {es && (
+                      <span className="estilo__palomita" aria-hidden="true">
+                        <IconoPalomita tamano={15} />
+                      </span>
+                    )}
+                  </span>
+                  <span className="estilo__titulo">{o.titulo}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {tocadaAhora && <p className="bloque__ayuda" role="status">Va: la rehago «{tocadaAhora.titulo.toLowerCase()}».</p>}
+      </section>
+    );
+  }
 
   return (
     <section className="bloque bloque-opciones">

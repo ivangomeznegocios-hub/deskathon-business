@@ -21,6 +21,7 @@ import {
 } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { datosBase } from '../redes/negocio';
+import { dibujarMatrizDatos, type EstadoCelda } from './dibujos';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
 import { respuestaTelefonos, type RespuestaTelefonos } from '../../hormigas/respuestas';
 
@@ -180,6 +181,42 @@ function analizarFuentesReales(ctx: ContextoConstruccion): {
 
   const hayDiferencias = observaciones.some((o) => o.distinto || o.faltantes.length > 0);
   return { hayLecturas, observaciones, hayDiferencias };
+}
+
+const COLUMNA: Record<string, string> = { Nombre: 'Nombre', 'Teléfono / WhatsApp': 'Teléfono', Dirección: 'Dirección', Horario: 'Horario', 'Enlace / sitio web': 'Enlace' };
+const ES_DEL_DUENO = /confirmad|nos dijiste/i;
+const ORDEN_LUGAR = ['Google Maps', 'Página web', 'Instagram', 'Facebook', 'TikTok'];
+
+/**
+ * La matriz "Tus datos en cada lugar" (lo visual primero): por lugar leído y por dato, "Bien", "Falta" o "Distinto".
+ * Distinto = el nombre o la dirección no coinciden con la de referencia (la que dio el dueño o, si no, la de Google
+ * Maps); un teléfono solo es "Distinto" si nos dijo que ya no es suyo (dos números no es un error, punto 11).
+ */
+function matrizDatos(observaciones: ObservacionReal[]): { columnas: string[]; filas: { lugar: string; celdas: EstadoCelda[] }[] } {
+  const lugares = new Set<string>();
+  for (const o of observaciones) {
+    for (const v of o.valores) if (!ES_DEL_DUENO.test(v.fuente)) lugares.add(v.fuente);
+    for (const f of o.faltantes) lugares.add(f);
+  }
+  const orden = [...lugares].sort((a, b) => (ORDEN_LUGAR.indexOf(a) + 1 || 99) - (ORDEN_LUGAR.indexOf(b) + 1 || 99));
+  const columnas = observaciones.map((o) => COLUMNA[o.dato] ?? o.dato);
+  const filas = orden.map((lugar) => ({
+    lugar,
+    celdas: observaciones.map((o): EstadoCelda => {
+      if (o.faltantes.includes(lugar)) return 'falta';
+      const v = o.valores.find((x) => x.fuente === lugar);
+      if (!v) return null;
+      if (o.dato === 'Teléfono / WhatsApp') return o.telefonos?.viejo && normalizarTelefono(v.valor) === o.telefonos.viejo ? 'distinto' : 'bien';
+      if (o.dato === 'Nombre' || o.dato === 'Dirección') {
+        const ref = o.valores.find((x) => ES_DEL_DUENO.test(x.fuente)) ?? o.valores.find((x) => x.fuente === 'Google Maps') ?? o.valores[0];
+        const a = normalizarTextoComp(v.valor);
+        const b = normalizarTextoComp(ref.valor);
+        return a === b || (o.dato === 'Nombre' && (a.includes(b) || b.includes(a))) ? 'bien' : 'distinto';
+      }
+      return 'bien';
+    }),
+  }));
+  return { columnas, filas };
 }
 
 /**
@@ -453,7 +490,8 @@ ${REGLAS_COMUNES_F}`;
     '',
   ].join('\n');
 
-  const [archivo, miniatura] = await Promise.all([
+  const matriz = matrizDatos(analisis.observaciones);
+  const [archivo, miniatura, imagen] = await Promise.all([
     guardarArchivoTexto(ctx, 'correcciones-datos.txt', txt),
     crearMiniaturaMarca(
       ctx,
@@ -461,10 +499,21 @@ ${REGLAS_COMUNES_F}`;
       'Datos iguales',
       analisis.hayDiferencias ? `${dato.filas.length} por alinear` : 'Todo parejo',
     ),
+    analisis.hayLecturas ? dibujarMatrizDatos(ctx, matriz.columnas, matriz.filas) : Promise.resolve(null),
   ]);
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Lo visual primero: cada lugar y cada dato de un vistazo (solo lo leído).
+  if (imagen) {
+    vista.push({
+      tipo: 'imagen',
+      titulo: 'Tus datos en cada lugar',
+      url: imagen.url,
+      alt: matriz.filas.map((f) => `${f.lugar}: ${matriz.columnas.map((c, i) => `${c} ${f.celdas[i] ?? 'sin dato'}`).join(', ')}`).join('. '),
+      fondo: 'claro',
+    });
+  }
   vista.push(
     {
       tipo: 'aviso',

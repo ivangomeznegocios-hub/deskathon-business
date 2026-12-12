@@ -143,10 +143,14 @@ async function dictamenRegistro(r: Revision): Promise<Dictamen | null> {
   if (resp === 'no_se') return { camara: 'marca.registro', semaforo: 'amarillo', resumen: 'No sabes si tu marca está registrada. Te dejamos cómo revisarlo y los pasos, por si hace falta.', evidencias: [ev.dueno('A "¿Tu marca está registrada?" contestaste: No sé.')], firmeza: 'firme' };
   // Sin respuesta: se pregunta con botones (se puede dejar para después).
   if (r.abierta('marca.registro')) {
-    await r.cerrar('marca.registro', { semaforo: 'gris', porque: 'Todavía no sabemos si tu marca está registrada.', necesita: { tipo: 'dato', texto: '¿Tu marca está registrada ante el IMPI?' } });
-    await r.ctx
-      .decir('Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI? Si no sabes, no pasa nada.', { botones: BOTONES_REGISTRO, pide: { tipo: 'dato', texto: '¿Tu marca está registrada ante el IMPI?' }, camara: 'marca.registro' })
-      .catch(() => undefined);
+    // Por la cola de peticiones (una a la vez, sin repetir y nada en la apertura: `enviarPedidos`).
+    await r.preguntar('marca.registro', {
+      semaforo: 'gris',
+      porque: 'Todavía no sabemos si tu marca está registrada.',
+      necesita: { tipo: 'dato', texto: '¿Tu marca está registrada ante el IMPI?' },
+      mensaje: 'Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI? Si no sabes, no pasa nada.',
+      botones: BOTONES_REGISTRO,
+    });
   }
   return null;
 }

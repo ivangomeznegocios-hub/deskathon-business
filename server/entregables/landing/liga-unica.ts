@@ -7,11 +7,13 @@ import type { ArchivoRef, BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion, FilaNegocio, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   EsquemaLigaUnicaIA,
+  esContenidoLanding,
   type ContenidoLigaUnica,
   type EnlaceLigaUnica,
   type LigaUnicaIA,
 } from './esquema';
 import { icono, iconoDeRed, kitParaPagina, paletaPagina } from './estilo';
+import { estiloDeContenido, ilustracionSvg } from './imagenes';
 import { avisoDatosDelComentario, comentarioDelDueno, preguntaDatosDelComentario, sinPreguntasRepetidas } from './preguntas';
 import { generarMiniaturaLiga, generarQrPng } from './recursos-visuales';
 import {
@@ -120,10 +122,37 @@ export function dibujarLigaUnica(
   const avatarHtml = iconoUrl
     ? `<img class="avatar avatar-img" src="${escaparAtributo(iconoUrl)}" alt="" width="96" height="96">`
     : logoColorUrl
-      ? `<img class="logo-ancho" src="${escaparAtributo(logoColorUrl)}" alt="" height="64">`
+      ? `<div class="logo-plato"><img class="logo-ancho" src="${escaparAtributo(logoColorUrl)}" alt="" height="64"></div>`
       : logoSvgLimpio
-        ? `<div class="logo-svg" aria-hidden="true">${logoSvgLimpio}</div>`
+        ? `<div class="logo-plato"><div class="logo-svg" aria-hidden="true">${logoSvgLimpio}</div></div>`
         : `<div class="avatar avatar-monograma" aria-hidden="true">${escaparHtml(iniciales)}</div>`;
+
+  // Portada (D5): la misma foto de su página, o una ilustración con sus colores; "solo mis colores", sin portada.
+  const estilo = contenido.estiloImagenes ?? 'ilustraciones';
+  const fotoPortada = estilo === 'fotos' && contenido.portada ? { ...contenido.portada, src: propia(contenido.portada.url) } : null;
+  const creditoPortada = fotoPortada?.src && fotoPortada.credito && validarUrl(fotoPortada.credito.fuenteUrl) ? fotoPortada.credito : null;
+  const portadaHtml =
+    fotoPortada?.src
+      ? `<div class="portada"><img src="${escaparAtributo(fotoPortada.src)}" alt="${escaparAtributo(creditoPortada ? `${fotoPortada.alt} (imagen ilustrativa)` : fotoPortada.alt)}"${
+          fotoPortada.ancho && fotoPortada.alto ? ` width="${Math.round(fotoPortada.ancho)}" height="${Math.round(fotoPortada.alto)}"` : ''
+        }${typeof fotoPortada.foco === 'number' && fotoPortada.foco !== 50 ? ` style="object-position:${Math.round(fotoPortada.foco)}% 50%"` : ''} fetchpriority="high" decoding="async"></div>`
+      : estilo !== 'colores'
+        ? `<div class="portada portada--arte" aria-hidden="true">${ilustracionSvg(
+            [negocio.giro, negocio.frase, negocio.perfil?.queVende],
+            { fondo: c.tinte, primario: c.marca, secundario: c.profundo, acento: c.acento },
+            // En una franja ancha y baja se lee mejor el "acercamiento" (el ícono del giro en grande sobre su color).
+            3,
+            960,
+            400,
+          )}</div>`
+        : '';
+  const creditoHtml = creditoPortada
+    ? `<p class="credito-portada">Imagen ilustrativa: <a href="${escaparAtributo(validarUrl(creditoPortada.fuenteUrl) as string)}" target="_blank" rel="noopener noreferrer">«${escaparHtml(creditoPortada.titulo)}»</a>, de ${escaparHtml(creditoPortada.autor)} · ${
+        validarUrl(creditoPortada.licenciaUrl)
+          ? `<a href="${escaparAtributo(validarUrl(creditoPortada.licenciaUrl) as string)}" target="_blank" rel="noopener noreferrer license">${escaparHtml(creditoPortada.licencia)}</a>`
+          : escaparHtml(creditoPortada.licencia)
+      } · ${escaparHtml(creditoPortada.catalogo)}</p>`
+    : '';
 
   // Una liga guardada antes del candado de ubicación se corrige sola: sin "Cómo llegar" a una dirección
   // que contradice la ciudad del dueño.
@@ -208,10 +237,22 @@ h1{font-family:${fuentes.pilaTitulos};font-weight:${fuentes.pesoTitulos};font-si
 .vacio{color:${c.textoSuave};font-size:14px;padding:18px;background:#FFFFFF;border-radius:16px;border:1px dashed ${c.bordeMarca}}
 .nota{margin-top:22px;font-size:13.5px;color:${c.textoSuave}}
 footer{padding:18px 20px 26px;text-align:center;font-size:12.5px;color:${c.textoSuave}}
+.portada{width:100%;max-width:720px;margin:0 auto;height:176px;overflow:hidden;border-radius:0 0 28px 28px;background:${c.tinte};position:relative}
+.portada img,.portada .ilustracion{display:block;width:100%;height:100%;object-fit:cover;color:transparent}
+.portada::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg, transparent 55%, ${hexARgba(c.profundo, 0.18)} 100%);pointer-events:none}
+.con-portada main{padding-top:0}
+.con-portada .avatar,.con-portada .logo-plato{margin-top:-52px;position:relative;z-index:1}
+.con-portada .avatar{box-shadow:0 0 0 5px ${c.fondo},0 14px 30px ${hexARgba(c.boton, 0.28)}}
+.logo-plato{background:#FFFFFF;border-radius:20px;padding:12px 18px;box-shadow:0 12px 28px ${hexARgba(c.texto, 0.12)};margin-bottom:16px}
+.logo-plato .logo-ancho,.logo-plato .logo-svg{margin-bottom:0}
+.credito-portada{margin:10px auto 0;max-width:560px;font-size:11.5px;line-height:1.5;color:${c.textoSuave}}
+.credito-portada a{color:inherit}
+@media (min-width: 640px){.portada{height:220px}}
   </style>
 </head>
-<body>
+<body${portadaHtml ? ' class="con-portada"' : ''}>
   ${borrador ? '<div class="cinta" role="status">Vista previa: aún no publicada · Solo tú la puedes ver</div>' : ''}
+  ${portadaHtml}
   <main>
     ${avatarHtml}
     <h1>${escaparHtml(nombre)}</h1>
@@ -241,7 +282,7 @@ footer{padding:18px 20px 26px;text-align:center;font-size:12.5px;color:${c.texto
 
     ${contenido.notaPie ? `<p class="nota">${escaparHtml(contenido.notaPie)}</p>` : ''}
   </main>
-  <footer>Hecho con DeskANT · Punto Empresarios Club</footer>
+  <footer>Hecho con DeskANT · Punto Empresarios Club${creditoHtml}</footer>
 </body>
 </html>`;
 }
@@ -415,6 +456,20 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     agregar({ etiqueta: 'Enviar correo', descripcion: ctx.negocio.perfil.correo, url: `mailto:${ctx.negocio.perfil.correo}`, tipo: 'correo' });
   }
 
+  // Portada: la misma de su página (con el mismo estilo que eligió para ella); sin página, ilustración.
+  const pagina = esContenidoLanding(landingPrevia?.contenido) ? landingPrevia!.contenido : null;
+  const estiloPagina = pagina ? estiloDeContenido(pagina) : null;
+  const fotoNegocio = pagina?.fotos?.[0] ?? null;
+  const fotoAmbiente = pagina?.ambiente?.[0] ?? null;
+  const portada: ContenidoLigaUnica['portada'] =
+    estiloPagina === 'fotos'
+      ? fotoNegocio
+        ? { url: fotoNegocio.url, alt: fotoNegocio.alt, ancho: fotoNegocio.ancho ?? null, alto: fotoNegocio.alto ?? null, credito: null, foco: fotoNegocio.foco ?? 50 }
+        : fotoAmbiente
+          ? { url: fotoAmbiente.url, alt: fotoAmbiente.alt, ancho: fotoAmbiente.ancho, alto: fotoAmbiente.alto, credito: fotoAmbiente.credito, foco: fotoAmbiente.foco ?? 50 }
+          : null
+      : null;
+
   const contenido: ContenidoLigaUnica = {
     versionEsquema: 1,
     nombre,
@@ -422,6 +477,8 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     ciudad,
     enlaces,
     notaPie: seguro(ia.notaPie, null),
+    estiloImagenes: estiloPagina === 'fotos' && !portada ? 'ilustraciones' : estiloPagina ?? 'ilustraciones',
+    ...(portada ? { portada } : {}),
     generadoEn: new Date().toISOString(),
   };
 

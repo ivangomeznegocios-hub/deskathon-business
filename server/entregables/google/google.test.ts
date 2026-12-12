@@ -11,12 +11,14 @@ function textoDeVista(vista: unknown): string {
 }
 
 describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
-  it('exporta las 6 constructoras de Google esperadas', () => {
+  it('exporta las constructoras de Google esperadas', () => {
     expect(Object.keys(CONSTRUCTORAS_GOOGLE).sort()).toEqual([
       'busquedas_objetivo',
+      'comparativa_competencia',
       'ficha_google',
       'qr_resenas',
       'respuestas_resenas',
+      'seo_pagina',
       'tabla_correcciones',
       'texto_asistentes',
     ]);
@@ -149,6 +151,9 @@ describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
     const arnes = crearArnes({ carpeta: 'F-test-google' });
     const res = await CONSTRUCTORAS_GOOGLE.tabla_correcciones!(arnes.contextoConstruccion('tabla_correcciones'));
 
+    // Lo visual primero: cada lugar y cada dato ("Bien", "Falta", "Distinto"), solo con lo leído.
+    expect(res.vista[0]).toMatchObject({ tipo: 'imagen', titulo: 'Tus datos en cada lugar' });
+    expect(res.vista[0].tipo === 'imagen' ? res.vista[0].alt : '').toMatch(/Google Maps: Nombre bien, Teléfono bien, Dirección bien, Horario falta/);
     const tabla = res.vista.find((b) => b.tipo === 'tabla');
     expect(tabla && tabla.tipo === 'tabla').toBe(true);
     if (tabla && tabla.tipo === 'tabla') {
@@ -203,7 +208,9 @@ describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
       creadoEn: new Date().toISOString(),
     };
     const res = await CONSTRUCTORAS_GOOGLE.texto_asistentes!(arnes.contextoConstruccion('texto_asistentes', { hallazgos: [hallazgo] }));
-    const primero = res.vista[0];
+    // Lo visual primero: la conversación de la prueba como imagen; luego por qué importa.
+    expect(res.vista[0]).toMatchObject({ tipo: 'imagen', titulo: 'La prueba de hoy (11 de diciembre)' });
+    const primero = res.vista[1];
     expect(primero.tipo === 'aviso' ? primero.texto : '').toMatch(/si no te entiende, no te menciona/);
     const prueba = res.vista.find((b) => b.tipo === 'campos' && /La prueba de hoy \(11 de diciembre\)/.test(b.titulo ?? ''));
     const valores = prueba && prueba.tipo === 'campos' ? Object.fromEntries(prueba.campos.map((c) => [c.etiqueta, c.valor])) : {};
@@ -226,7 +233,9 @@ describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
     ];
     const arnes = crearArnes({ carpeta: 'F-test-google', lecturas: lecturas as never });
     const res = await CONSTRUCTORAS_GOOGLE.ficha_google!(arnes.contextoConstruccion('ficha_google'));
-    const primero = res.vista[0];
+    // Lo visual primero: así se verá su ficha (con sus estrellas reales); luego "Cómo te ve Google hoy".
+    expect(res.vista[0]).toMatchObject({ tipo: 'imagen', titulo: 'Así se verá tu ficha completa' });
+    const primero = res.vista[1];
     expect(primero.tipo === 'campos' ? primero.titulo : '').toBe('Cómo te ve Google hoy');
     const valores = primero.tipo === 'campos' ? Object.fromEntries(primero.campos.map((c) => [c.etiqueta, c.valor])) : {};
     expect(valores['Estrellas']).toBe('4.6 de 5');
@@ -235,10 +244,20 @@ describe('Carril F · Visibilidad / Google (P0 y P1)', () => {
     expect(valores['Al buscar "pastelería en Puebla"']).toBe('No sales en los primeros 10');
     expect(valores['Fuente']).toMatch(/Google Maps \(\d+ \w+\) y búsquedas en Google/);
     // La recomendación usa esos mismos números.
-    expect(res.vista[1].tipo === 'aviso' ? res.vista[1].texto : '').toMatch(/pastelería en Puebla/);
+    expect(res.vista[2].tipo === 'aviso' ? res.vista[2].texto : '').toMatch(/pastelería en Puebla/);
     // Sin nada leído no se dibuja (nunca se inventa).
     const sinNada = crearArnes({ carpeta: 'F-test-google', lecturas: {} });
     const vacio = await CONSTRUCTORAS_GOOGLE.ficha_google!(sinNada.contextoConstruccion('ficha_google'));
     expect(vacio.vista.some((b) => b.tipo === 'campos' && b.titulo === 'Cómo te ve Google hoy')).toBe(false);
+  });
+
+  it('búsquedas: primero "Así te encuentran hoy en Google" (solo si hoy se buscó de verdad)', async () => {
+    const lecturas = structuredClone(LECTURAS_DEMO) as Record<string, unknown>;
+    lecturas.busquedas = [{ consulta: 'pastelería en Puebla', porNombre: false, lugar: null, vistos: 10, url: null, buscadoEn: new Date().toISOString(), otros: [{ posicion: 1, titulo: 'Pastelería La Esperanza | Puebla', url: 'https://laesperanza.example.mx' }] }];
+    const arnes = crearArnes({ carpeta: 'F-test-google', lecturas: lecturas as never });
+    const res = await CONSTRUCTORAS_GOOGLE.busquedas_objetivo!(arnes.contextoConstruccion('busquedas_objetivo'));
+    expect(res.vista[0]).toMatchObject({ tipo: 'imagen', titulo: 'Así te encuentran hoy en Google', alt: 'Al buscar "pastelería en Puebla": No sales en los primeros 10' });
+    const sinBuscar = await CONSTRUCTORAS_GOOGLE.busquedas_objetivo!(crearArnes({ carpeta: 'F-test-google' }).contextoConstruccion('busquedas_objetivo'));
+    expect(sinBuscar.vista.some((b) => b.tipo === 'imagen')).toBe(false);
   });
 });

@@ -668,7 +668,7 @@ const PROMETE_NOMBRE =
 /* ───────────── Tono ───────────── */
 
 /** Palabras que nunca deben verse en pantalla. */
-const PROHIBIDAS = /\b(scraping|prompts?|pipelines?|api|apis|deploy|tokens?|backend|render|renderizar|bugs?|error 500|landing page|seo|engagement|cta|hex|hexadecimal|rgb|cmyk)\b/i;
+export const PROHIBIDAS = /\b(scraping|prompts?|pipelines?|api|apis|deploy|tokens?|backend|render|renderizar|bugs?|error 500|landing page|seo|engagement|cta|hex|hexadecimal|rgb|cmyk)\b/i;
 
 /** Revisa un texto para el dueño. Devuelve el problema o null. */
 export function revisarTexto(texto: string): string | null {

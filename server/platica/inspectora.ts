@@ -37,6 +37,23 @@ export const RUBRICAS: Partial<Record<TipoEntregable, string>> = {
   anuncios: 'Anuncios: sin ofertas, precios ni descuentos inventados; público y presupuesto sugeridos razonables y dichos como sugerencia; no dice que ya se publicaron.',
 };
 
+/**
+ * Rúbricas de los tipos de solución que el contrato está por sumar (pedido de K, 23:53). Van aparte, con
+ * llave de texto, para que compile hoy y apliquen en cuanto existan esos tipos.
+ */
+export const RUBRICAS_NUEVAS: Record<string, string> = {
+  anuncios_meta: 'Anuncios en Facebook e Instagram: sin ofertas, precios ni descuentos inventados; textos cortos que se leen en celular; público, presupuesto y duración dichos como sugerencia; no dice que ya se publicaron.',
+  anuncios_google: 'Anuncios en Google: búsquedas que de verdad escribiría su cliente (con su ciudad si atiende en una zona); títulos y descripciones cortos; sin ofertas ni precios inventados; presupuesto como sugerencia; no dice que ya se publicaron.',
+  seo_pagina: 'Mejoras para que su página salga en Google: cambios concretos y en orden, explicados sin palabras técnicas; título y descripción con lo que de verdad vende y su ciudad; nada inventado.',
+  comparativa_competencia: 'Comparativa con negocios parecidos: solo negocios y datos públicos que de verdad se leyeron, con su enlace; sin hablar mal de nadie ni calificar con datos inventados; ideas que el dueño puede aplicar.',
+  encargo: 'Encargo: hace lo que el dueño pidió (o dice con honestidad qué no se pudo y por qué); sin datos inventados; se entiende sin saber de tecnología; si toca ventas, cobros, facturación o temas legales, solo lo anota para un asesor.',
+};
+
+/** La rúbrica de un tipo, esté ya en el contrato o todavía no. */
+export function rubricaDe(tipo: string): string {
+  return (RUBRICAS as Record<string, string | undefined>)[tipo] ?? RUBRICAS_NUEVAS[tipo] ?? '';
+}
+
 /** Con 4, la Inspectora pedía ver las demás imágenes de la semana 1 y las contaba en contra (prueba con IA real, B3). */
 const MAX_IMAGENES = 8;
 const MAX_TEXTO = 14_000;
@@ -322,7 +339,7 @@ export async function inspeccionar(e: { ctx: ContextoConstruccion; resultado: Re
   const propia = resultado.inspeccion?.rubrica?.trim();
   const rubrica = [
     `Entregable: ${resultado.titulo ?? ctx.tipo} (${ctx.tipo}) para "${ctx.negocio.nombre ?? 'el negocio'}".`,
-    RUBRICAS[ctx.tipo] ?? '',
+    rubricaDe(ctx.tipo),
     propia ? `Además, quien lo construyó pide revisar:\n${propia}` : '',
     ctx.instruccion ? `El dueño pidió este ajuste (debe notarse): ${ctx.instruccion}` : '',
     `Datos confirmados del negocio (todo lo que no esté aquí ni en la revisión es inventado):\n${datosConfirmados(ctx)}`,

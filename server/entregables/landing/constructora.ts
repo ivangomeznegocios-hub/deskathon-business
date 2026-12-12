@@ -14,23 +14,30 @@
 import type { Activo, ArchivoRef, BloqueVista, BotonRapido, PeticionDueno } from '../../../shared/contrato';
 import type { ParteIA } from '../../ia/tipos';
 import { hayRecurso, leerRecurso } from '../../nucleo/recursos';
-import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
+import type { Constructora, ContextoConstruccion, ResultadoConstruccion, TareaNueva } from '../../tipos';
 import { bloquesCotizador, contactoAsesorPagina } from './cotizador';
-import { dibujarLanding, etiquetaCortaDe, modoCotizador } from './dibujar';
+import { dibujarLanding, esDeCitas, etiquetaCortaDe, modoCotizador } from './dibujar';
 import {
   EsquemaLandingIA,
   detectarVarianteYCotizador,
+  esContenidoLanding,
   type ContenidoLanding,
+  type EstiloImagenes,
   type FotoLanding,
+  type ImagenAmbiente,
   type LandingIA,
   type RedLanding,
   type ResenaLanding,
   type TipoCotizador,
   type VarianteLanding,
 } from './esquema';
-import { kitParaPagina } from './estilo';
+import { kitParaPagina, paletaPagina } from './estilo';
+import { fotosLibres, giroParaFotos, medidasImagen, ordenarFotosDelNegocio, type OpcionesFotosLibres } from './fotos-libres';
+import { esEstiloImagenes, estiloDelComentario, estiloDeOpcion, idOpcionEstilo, ilustracionSvg, pideOtrasFotos, soloPideSusFotos, svgParaArchivo } from './imagenes';
+import { fotoParaPagina } from './reducir';
+import { giroDe } from '../../render/giros';
 import { avisoDatosDelComentario, comentarioDelDueno, pideDeDato, preguntaDatosDelComentario, sinPreguntasRepetidas, type DatoPendiente } from './preguntas';
-import { generarImagenCompartir, generarMiniaturaLanding, generarQrPng } from './recursos-visuales';
+import { generarImagenCompartir, generarMiniaturaIlustrada, generarMiniaturaLanding, generarQrPng } from './recursos-visuales';
 import { formatearTelefonoVisible, normalizarWhatsapp, slugSeguro, validarUrl } from './seguridad';
 import { datoDelPerfil, datosDelComentarioSinGuardar, nombreEstado, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, type DatosUbicacion } from './ubicacion';
 import {
@@ -118,6 +125,30 @@ function parsearPrecioNumero(texto: string | undefined | null): number | null {
   const limpio = match[1].replace(/,/g, '');
   const n = Number(limpio);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** "instagram.com/Dulce.Lupita/" → "instagram.com/dulce.lupita" (para comparar perfiles). */
+function rutaPerfil(u: string | null | undefined): string | null {
+  if (!u) return null;
+  try {
+    const x = new URL(u);
+    return `${x.hostname.replace(/^(www|m|mobile|web)\./, '')}${x.pathname.replace(/\/+$/, '')}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** ¿Esta lectura es de un perfil que el dueño confirmó (mismo enlace o mismo usuario), o de su propia captura? */
+function perfilEsSuyo(lp: { url?: string | null; usuario?: string | null; comoSeLeyo?: string }, confirmados: Activo[]): boolean {
+  if (lp.comoSeLeyo === 'captura') return true;
+  const ruta = rutaPerfil(lp.url);
+  const usuario = (lp.usuario ?? '').replace(/^@/, '').trim().toLowerCase();
+  return confirmados.some((a) => {
+    const r = rutaPerfil(a.url);
+    if (r && ruta && r === ruta) return true;
+    const primero = r?.split('/')[1] ?? '';
+    return Boolean(usuario) && primero.replace(/^@/, '') === usuario;
+  });
 }
 
 function extraerTextosMarcaOtros(ctx: ContextoConstruccion): string | null {
@@ -209,6 +240,8 @@ function recolectarDatosConfirmados(ctx: ContextoConstruccion): DatosConfirmados
   for (const clave of ['instagram', 'facebook', 'tiktok'] as const) {
     const lp = lecturas[clave];
     if (!lp) continue;
+    // Solo fotos de un perfil CONFIRMADO como suyo (o de la captura que él mandó): nunca de algo sin confirmar.
+    if (!perfilEsSuyo(lp, activos.filter((a) => a.tipo === clave && a.confirmado === 'si'))) continue;
     for (const pub of lp.publicaciones ?? []) {
       if (pub.imagenId && !idsVistos.has(pub.imagenId) && fotos.length < 6) {
         idsVistos.add(pub.imagenId);
@@ -531,7 +564,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
 
     default: {
       const campos: CampoIA[] = [
-        campoProducto('¿Qué te gustaría cotizar?', 'Servicio') ?? {
+        campoProducto(datos.pista.comida ? '¿Qué se te antoja?' : esDeCitas(datos.giro) ? '¿Qué servicio te interesa?' : '¿Qué te gustaría cotizar?', datos.pista.comida ? 'Producto' : 'Servicio') ?? {
           id: 'necesidad',
           etiqueta: datos.pista.pregunta,
           etiquetaCorta: datos.pista.corta,
@@ -553,7 +586,7 @@ function camposCotizadorPorGiro(tipo: TipoCotizador, datos: DatosConfirmados): C
             }
           : {
               id: 'cuando',
-              etiqueta: '¿Para cuándo lo necesitas?',
+              etiqueta: esDeCitas(datos.giro) ? '¿Cuándo te gustaría tu cita?' : '¿Para cuándo lo necesitas?',
               etiquetaCorta: 'Para cuándo',
               tipoCampo: 'opciones',
               opciones: [opcion('Lo antes posible'), opcion('Esta semana'), opcion('Este mes'), opcion('Sin prisa')],
@@ -590,6 +623,9 @@ function contactoPorTipo(tipo: TipoCotizador, datos: DatosConfirmados): { titulo
     case 'hecho_a_pedido':
       return { titulo: '¿Tienes una idea en mente?', textoInvitacion: respuesta ?? 'Cuéntanos qué quieres hacer y te decimos cómo.' };
     default:
+      if (!datos.pista.comida && esDeCitas(datos.giro)) {
+        return { titulo: '¿Agendamos tu cita?', textoInvitacion: respuesta ?? 'Escríbenos y te confirmamos día y hora.' };
+      }
       return {
         titulo: datos.pista.invitacion ?? '¿Listo para cotizar?',
         textoInvitacion: respuesta ?? (datos.pista.comida ? 'Cuéntanos qué se te antoja y te confirmamos tu pedido.' : 'Cuéntanos qué necesitas y te respondemos con tu cotización.'),
@@ -644,6 +680,8 @@ function construirSimuladoLanding(
   const quitarCotizador = /quita.*cotizador|sin.*cotizador/.test(instr);
   // Tamales, tacos, antojitos…: se hace un pedido, no se pide una cotización.
   const pedidoDeComida = tipoCotizador === 'general' && datos.pista.comida === true;
+  // Consultorios, estéticas, barberías: se agenda una cita.
+  const deCita = !pedidoDeComida && tipoCotizador === 'general' && esDeCitas(ctx.negocio.giro || datos.giro);
 
   const queVendeNos = aNosotros(datos.queVende);
   // "Soy abogada familiar…" → título "Abogada familiar…" (no "Somos abogada").
@@ -663,10 +701,10 @@ function construirSimuladoLanding(
     : datos.paraEmpresas && !tituloConMarcas
       ? 'Para marcas y empresas. '
       : '';
-  const subtitulo = recortarFrase(`${paraQuien}${comoPedir(datos.canal, !quitarCotizador, pedidoDeComida)}`, 215);
+  const subtitulo = recortarFrase(`${paraQuien}${comoPedir(datos.canal, !quitarCotizador, pedidoDeComida, deCita)}`, 215);
 
   const hechos = hechosDe(datos, titular);
-  const puntos = puntosHonestos(hechos, variante, pedidoDeComida);
+  const puntos = puntosHonestos(hechos, variante, pedidoDeComida, deCita);
   while (puntos.length < 2) {
     puntos.push({ titulo: 'Atención directa', descripcion: `Te atiende directamente el equipo de ${datos.nombre}.`, icono: 'mensaje' });
   }
@@ -683,8 +721,8 @@ function construirSimuladoLanding(
   else if (datos.ciudad && !incluyeTexto(intro[0], datos.ciudad) && !puntos.some((p) => incluyeTexto(`${p.titulo} ${p.descripcion}`, datos.ciudad))) {
     intro.push(`Estamos en ${datos.ciudad}.`);
   }
-  if (datos.canal === 'whatsapp') intro.push(pedidoDeComida ? 'Escríbenos y te confirmamos tu pedido.' : 'Escríbenos y te respondemos con tu cotización.');
-  else if (datos.canal === 'telefono') intro.push(pedidoDeComida ? 'Llámanos y te tomamos tu pedido.' : 'Llámanos y te damos tu cotización.');
+  if (datos.canal === 'whatsapp') intro.push(pedidoDeComida ? 'Escríbenos y te confirmamos tu pedido.' : deCita ? 'Escríbenos y te confirmamos tu cita.' : 'Escríbenos y te respondemos con tu cotización.');
+  else if (datos.canal === 'telefono') intro.push(pedidoDeComida ? 'Llámanos y te tomamos tu pedido.' : deCita ? 'Llámanos y agendamos tu cita.' : 'Llámanos y te damos tu cotización.');
   else if (datos.canal === 'correo') intro.push(pedidoDeComida ? 'Escríbenos por correo y te confirmamos tu pedido.' : 'Escríbenos por correo y te respondemos con tu cotización.');
   else intro.push(`${datos.pista.pregunta.replace(/^¿Qué/, 'Cuéntanos qué').replace(/^¿/, 'Cuéntanos: ').replace(/\?$/, '')}.`);
 
@@ -716,6 +754,7 @@ function construirSimuladoLanding(
         `${queVendeSeo}${datos.ciudad && !incluyeTexto(queVendeSeo, datos.ciudad) ? ` en ${datos.ciudad}` : ''}. ${
           pedidoDeComida
             ? datos.canal === 'whatsapp' ? 'Haz tu pedido por WhatsApp en un minuto.' : 'Arma tu pedido en un minuto.'
+            : deCita ? (datos.canal === 'whatsapp' ? 'Agenda tu cita por WhatsApp en un minuto.' : 'Agenda tu cita en un minuto.')
             : datos.canal === 'whatsapp' ? 'Cotiza por WhatsApp en un minuto.' : 'Arma tu cotización en un minuto.'
         }`,
         165,
@@ -729,6 +768,7 @@ function construirSimuladoLanding(
         ? (datos.whatsapp ? 'Escríbenos por WhatsApp' : 'Ver cómo contactarnos')
         : pedidoDeComida
           ? formal ? 'Hacer un pedido' : 'Haz tu pedido'
+          : deCita ? (formal ? 'Agendar una cita' : 'Agenda tu cita')
           : ctaPorCotizador(tipoCotizador, formal),
       ctaSecundario: datos.whatsapp && !quitarCotizador ? 'Escribir por WhatsApp' : null,
     },
@@ -742,18 +782,18 @@ function construirSimuladoLanding(
       subtitulo: itemsOferta.length > 0
         ? datos.tienePreciosConfirmados
           ? 'Precios de referencia: el final lo confirmamos contigo.'
-          : pedidoDeComida ? 'Elige lo que se te antoje y haz tu pedido.' : 'Elige uno y pide tu cotización.'
+          : pedidoDeComida ? 'Elige lo que se te antoje y haz tu pedido.' : deCita ? 'Elige uno y agenda tu cita.' : 'Elige uno y pide tu cotización.'
         : null,
       items: itemsOferta,
     },
     cotizador: {
       activo: !quitarCotizador,
       tipo: tipoCotizador,
-      titulo: pedidoDeComida ? 'Arma tu pedido en un minuto' : tituloCotizador(tipoCotizador),
+      titulo: pedidoDeComida ? 'Arma tu pedido en un minuto' : deCita ? 'Agenda tu cita en un minuto' : tituloCotizador(tipoCotizador),
       subtitulo: subtituloCotizador(datos.canal, datos.tienePreciosConfirmados),
       campos: camposCotizadorPorGiro(tipoCotizador, datos),
       textoBoton: datos.whatsapp ? 'Enviar por WhatsApp' : 'Copiar mi solicitud',
-      prefijoMensaje: pedidoDeComida ? `Hola, ${datos.nombre}. Me gustaría hacer un pedido:` : `Hola, ${datos.nombre}. Me gustaría cotizar:`,
+      prefijoMensaje: pedidoDeComida ? `Hola, ${datos.nombre}. Me gustaría hacer un pedido:` : deCita ? `Hola, ${datos.nombre}. Me gustaría agendar una cita:` : `Hola, ${datos.nombre}. Me gustaría cotizar:`,
     },
     preguntasFrecuentes: {
       mostrar: !quitarPreguntas,
@@ -820,12 +860,63 @@ function datosPendientesDelComentario(instruccion: string | null | undefined, da
   }
 }
 
-/** Las preguntas del mini-chat: primero lo que dio en su comentario y falta guardar; luego lo que mejora la página. */
-function preguntasParaElDueno(ctx: ContextoConstruccion, datos: DatosConfirmados, pendientes: DatoPendiente[]) {
+/**
+ * Lo que se le pide al dueño: primero lo que dio en su comentario y falta guardar; luego lo que mejora la página.
+ * Una sola pregunta a la vez en su chat (lo pidió el dueño); lo demás queda como tarea dentro de la habitación.
+ */
+function preguntasParaElDueno(
+  ctx: ContextoConstruccion,
+  datos: DatosConfirmados,
+  pendientes: DatoPendiente[],
+  conFotosDeMuestra = false,
+): { preguntas: NonNullable<ResultadoConstruccion['preguntas']>; tareas: TareaNueva[] } {
   const delComentario = preguntaDatosDelComentario(pendientes);
   const yaPedidos = new Set(pendientes.map(pideDeDato));
-  const mejora = armarPreguntasMejora(ctx, datos).filter((p) => !(p.pide && yaPedidos.has(p.pide.texto)));
-  return [...(delComentario ? sinPreguntasRepetidas([delComentario], ctx.hilo, { porDatoPedido: false }) : []), ...mejora].slice(0, 3);
+  const mejora = armarPreguntasMejora(ctx, datos, conFotosDeMuestra).filter((p) => !(p.pide && yaPedidos.has(p.pide.texto)));
+  // Lo que ya resolvió como tarea ("Ya lo hice" o "No lo quiero") no se le vuelve a pedir, ni en el chat ni como tarea.
+  const resueltas = new Set((ctx.tareas ?? []).filter((t) => t.estado === 'hecha' || t.estado === 'descartada').map((t) => t.titulo));
+  const todas = [...(delComentario ? sinPreguntasRepetidas([delComentario], ctx.hilo, { porDatoPedido: false }) : []), ...mejora].filter((p) => {
+    const tarea = tareaDePregunta(p.pide?.texto ?? '', conFotosDeMuestra);
+    return !tarea || !resueltas.has(tarea.titulo);
+  });
+  const tareas = todas
+    .slice(1)
+    .map((p) => tareaDePregunta(p.pide?.texto ?? '', conFotosDeMuestra))
+    .filter((t): t is TareaNueva => t !== null);
+  return { preguntas: todas.slice(0, 1), tareas };
+}
+
+/**
+ * La pregunta que no cabe en el chat, como tarea de la habitación. Las que piden un dato llevan `pide: 'texto'`: lo
+ * que escriba al tocar "Ya lo hice" llega a la plática de Infraestructura y la página se rehace con eso.
+ */
+function tareaDePregunta(pide: string, conFotosDeMuestra: boolean): TareaNueva | null {
+  if (/fotos/i.test(pide)) {
+    return {
+      clave: 'pagina_fotos',
+      titulo: 'Manda 3 fotos de tu trabajo',
+      detalle: conFotosDeMuestra
+        ? 'Súbelas en el chat de Infraestructura (con el clip) y las pongo en tu página en lugar de las de muestra.'
+        : 'Súbelas en el chat de Infraestructura (con el clip) y las pongo en tu página.',
+      pide: null,
+    };
+  }
+  if (/precios/i.test(pide)) {
+    return { clave: 'pagina_precios', titulo: 'Pásame tus precios (si quieres)', detalle: 'Escríbelos aquí y los pongo en tu cotizador. Si prefieres cotizar por mensaje, toca «No lo quiero».', pide: 'texto' };
+  }
+  if (/whats\s*app/i.test(pide)) {
+    return { clave: 'pagina_whatsapp', titulo: 'Dame tu WhatsApp para recibir pedidos', detalle: 'Escríbelo aquí: con él, tu página te manda cada solicitud a tu teléfono.', red: 'whatsapp', pide: 'texto' };
+  }
+  if (/horario/i.test(pide)) {
+    return { clave: 'pagina_horario', titulo: 'Dime tu horario de atención', detalle: 'Escríbelo aquí y lo agrego a tu página.', pide: 'texto' };
+  }
+  if (/direcci/i.test(pide)) {
+    return { clave: 'pagina_direccion', titulo: 'Confírmame la dirección de tu negocio', detalle: 'Escríbela aquí y la pongo con su mapa. Si no atiendes en un local, toca «No lo quiero».', pide: 'texto' };
+  }
+  if (/nombre/i.test(pide)) {
+    return { clave: 'pagina_nombre', titulo: 'Dime cómo se llama tu negocio', detalle: 'Escríbelo aquí y lo pongo en tu página.', pide: 'texto' };
+  }
+  return null;
 }
 
 function aplicarCandadosYEnsamblar(
@@ -1012,6 +1103,7 @@ function aplicarCandadosYEnsamblar(
 function armarPreguntasMejora(
   ctx: ContextoConstruccion,
   datos: DatosConfirmados,
+  conFotosDeMuestra = false,
 ): { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null }[] {
   const preguntas: { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null }[] = [];
 
@@ -1057,7 +1149,9 @@ function armarPreguntasMejora(
 
   if (datos.fotos.length === 0) {
     preguntas.push({
-      texto: 'Tu página ya se ve limpia con tus colores, y con 3 fotos reales de tu trabajo luciría todavía más. ¿Me compartes algunas?',
+      texto: conFotosDeMuestra
+        ? 'Puse fotos de muestra para que tu página luzca desde hoy. Con 3 fotos reales de tu trabajo se verá todavía mejor, y más tuya. ¿Me compartes algunas?'
+        : 'Tu página ya se ve bien con tus colores, y con 3 fotos reales de tu trabajo luciría todavía más. ¿Me compartes algunas?',
       botones: [{ valor: 'despues', texto: 'Las subo después' }],
       pide: { tipo: 'foto', texto: 'Sube 3 fotos reales de tu negocio o productos' },
     });
@@ -1122,7 +1216,25 @@ function resumenParaInspectora(contenido: ContenidoLanding, datos: DatosConfirma
       .filter(Boolean)
       .join(' · ') || 'sin medios de contacto confirmados (no se inventó ninguno)'}`,
   );
-  l.push(`Pie: ${contenido.avisoPrivacidad.titulo} (marcado como borrador) · «Hecho con DeskANT · Punto Empresarios Club».`);
+  const estilo = contenido.estiloImagenes ?? 'colores';
+  const ambiente = contenido.ambiente ?? [];
+  l.push(
+    `Imágenes (el dueño puede elegir "con fotos", "con ilustraciones" o "solo mis colores"; hoy: ${estilo}): ${
+      estilo === 'fotos'
+        ? [
+            contenido.fotos.length > 0 ? `${contenido.fotos.length} foto(s) del propio negocio (subidas o de sus perfiles confirmados)` : null,
+            ambiente.length > 0
+              ? `${ambiente.length} foto(s) de AMBIENTE de un banco libre (${ambiente[0].credito.catalogo}), revisadas con vista y con su crédito al pie bajo «Imágenes ilustrativas»; van solo de portada o fondo, nunca como producto del negocio`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' y ') || 'sin fotos'
+        : estilo === 'ilustraciones'
+          ? 'ilustraciones propias con los colores de la marca (decorativas, sin texto)'
+          : 'solo los colores y letras de la marca'
+    }.`,
+  );
+  l.push(`Pie: ${contenido.avisoPrivacidad.titulo} (marcado como borrador) · «Hecho con DeskANT · Punto Empresarios Club»${estilo === 'fotos' && ambiente.length > 0 ? ' · créditos de las imágenes ilustrativas' : ''}.`);
   return l.join('\n');
 }
 
@@ -1145,6 +1257,7 @@ const SISTEMA_LANDING = [
   '- Si las opciones son rangos de cantidad, que no dejen huecos ni repitan números: «Hasta 30 · 31 a 70 · 71 a 120 · Más de 120».',
   '- prefijoMensaje y mensajeWhatsappGeneral van en voz del cliente: «Hola, Bici Clínica. Me gustaría cotizar:».',
   '- Si vende comida que se pide (tamales, tacos, antojitos, comida corrida), se habla de pedido y no de cotización: «Haz tu pedido», «Arma tu pedido en un minuto», «Hola, Tamales Doña Mary. Me gustaría hacer un pedido:». Los pasteles para evento sí se cotizan.',
+  '- Si se atiende con cita (consultorio dental o médico, psicología, nutrición, fisioterapia, veterinaria, estética, barbería, uñas, spa), se habla de cita y no de cotización: «Agenda tu cita», «Agenda tu cita en un minuto», «Hola, Sonrisa Clara. Me gustaría agendar una cita:».',
   '',
   'Reglas duras:',
   '1. JAMÁS inventes precios, montos, descuentos, teléfonos, horarios, direcciones, años de experiencia, premios, certificaciones, tiempos de entrega, zonas de envío ni testimonios.',
@@ -1158,6 +1271,142 @@ const SISTEMA_LANDING = [
   '9. No prometas a nombre del dueño lo que él no dijo: nada de «sin compromiso», «precio exacto», «respuesta inmediata», «el mismo día» ni «a todo México» si no está en sus datos. Di lo que sí pasa: «te respondemos con tu cotización».',
 ].join('\n');
 
+/* ═══════════════════════════ Imágenes de la página (D5) ═══════════════════════════ */
+
+let ajusteFotos: { apagadas?: boolean; traer?: OpcionesFotosLibres['traer'] } = {};
+
+/** Para pruebas y demostraciones: apagar la búsqueda de fotos libres o darle otro `fetch`. */
+export function configurarFotosLibres(a: { apagadas?: boolean; traer?: OpcionesFotosLibres['traer'] }): void {
+  ajusteFotos = a;
+}
+
+function fotosLibresApagadas(): boolean {
+  if (ajusteFotos.apagadas !== undefined) return ajusteFotos.apagadas;
+  // Las pruebas no salen a internet (salvo que una prueba ponga su propio `traer`).
+  if (process.env.VITEST && !ajusteFotos.traer) return true;
+  return /^(off|0|no|false)$/i.test((process.env.FOTOS_LIBRES ?? '').trim());
+}
+
+function conTope<T>(p: Promise<T>, ms: number, alterno: T): Promise<T> {
+  return new Promise((ok) => {
+    const t = setTimeout(() => ok(alterno), Math.max(0, ms));
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        ok(v);
+      },
+      () => {
+        clearTimeout(t);
+        ok(alterno);
+      },
+    );
+  });
+}
+
+/**
+ * Las fotos del negocio listas para la página: con sus medidas reales (para declararlas) y, si pesan mucho (las de
+ * celular pasan de 3 MB), una copia de 1280 px derecha y ligera. Si algo no se puede, se queda la original.
+ */
+async function conMedidas(
+  ctx: ContextoConstruccion,
+  fotos: FotoLanding[],
+  ms: number,
+  previas: FotoLanding[] = [],
+): Promise<{ foto: FotoLanding; bytes: Uint8Array | null; mime: string }[]> {
+  type Lista = { foto: FotoLanding; bytes: Uint8Array | null; mime: string };
+  const preparar = async (f: FotoLanding, i: number): Promise<Lista> => {
+    // Al rehacer, la copia ligera que ya se hizo de esta misma foto se vuelve a usar.
+    const hecha = previas.find((p) => p.deArchivo === f.archivoId && typeof p.url === 'string');
+    if (hecha) {
+      const copia = await ctx.archivos.leer(hecha.archivoId).catch(() => null);
+      return { foto: { ...f, archivoId: hecha.archivoId, url: hecha.url, ancho: hecha.ancho, alto: hecha.alto, deArchivo: f.archivoId }, bytes: copia?.bytes ?? null, mime: copia?.mime ?? 'image/jpeg' };
+    }
+    const a = await ctx.archivos.leer(f.archivoId);
+    if (!a) return { foto: f, bytes: null, mime: '' };
+    const ligera = i < 6 ? fotoParaPagina(a.bytes, a.mime) : null;
+    if (ligera) {
+      const copia = await ctx.archivos.guardar({ nombre: `foto-pagina-${i + 1}.jpg`, mime: 'image/jpeg', bytes: ligera.bytes, origen: 'dueno' });
+      return { foto: { ...f, archivoId: copia.id, url: copia.url, ancho: ligera.ancho, alto: ligera.alto, deArchivo: f.archivoId }, bytes: ligera.bytes, mime: 'image/jpeg' };
+    }
+    const m = medidasImagen(a.bytes);
+    return { foto: m ? { ...f, ancho: m.ancho, alto: m.alto } : f, bytes: a.bytes, mime: a.mime };
+  };
+  const todas = (async () => {
+    const listas: Lista[] = [];
+    // Una por una: leer una foto grande ocupa memoria.
+    for (const [i, f] of fotos.entries()) listas.push(i < 8 ? await preparar(f, i).catch(() => ({ foto: f, bytes: null, mime: '' })) : { foto: f, bytes: null, mime: '' });
+    return listas;
+  })();
+  return conTope(todas, ms, fotos.map((foto) => ({ foto, bytes: null, mime: '' })));
+}
+
+/**
+ * Sus fotos, listas y en orden: la que mejor luce de portada primero; las que traen texto encima, solo a la galería.
+ * La revisión con vista solo corre si la página va con fotos y hay de dónde escoger.
+ */
+async function fotosDelNegocioListas(ctx: ContextoConstruccion, datos: DatosConfirmados, plan: PlanImagenes): Promise<FotoLanding[]> {
+  const listas = await conMedidas(ctx, datos.fotos, 20_000, plan.anterior?.fotos ?? []);
+  const conBytes = listas.filter((x): x is { foto: FotoLanding; bytes: Uint8Array; mime: string } => x.bytes !== null && /^image\/(jpeg|png|webp)$/.test(x.mime));
+  if ((plan.pedido ?? 'fotos') !== 'fotos' || conBytes.length === 0 || conBytes.length !== listas.length) return listas.map((x) => x.foto);
+  return ordenarFotosDelNegocio({
+    ia: ctx.ia,
+    fotos: conBytes,
+    giroTexto: datos.giro,
+    nombre: datos.nombre,
+    limite: Math.min(ctx.limite - 45_000, Date.now() + 45_000),
+  });
+}
+
+interface PlanImagenes {
+  /** Lo que pidió el dueño (opción elegida, su comentario o lo que ya tenía). null = lo mejor que haya. */
+  pedido: EstiloImagenes | null;
+  /** Solo cambió el estilo ("¿Cómo la prefieres?"): se rehace sin volver a escribir los textos. */
+  soloEstilo: boolean;
+  anterior: ContenidoLanding | null;
+  fotos: Promise<{ fotos: ImagenAmbiente[]; motivo: string | null }>;
+}
+
+function planearImagenes(ctx: ContextoConstruccion, datos: DatosConfirmados): PlanImagenes {
+  const anterior = esContenidoLanding(ctx.anterior?.contenido) ? (ctx.anterior!.contenido as ContenidoLanding) : null;
+  const comentario = comentarioDelDueno(ctx.instruccion);
+  // "Usa las fotos nuevas que te acabo de mandar" (así rehace la plática cuando manda fotos): con fotos y sin reescribir.
+  const susFotos = soloPideSusFotos(ctx.instruccion);
+  const elegido = estiloDeOpcion(ctx.opcionElegida) ?? (susFotos ? 'fotos' : estiloDelComentario(comentario));
+  // Lo que eligió el dueño antes se respeta; si fue automático (p. ej. ilustraciones porque no había fotos), se vuelve
+  // a buscar lo mejor (así, si ya mandó sus fotos, la página las usa).
+  // Si ya escogió un estilo en otra solución (semana 1, anuncios…), la orquesta lo guarda en `notas.estilo_imagenes`:
+  // la página lo usa para no preguntárselo dos veces.
+  const deOtraSolucion = estiloDeOpcion(ctx.negocio.perfil?.notas?.estilo_imagenes);
+  const pedido = elegido ?? (anterior?.estiloElegido && esEstiloImagenes(anterior.estiloImagenes) ? anterior.estiloImagenes : null) ?? deOtraSolucion;
+  const soloEstilo = anterior !== null && ((estiloDeOpcion(ctx.opcionElegida) !== null && !ctx.instruccion) || susFotos);
+  // Las fotos de ambiente rellenan lo que no cubren las fotos del negocio (portada, "Nosotros" y cierre).
+  const faltan = Math.max(0, 3 - datos.fotos.length);
+  const previas = (anterior?.ambiente ?? []).filter((a) => a && a.origen === 'libre' && a.credito && typeof a.url === 'string');
+  let fotos: PlanImagenes['fotos'] = Promise.resolve({ fotos: [], motivo: null });
+  if ((pedido ?? 'fotos') === 'fotos' && faltan > 0) {
+    if (previas.length > 0 && !pideOtrasFotos(comentario)) {
+      fotos = Promise.resolve({ fotos: previas.slice(0, faltan), motivo: null });
+    } else if (fotosLibresApagadas()) {
+      fotos = Promise.resolve({ fotos: [], motivo: 'búsqueda apagada' });
+    } else {
+      fotos = fotosLibres({
+        ia: ctx.ia,
+        archivos: ctx.archivos,
+        giroClave: giroParaFotos(ctx.negocio.giro, ctx.negocio.frase, datos.queVende),
+        giroTexto: datos.giro,
+        queVende: datos.queVende,
+        semilla: datos.slug,
+        cuantas: faltan,
+        limite: Math.min(ctx.limite - 45_000, Date.now() + 55_000),
+        excluir: previas.map((a) => a.credito.titulo),
+        bitacora: (m, d) => ctx.bitacora(m, d),
+        traer: ajusteFotos.traer,
+      });
+    }
+  }
+  return { pedido, soloEstilo, anterior, fotos };
+}
+
 /* ═══════════════════════════ Constructora principal: landing ═══════════════════════════ */
 
 export const construirLanding: Constructora = async (ctx): Promise<ResultadoConstruccion> => {
@@ -1168,6 +1417,9 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const respaldo = construirSimuladoLanding(ctx, datos, variante, tipoCotizador);
   // Lo que dio en su comentario y no está guardado (dirección, teléfono, horario, precios): se le dice, no se ignora.
   const pendientes = datosPendientesDelComentario(ctx.instruccion, datos);
+  // Las fotos se buscan y se revisan MIENTRAS se escriben los textos (todo en paralelo, con su propio tope).
+  const plan = planearImagenes(ctx, datos);
+  const medidas = fotosDelNegocioListas(ctx, datos, plan).catch(() => datos.fotos);
 
   const resumenConfirmado = {
     negocio: {
@@ -1214,7 +1466,11 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   let armadoSinIA = false;
   let textosReescritos = false;
   const inicioIA = Date.now();
-  if (ctx.quedaMs() > 50_000) {
+  if (plan.soloEstilo) {
+    // Solo cambió el estilo de las imágenes: los textos ya revisados se quedan tal cual.
+    armadoSinIA = Boolean(plan.anterior?.armadoSinIA);
+    await ctx.avance('Cambiando las imágenes de tu página…', 0.3);
+  } else if (ctx.quedaMs() > 50_000) {
     await ctx.avance('Escribiendo los textos de tu página…', 0.3);
     try {
       const { dato, uso } = await ctx.ia.generarEstructurado({
@@ -1244,12 +1500,40 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   }
 
   const descartados = new Map<string, string>();
-  const contenido = aplicarCandadosYEnsamblar(datoIA, respaldo, datos, ctx.instruccion, armadoSinIA, descartados);
+  const contenido: ContenidoLanding = plan.soloEstilo && plan.anterior
+    ? (() => {
+        const { nombreProvisional: _provisional, ambiente: _ambiente, ...previo } = plan.anterior;
+        return { ...previo, nombre: datos.nombre, ...(datos.nombreProvisional ? { nombreProvisional: true } : {}), fotos: datos.fotos, generadoEn: new Date().toISOString() };
+      })()
+    : aplicarCandadosYEnsamblar(datoIA, respaldo, datos, ctx.instruccion, armadoSinIA, descartados);
   if (descartados.size > 0) {
     ctx.bitacora('Textos de la IA que no pasaron los candados (se usó la versión segura)', {
       textos: [...descartados].map(([texto, motivo]) => `${motivo} · ${texto}`),
     });
   }
+
+  // ── Imágenes: fotos del negocio > fotos de uso libre (de ambiente) > ilustraciones, o lo que eligió el dueño.
+  await ctx.avance('Eligiendo las fotos de tu página…', 0.55);
+  const [resFotos, fotosNegocio] = await Promise.all([
+    conTope(plan.fotos, Math.max(1500, ctx.limite - Date.now() - 40_000), { fotos: [], motivo: 'se acabó el tiempo' }),
+    medidas,
+  ]);
+  contenido.fotos = fotosNegocio;
+  let estiloFinal: EstiloImagenes = plan.pedido ?? 'fotos';
+  const ambiente = estiloFinal === 'fotos' ? resFotos.fotos : [];
+  // Sin ninguna foto (ni suya ni de muestra), la página sale con ilustraciones: nunca se queda sin imagen.
+  const sinFotosParaElEstilo = estiloFinal === 'fotos' && fotosNegocio.length === 0 && ambiente.length === 0;
+  if (sinFotosParaElEstilo) estiloFinal = 'ilustraciones';
+  contenido.estiloImagenes = estiloFinal;
+  // Solo cuenta como elegido por el dueño si él lo pidió y se pudo cumplir (si pidió fotos y no hubo, sigue automático).
+  if (plan.pedido !== null && plan.pedido === estiloFinal) contenido.estiloElegido = true;
+  else delete contenido.estiloElegido;
+  // Con ilustraciones o solo colores, las fotos de muestra que ya tenía se guardan (no se dibujan ni llevan crédito):
+  // si vuelve a "Con fotos reales", salen las mismas al instante, sin buscar ni revisar otra vez.
+  const guardadas = estiloFinal === 'fotos' ? ambiente : (plan.anterior?.ambiente ?? []).filter((a) => a && a.origen === 'libre' && a.credito && typeof a.url === 'string');
+  if (guardadas.length > 0) contenido.ambiente = guardadas;
+  else delete contenido.ambiente;
+  if (resFotos.motivo && estiloFinal !== 'colores') ctx.bitacora('Fotos de ambiente: no se usaron', { motivo: resFotos.motivo });
 
   await ctx.avance('Preparando tu imagen y tu QR…', 0.62);
 
@@ -1257,13 +1541,39 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const kitPagina = kitParaPagina(ctx.kit, `${ctx.negocio.giro ?? ''} ${ctx.negocio.frase ?? ''}`);
   const nombreArchivo = (base: string, ext: string) => `${base}-${datos.slug}.${ext}`;
 
-  const [qrBytes, imagenCompartir, miniaturaImg] = await Promise.all([
+  // La foto de la portada (la del negocio o la de ambiente) para la miniatura; para compartir, solo una del negocio.
+  const fotoPortadaUrl = estiloFinal === 'fotos' ? fotosNegocio[0]?.url ?? ambiente[0]?.url ?? null : null;
+  const leerFoto = async (url: string | null | undefined) => {
+    const id = /^\/f\/([^/]+)\//.exec(url ?? '')?.[1];
+    const a = id ? await ctx.archivos.leer(decodeURIComponent(id)).catch(() => null) : null;
+    return a && /^image\/(jpeg|png|webp)$/.test(a.mime) && a.bytes.byteLength <= 6 * 1024 * 1024 ? { bytes: a.bytes, mime: a.mime } : null;
+  };
+  const [fotoPortada, fotoParaCompartir] = await Promise.all([
+    conTope(leerFoto(fotoPortadaUrl), 5000, null),
+    conTope(estiloFinal === 'fotos' ? leerFoto(fotosNegocio[0]?.url) : Promise.resolve(null), 5000, null),
+  ]);
+
+  const colores = paletaPagina(kitPagina);
+  // El giro que dio el dueño manda ("Tienda de guitarras" es música aunque su frase diga "accesorios").
+  const giroTexto = [ctx.negocio.giro, ctx.negocio.frase, datos.queVende];
+  const giroArte = giroDe(...giroTexto).clave;
+  const svgIlustracion = ilustracionSvg(giroTexto, { fondo: colores.tinte, primario: colores.marca, secundario: colores.profundo, acento: colores.acento }, variante === 'local_alimentos' ? 2 : 0, 640, 480, 'ilustracion');
+
+  // Las tres muestras de "¿Cómo la prefieres?" llevan la MISMA portada (su título) en cada estilo.
+  const [qrBytes, imagenCompartir, miniaturaImg, miniaturaColores, miniaturaIlustrada, archivoIlustracion] = await Promise.all([
     generarQrPng(urlPublicaSitio, kitPagina.colores.primario).catch((err) => {
       ctx.bitacora('No se pudo generar el QR de la landing', { error: String(err) });
       return null;
     }),
-    generarImagenCompartir(contenido, kitPagina, datos.nombre).catch(() => null),
+    generarImagenCompartir(contenido, kitPagina, datos.nombre, fotoParaCompartir).catch(() => null),
+    fotoPortada ? generarMiniaturaLanding(contenido, kitPagina, fotoPortada).catch(() => null) : Promise.resolve(null),
     generarMiniaturaLanding(contenido, kitPagina).catch(() => null),
+    generarMiniaturaIlustrada(contenido, kitPagina, giroArte).catch(() => null),
+    svgIlustracion
+      ? ctx.archivos
+          .guardar({ nombre: nombreArchivo('ilustracion', 'svg'), mime: 'image/svg+xml', bytes: new TextEncoder().encode(svgParaArchivo(svgIlustracion, 640, 480)), origen: 'generado' })
+          .catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   // Imagen para compartir en WhatsApp y redes (og:image)
@@ -1290,11 +1600,18 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
     archivos.push(archivoQr);
   }
 
-  let miniatura: ArchivoRef | null = null;
-  if (miniaturaImg) {
-    const ext = miniaturaImg.mime === 'image/jpeg' ? 'jpg' : 'png';
-    miniatura = await ctx.archivos.guardar({ nombre: nombreArchivo('miniatura-landing', ext), mime: miniaturaImg.mime, bytes: miniaturaImg.bytes, origen: 'generado' });
-  }
+  // Miniatura de la habitación: con la foto de la portada si la hay. La de solo colores sirve de muestra en "¿Cómo la prefieres?".
+  const guardarMiniatura = (img: { bytes: Uint8Array; mime: string } | null, base: string) =>
+    img
+      ? ctx.archivos.guardar({ nombre: nombreArchivo(base, img.mime === 'image/jpeg' ? 'jpg' : 'png'), mime: img.mime, bytes: img.bytes, origen: 'generado' }).catch(() => null)
+      : Promise.resolve(null);
+  const [muestraFotos, muestraColores, muestraIlustrada] = await Promise.all([
+    guardarMiniatura(miniaturaImg, 'muestra-fotos'),
+    guardarMiniatura(miniaturaColores, 'muestra-colores'),
+    guardarMiniatura(miniaturaIlustrada, 'muestra-ilustrada'),
+  ]);
+  // La de la habitación es la del estilo que se ve hoy.
+  const miniatura = (estiloFinal === 'fotos' ? muestraFotos : estiloFinal === 'ilustraciones' ? muestraIlustrada : null) ?? muestraColores;
 
   // Aviso humano describiendo exactamente qué trae esta versión
   const partesTrae: string[] = [];
@@ -1304,12 +1621,63 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   if (contenido.resenas.items.length > 0 && !contenido.seccionesOcultas.includes('resenas')) partesTrae.push('tus reseñas reales');
   if (contenido.contacto.redes.length > 0) partesTrae.push('tus redes');
   if (contenido.preguntasFrecuentes.mostrar && contenido.preguntasFrecuentes.items.length > 0) partesTrae.push('preguntas frecuentes');
+  if (estiloFinal === 'fotos' && fotosNegocio.length > 0) partesTrae.unshift('tus fotos');
+  else if (estiloFinal === 'fotos' && ambiente.length > 0) partesTrae.unshift('fotos de muestra con su crédito');
+  else if (estiloFinal === 'ilustraciones') partesTrae.unshift('ilustraciones con tus colores');
   partesTrae.push('aviso de privacidad en borrador');
   const resumenTrae = partesTrae.length > 1 ? `${partesTrae.slice(0, -1).join(', ')} y ${partesTrae[partesTrae.length - 1]}` : partesTrae[0];
 
   const vista: BloqueVista[] = [
     { tipo: 'sitio', titulo: 'Tu página', url: `/s/borrador/${ctx.entregableId}${ctx.version > 1 ? `?v=${ctx.version}` : ''}`, alto: 620 },
+    // "¿Cómo la prefieres?": con fotos, con ilustraciones o solo con sus colores. Va marcada la que se ve hoy
+    // (así no detiene el "Me gusta"); tocar otra la rehace en ese estilo sin volver a escribir los textos.
+    {
+      tipo: 'opciones',
+      pregunta: '¿Cómo la prefieres?',
+      elegida: idOpcionEstilo(estiloFinal),
+      opciones: [
+        {
+          id: idOpcionEstilo('fotos'),
+          titulo: 'Con fotos reales',
+          descripcion:
+            fotosNegocio.length > 0
+              ? 'Con tus fotos (y, donde falten, fotos de muestra con su crédito).'
+              : ambiente.length === 0 && sinFotosParaElEstilo
+                ? 'Hoy no encontré fotos de muestra que me convencieran para tu giro: con las tuyas queda así.'
+                : 'Con fotos de muestra de tu giro, con su crédito al pie. Después las cambias por las tuyas.',
+          ...(muestraFotos ? { imagenUrl: muestraFotos.url } : fotoPortadaUrl ? { imagenUrl: fotoPortadaUrl } : fotosNegocio[0] ? { imagenUrl: fotosNegocio[0].url } : {}),
+        },
+        {
+          id: idOpcionEstilo('ilustraciones'),
+          titulo: 'Con ilustraciones',
+          descripcion: 'Con dibujos hechos con tus colores.',
+          ...(muestraIlustrada ? { imagenUrl: muestraIlustrada.url } : archivoIlustracion ? { imagenUrl: archivoIlustracion.url } : {}),
+        },
+        {
+          id: idOpcionEstilo('colores'),
+          titulo: 'Solo mis colores',
+          descripcion: 'Limpia: tus colores, tus letras y tu información.',
+          ...(muestraColores ? { imagenUrl: muestraColores.url } : {}),
+        },
+      ],
+    },
   ];
+  if (ambiente.length > 0) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto:
+        fotosNegocio.length > 0
+          ? 'Usé tus fotos y, donde faltaban, fotos de muestra de un banco de imágenes libre (con su crédito al pie). Esas no son de tu negocio: mándame más fotos tuyas en el chat y las cambio.'
+          : 'Las fotos de la página son de muestra, de un banco de imágenes libre (con su crédito al pie): no son de tu negocio. Mándame las tuyas en el chat y las pongo en su lugar.',
+    });
+  } else if (sinFotosParaElEstilo && plan.pedido === 'fotos') {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: 'No encontré fotos de muestra que me convencieran para tu giro, así que por ahora va con ilustraciones. Con tus fotos luce más: mándamelas en el chat.',
+    });
+  }
   if (datos.nombreProvisional) {
     vista.push({
       tipo: 'aviso',
@@ -1339,7 +1707,8 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
       texto: 'Esta versión la armé solo con tus datos confirmados. Si quieres textos más a tu medida, toca «Hazlo de nuevo».',
     });
   }
-  const avisoComentario = avisoDelComentario(ctx.instruccion, textosReescritos);
+  // Si solo cambiaron las imágenes (su estilo o sus fotos nuevas), los textos se quedan a propósito: no hay aviso.
+  const avisoComentario = plan.soloEstilo ? null : avisoDelComentario(ctx.instruccion, textosReescritos);
   if (avisoComentario) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoComentario });
   const avisoPendientes = avisoDatosDelComentario(pendientes);
   if (avisoPendientes) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoPendientes });
@@ -1370,6 +1739,7 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
 
   await ctx.avance('Tu página quedó lista para revisar', 1);
 
+  const pedidos = preguntasParaElDueno(ctx, datos, pendientes, ambiente.length > 0);
   const NOMBRES_PENDIENTES: Record<DatoPendiente, string> = { direccion: 'dirección', whatsapp: 'WhatsApp', telefono: 'teléfono', horario: 'horario', precios: 'precios' };
   const material: ParteIA[] = [
     {
@@ -1389,13 +1759,18 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
     archivos,
     miniatura,
     salidas: { descargar: true, conectar: 'publicar' },
-    preguntas: preguntasParaElDueno(ctx, datos, pendientes),
+    preguntas: pedidos.preguntas,
+    ...(pedidos.tareas.length > 0 ? { tareas: pedidos.tareas } : {}),
     inspeccion: {
       rubrica: [
         '1. Español de México, de tú (o formal si el dueño lo pidió), claro y sin tecnicismos.',
         '2. Ningún dato inventado: sin precios si el dueño no los dio, sin teléfono/WhatsApp si no existe, sin dirección, horario, tiempos de entrega ni promesas sin respaldo.',
         '3. El título dice qué vende; el cotizador corresponde al giro del negocio y genera una solicitud clara.',
         '4. Incluye aviso de privacidad en borrador y respeta la instrucción del dueño si pidió cambios.',
+        '5. Las fotos que no son del negocio van solo de ambiente y con su crédito al pie («Imágenes ilustrativas»); nunca como su producto.',
+        ...(plan.soloEstilo
+          ? ['NOTA: esta versión SOLO cambió las imágenes (el estilo que eligió el dueño o las fotos nuevas que mandó); los textos son exactamente los de la versión anterior, que ya pasó tu revisión. Si no ves un problema nuevo, apruébala sin pedir cambios de texto.']
+          : []),
       ].join('\n'),
       material,
     },

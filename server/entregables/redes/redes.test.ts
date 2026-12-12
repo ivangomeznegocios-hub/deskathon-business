@@ -42,6 +42,8 @@ describe('Carril F · Redes Sociales (P0 y P1)', () => {
     const arnes = crearArnes({ carpeta: 'F-test-redes' });
     const res = await CONSTRUCTORAS_REDES.recomendacion_redes!(arnes.contextoConstruccion('recomendacion_redes'));
 
+    // Lo visual primero: "Tus redes hoy" (barras con lo leído); el detalle en la tabla.
+    expect(res.vista[0]).toMatchObject({ tipo: 'imagen', titulo: 'Tus redes hoy' });
     const tabla = res.vista.find((b) => b.tipo === 'tabla');
     expect(tabla && tabla.tipo === 'tabla' ? tabla.filas.length : 0).toBeGreaterThanOrEqual(1);
     expect(tabla && tabla.tipo === 'tabla' ? tabla.filas.length : 0).toBeLessThanOrEqual(5);

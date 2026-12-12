@@ -3,11 +3,12 @@
  * tareas dentro de la habitación ("Abre tu cuenta de TikTok"): Ya lo hice (pide su usuario o enlace si hace
  * falta) · No lo quiero · Después. Todo se puede cambiar después, sin regaños.
  */
-import { useState, type FormEvent } from 'react';
-import type { ClaveRama, EstadoNegocio, EstadoTarea, Tarea } from '../../../shared/contrato';
+import { useRef, useState, type FormEvent } from 'react';
+import { ELENCO, type ClaveRama, type EstadoNegocio, type EstadoTarea, type Tarea } from '../../../shared/contrato';
 import { tareasDe as tareasDeLaCamara } from '../../../shared/reductor';
 import { acciones } from '../estado';
-import { IconoPalomita, IconoTarea } from '../ui/iconos';
+import { subirYMandar } from '../platica/pendientes';
+import { IconoFoto, IconoPalomita, IconoTarea } from '../ui/iconos';
 import { BotonMicrofono, unirDictado } from '../ui/Microfono';
 import { IconoRed } from '../ui/Redes';
 
@@ -47,7 +48,11 @@ export function Tareas({ tareas, titulo = 'Tus tareas' }: { tareas: TareaVista[]
   );
 }
 
+/** Tarea de mandar fotos (p. ej. las de la página): se suben aquí mismo y le llegan a su hormiguita. */
+const esDeFotos = (t: TareaVista) => !t.pide && /\bfotos?\b/i.test(t.titulo);
+
 function Tarea({ t }: { t: TareaVista }) {
+  const entrada = useRef<HTMLInputElement>(null);
   const [pidiendo, setPidiendo] = useState(false);
   const [texto, setTexto] = useState(t.respuesta ?? '');
   const [ocupada, setOcupada] = useState<EstadoTarea | null>(null);
@@ -67,6 +72,17 @@ function Tarea({ t }: { t: TareaVista }) {
   function yaLoHice() {
     if (t.pide) setPidiendo(true);
     else void marcar('hecha');
+  }
+
+  async function subirFotos(archivos: File[]) {
+    if (archivos.length === 0) return;
+    setOcupada('hecha');
+    try {
+      const ok = await subirYMandar(t.hormiga, archivos, t.camaraId);
+      if (ok) await marcarTarea(t.id, 'hecha', archivos.length === 1 ? 'Mandaste 1 foto' : `Mandaste ${archivos.length} fotos`);
+    } finally {
+      setOcupada(null);
+    }
   }
 
   function mandar(e: FormEvent) {
@@ -106,9 +122,30 @@ function Tarea({ t }: { t: TareaVista }) {
 
         {abierta && !pidiendo && (
           <div className="tarea__botones" role="group" aria-label={`¿Qué hacemos con «${t.titulo}»?`}>
-            <button type="button" className="boton boton--si boton--chico" disabled={ocupada !== null} onClick={yaLoHice}>
-              {ocupada === 'hecha' ? 'Anotando…' : 'Ya lo hice'}
-            </button>
+            {esDeFotos(t) ? (
+              <>
+                <button type="button" className="boton boton--si boton--chico" disabled={ocupada !== null} onClick={() => entrada.current?.click()}>
+                  <IconoFoto tamano={16} />
+                  {ocupada === 'hecha' ? 'Subiendo tus fotos…' : 'Subir fotos'}
+                </button>
+                <input
+                  ref={entrada}
+                  type="file"
+                  hidden
+                  multiple
+                  accept="image/*"
+                  onChange={(e) => {
+                    const archivos = Array.from(e.currentTarget.files ?? []);
+                    e.currentTarget.value = '';
+                    void subirFotos(archivos);
+                  }}
+                />
+              </>
+            ) : (
+              <button type="button" className="boton boton--si boton--chico" disabled={ocupada !== null} onClick={yaLoHice}>
+                {ocupada === 'hecha' ? 'Anotando…' : t.pide === 'texto' ? 'Escribirlo' : 'Ya lo hice'}
+              </button>
+            )}
             <button type="button" className="boton boton--suave boton--chico" disabled={ocupada !== null} onClick={() => void marcar('descartada')}>
               No lo quiero
             </button>
@@ -119,26 +156,52 @@ function Tarea({ t }: { t: TareaVista }) {
             )}
           </div>
         )}
+        {abierta && !pidiendo && esDeFotos(t) && (
+          <button type="button" className="enlace-suave tarea__ya" disabled={ocupada !== null} onClick={() => void marcar('hecha')}>
+            Ya te las mandé por la plática
+          </button>
+        )}
 
         {pidiendo && (
           <form className="tarea__respuesta" onSubmit={mandar}>
             <label className="tarea__pregunta" htmlFor={`tarea-${t.id}`}>
-              {t.pide === 'enlace' ? '¡Qué bien! ¿Cuál es tu usuario o el enlace?' : '¡Qué bien! Cuéntanos cómo quedó.'}
+              {t.pide === 'enlace'
+                ? '¡Qué bien! ¿Cuál es tu usuario o el enlace?'
+                : t.rehacer
+                  ? `Escríbelo aquí y ${ELENCO[t.hormiga]?.nombre ?? 'tu hormiguita'} lo pone en tu solución:`
+                  : `Escríbelo aquí y se lo paso a ${ELENCO[t.hormiga]?.nombre ?? 'tu hormiguita'}:`}
             </label>
-            <div className="campo-voz campo-voz--renglon">
-              <input
-                id={`tarea-${t.id}`}
-                className="campo"
-                value={texto}
-                autoFocus
-                placeholder={t.pide === 'enlace' ? 'Ej.: @tunegocio o el enlace' : 'Escríbelo aquí'}
-                onChange={(e) => setTexto(e.currentTarget.value)}
-              />
-              <BotonMicrofono className="campo-voz__microfono" etiqueta="Dictar tu respuesta" alDictar={(d) => setTexto((x) => unirDictado(x, d))} />
-            </div>
+            {t.pide === 'enlace' ? (
+              <div className="campo-voz campo-voz--renglon">
+                <input
+                  id={`tarea-${t.id}`}
+                  className="campo"
+                  value={texto}
+                  autoFocus
+                  placeholder="Ej.: @tunegocio o el enlace"
+                  onChange={(e) => setTexto(e.currentTarget.value)}
+                />
+                <BotonMicrofono className="campo-voz__microfono" etiqueta="Dictar tu respuesta" alDictar={(d) => setTexto((x) => unirDictado(x, d))} />
+              </div>
+            ) : (
+              // Un dato (precios, horario…) puede llevar varios renglones.
+              <div className="campo-voz">
+                <textarea
+                  id={`tarea-${t.id}`}
+                  className="campo tarea__campo"
+                  rows={3}
+                  maxLength={1500}
+                  value={texto}
+                  autoFocus
+                  placeholder="Escríbelo como se lo dirías"
+                  onChange={(e) => setTexto(e.currentTarget.value)}
+                />
+                <BotonMicrofono className="campo-voz__microfono" etiqueta="Dictar tu respuesta" alDictar={(d) => setTexto((x) => unirDictado(x, d))} />
+              </div>
+            )}
             <div className="tarea__botones">
               <button type="submit" className="boton boton--principal boton--chico" disabled={!texto.trim() || ocupada !== null}>
-                {ocupada === 'hecha' ? 'Anotando…' : 'Listo'}
+                {ocupada === 'hecha' ? 'Anotando…' : t.pide === 'texto' ? 'Mandárselo' : 'Listo'}
               </button>
               <button type="button" className="boton boton--fantasma boton--chico" onClick={() => setPidiendo(false)}>
                 Cancelar

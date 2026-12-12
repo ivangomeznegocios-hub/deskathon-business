@@ -6,7 +6,7 @@
  *   <Candado />              sobre el túnel de las que faltan (sus habitaciones no se tocan todavía).
  * Todo va en coordenadas del mundo (se desplaza con el hormiguero).
  */
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ELENCO, type ClaveRama, type EstadoNegocio, type PeticionDueno } from '../../../shared/contrato';
 import { vista } from '../estado';
 import { mandar } from '../platica/pendientes';
@@ -36,7 +36,28 @@ const MANDAR: Record<PeticionDueno['tipo'], string> = {
   dato: 'Contestarle',
 };
 
-export function TarjetaPresentacion({ estado, clave, rama, s, ancho }: { estado: EstadoNegocio; clave: ClaveRama; rama: RamaUbicada; s: number; ancho: number }) {
+/**
+ * Lugar de la tarjeta, medida ya pintada: debajo del nido; si ahí no cabe (el último túnel, donde el hormiguero
+ * se acaba y ya no se puede bajar más), arriba de la hormiguita y su globito, con la flechita hacia abajo.
+ */
+function useLugar(rama: RamaUbicada, s: number, ancho: number, alto: number) {
+  const ref = useRef<HTMLElement>(null);
+  const [arriba, setArriba] = useState(false);
+  const base = lugarDeTarjeta(rama, s, ancho);
+  // Su borde de abajo queda arriba del "¡Hola!" (el globito va unos 30 pixeles de arte arriba de sus patas).
+  const techo = (rama.nidoPiso - 36) * s;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    const noCabeAbajo = (base.top as number) + h > alto - 6;
+    setArriba(noCabeAbajo && techo - h >= 0);
+  });
+  const style: CSSProperties = arriba ? { ...base, top: Math.round(techo - (ref.current?.offsetHeight ?? 0)) } : base;
+  return { ref, arriba, style };
+}
+
+export function TarjetaPresentacion({ estado, clave, rama, s, ancho, alto }: { estado: EstadoNegocio; clave: ClaveRama; rama: RamaUbicada; s: number; ancho: number; alto: number }) {
   const ficha = ELENCO[clave];
   const texto = textoDePresentacion(estado, clave);
   const botones = botonesDePresentacion(estado, clave);
@@ -44,6 +65,7 @@ export function TarjetaPresentacion({ estado, clave, rama, s, ancho }: { estado:
   const tuya = respuestaDePresentacion(estado, clave);
   const { van, total } = cuentaDe(estado);
   const ultima = colaDe(estado).length <= 1;
+  const lugar = useLugar(rama, s, ancho, alto);
 
   const contestar = (b: { valor: string; texto: string }) => {
     presentada(estado, clave);
@@ -52,8 +74,9 @@ export function TarjetaPresentacion({ estado, clave, rama, s, ancho }: { estado:
 
   return (
     <section
-      className="hg-presenta"
-      style={{ ...lugarDeTarjeta(rama, s, ancho), ['--color-hormiga' as string]: ficha.color }}
+      ref={lugar.ref}
+      className={lugar.arriba ? 'hg-presenta hg-presenta--arriba' : 'hg-presenta'}
+      style={{ ...lugar.style, ['--color-hormiga' as string]: ficha.color }}
       role="dialog"
       aria-labelledby={`hg-presenta-${clave}`}
     >
@@ -113,16 +136,25 @@ export function TarjetaPresentacion({ estado, clave, rama, s, ancho }: { estado:
   );
 }
 
-export function TarjetaFinal({ rama, s, ancho }: { rama: RamaUbicada; s: number; ancho: number }) {
+export function TarjetaFinal({ rama, s, ancho, alto }: { rama: RamaUbicada; s: number; ancho: number; alto: number }) {
+  const lugar = useLugar(rama, s, ancho, alto);
   return (
-    <section className="hg-presenta hg-presenta--final" style={lugarDeTarjeta(rama, s, ancho)} role="dialog" aria-labelledby="hg-presenta-final">
+    <section
+      ref={lugar.ref}
+      className={lugar.arriba ? 'hg-presenta hg-presenta--final hg-presenta--arriba' : 'hg-presenta hg-presenta--final'}
+      style={lugar.style}
+      role="dialog"
+      aria-labelledby="hg-presenta-final"
+    >
       <div className="hg-presenta__cabeza">
         <RetratoHormiga clave="gerenta" tamano={52} estado="termino" />
         <p className="hg-presenta__nombre" id="hg-presenta-final">
           ¡Ya las conoces!
         </p>
       </div>
-      <p className="hg-presenta__texto">Ya están trabajando. Toca cualquier habitación para ver qué encontraron.</p>
+      <p className="hg-presenta__texto">
+        Ya están trabajando. Toca una habitación, o a cualquiera de ellas aquí abajo, para ver qué encontraron.
+      </p>
       <div className="hg-presenta__pie hg-presenta__pie--solo">
         <button type="button" className="hg-presenta__siguiente" onClick={cerrarFinal}>
           ¡Vamos!

@@ -68,7 +68,9 @@ export function Guia({ amplio }: { amplio: boolean }) {
   const ofrecerBajar = !v.bajo && hayEquipo && llamadoTerminado;
   if (!guia && !ofrecerBajar) return null;
 
-  const texto = guia?.texto ?? 'Tu equipo ya está listo. Baja al hormiguero para verlos trabajar.';
+  const completo = guia?.texto ?? 'Tu equipo ya está listo. Baja al hormiguero para verlos trabajar.';
+  // En el celular, sin "Mientras X sigue trabajando, …" (el dock ya lo enseña): así cabe en dos renglones.
+  const texto = amplio ? completo : sinMientras(completo);
   const destino = guia?.destino ?? null;
   const mostrarBoton = !!(guia?.boton && destino && !yaEstaAbierto(destino, v, amplio));
   const llama = gerentaLlama(estado);
@@ -80,7 +82,12 @@ export function Guia({ amplio }: { amplio: boolean }) {
   return <Pildora amplio={amplio} llama={false} texto={texto} />;
 }
 
-function Pildora({ amplio, llama, texto, boton, alTocar }: { amplio: boolean; llama: boolean; texto: string; boton?: string; alTocar?: () => void }) {
+function sinMientras(texto: string): string {
+  const resto = texto.replace(/^Mientras [^,]+,\s*/, '');
+  return resto === texto || !resto ? texto : resto.charAt(0).toUpperCase() + resto.slice(1);
+}
+
+function Pildora({ amplio, llama, texto, boton, alTocar }:{ amplio: boolean; llama: boolean; texto: string; boton?: string; alTocar?: () => void }) {
   return (
     <div className={`guia ${llama ? 'guia--llama' : ''}`} data-amplio={amplio ? '' : undefined}>
       <span className="guia__retrato" aria-hidden="true">

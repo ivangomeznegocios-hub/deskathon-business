@@ -512,19 +512,8 @@ ${REGLAS_COMUNES_F}`;
     crearMiniaturaMarca(ctx, 'miniatura-qr-resenas.png', 'Pedir reseñas', 'QR + tarjeta lista'),
   ]);
 
-  const vista: BloqueVista[] = [];
-  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
-
-  if (tipoDestino === 'ficha') {
-    vista.push({
-      tipo: 'aviso',
-      tono: 'info',
-      texto:
-        'Tu QR abre tu ficha de Google Maps; ahí tus clientes tocan "Escribir una opinión". Si en Google Business copias tu enlace de "Pedir opiniones" y me lo pasas, lo cambio para que abra directo las estrellas.',
-    });
-  }
-
-  vista.push(
+  // Lo visual primero (vuelta del dueño): su QR y su tarjeta arriba; los avisos, abajo.
+  const vista: BloqueVista[] = [
     {
       tipo: 'qr',
       titulo: 'Tu código QR para pedir reseñas',
@@ -539,6 +528,19 @@ ${REGLAS_COMUNES_F}`;
       alt: `Tarjeta imprimible con QR de reseñas para ${nombre}`,
       fondo: 'claro',
     },
+  ];
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+
+  if (tipoDestino === 'ficha') {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto:
+        'Tu QR abre tu ficha de Google Maps; ahí tus clientes tocan "Escribir una opinión". Si en Google Business copias tu enlace de "Pedir opiniones" y me lo pasas, lo cambio para que abra directo las estrellas.',
+    });
+  }
+
+  vista.push(
     {
       tipo: 'campos',
       titulo: 'Listo para copiar y mandar por WhatsApp',

@@ -6,9 +6,10 @@
 import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { acciones, useSesion } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
-import { urlCorta } from '../ui/formato';
+import { mensajeLlano, urlCorta } from '../ui/formato';
 import { IconoEnlace } from '../ui/iconos';
 import { BotonMicrofono, HAY_MICROFONO, unirDictado } from '../ui/Microfono';
+import { IconoRed, NOMBRE_RED, redDeUrl } from '../ui/Redes';
 import { detectarEnlaces } from './enlaces';
 
 export const EJEMPLOS = ['Vendo pasteles para bodas', 'Vendo guitarras en línea', 'Hago consultoría', 'Impresión 3D'];
@@ -113,12 +114,15 @@ export function Inicio() {
                   {enlaces.length === 1 ? 'Encontré 1 enlace:' : `Encontré ${enlaces.length} enlaces:`}
                 </span>
                 <ul>
-                  {enlaces.map((u) => (
-                    <li key={u}>
-                      <IconoEnlace tamano={14} />
-                      {urlCorta(u, 36)}
-                    </li>
-                  ))}
+                  {enlaces.map((u) => {
+                    const red = redDeUrl(u);
+                    return (
+                      <li key={u}>
+                        {red === 'otro' ? <IconoEnlace tamano={14} /> : <IconoRed red={red} tamano={18} etiqueta={NOMBRE_RED[red]} />}
+                        {urlCorta(u, 36)}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
@@ -152,7 +156,7 @@ export function Inicio() {
             </button>
             {sesion.error && !llamando && (
               <p className="inicio__error" role="alert">
-                {sesion.error}
+                {mensajeLlano(sesion.error)}
               </p>
             )}
             <p className="inicio__confianza">Nada se publica sin tu permiso. Solo usamos lo que es público o lo que tú nos des.</p>

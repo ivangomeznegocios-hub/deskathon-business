@@ -138,6 +138,16 @@
   white-space: normal;
   overflow-wrap: break-word;
 }
+/* En pantallas anchas, los números se leen de lejos. */
+@media (min-width: 1400px) {
+  .app--amplio .avance__numero,
+  .app--amplio .salud__numero {
+    font-size: 23px;
+  }
+  .app--amplio .avance__rotulo {
+    font-size: 14px;
+  }
+}
 .app--celular .barra__medidores {
   gap: 5px;
 }
@@ -319,11 +329,12 @@
 .salud--subio {
   animation: fj-destello 1s ease-out;
 }
+/* La barra va pegada arriba de la ventana: el "+N" sale por abajo de la cajita (arriba se cortaba). */
 .salud__sube {
   position: absolute;
   z-index: 2;
   right: -6px;
-  top: -5px;
+  bottom: -22px;
   padding: 2px 6px;
   border-radius: 8px;
   background: #15803d;
@@ -333,10 +344,6 @@
   font-weight: 800;
   animation: fj-subir 2.4s ease-out forwards;
   pointer-events: none;
-}
-.app--celular .salud__sube {
-  top: auto;
-  bottom: -12px;
 }
 .app--celular .salud {
   justify-items: center;
@@ -424,6 +431,37 @@
   font-family: var(--fuente-numero);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+}
+/* Las señales de las habitaciones (mismos íconos pixel que el hormiguero), en dos columnas. */
+.salud-explica__senales {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #faf4ea;
+  border-radius: 12px;
+}
+.salud-explica__senales-titulo {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.salud-explica__senales ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.salud-explica__senales li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.salud-explica__senales .hg-icono {
+  flex: none;
 }
 .salud-explica__nota {
   margin: 0 0 12px;
@@ -644,6 +682,38 @@
   transform-origin: 50% 50%;
   animation: fj-gira 2.4s linear infinite;
 }
+/* Mientras se presenta, su botón se ilumina con su color (la misma hormiguita vive aquí abajo). */
+.dock__item--presentando .dock__boton {
+  animation: fj-presenta 1.3s ease-in-out infinite;
+}
+@keyframes fj-presenta {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-hormiga) 55%, transparent);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-hormiga) 0%, transparent);
+    transform: translateY(-3px);
+  }
+}
+/* "¡Ya las conoces!": una ola por el dock, de una en una, para que se note que ahí se tocan. */
+.dock__lista--ola .dock__item {
+  animation: fj-ola 0.62s ease-out 2 both;
+  animation-delay: calc(var(--i, 0) * 110ms + 250ms);
+}
+@keyframes fj-ola {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-9px);
+  }
+  70% {
+    transform: translateY(1px);
+  }
+}
 .dock__item--nueva .dock__boton {
   animation: fj-brinco 460ms ease-out;
 }
@@ -653,7 +723,8 @@
 .app--celular .dock__lista {
   justify-content: space-between;
   gap: 0;
-  padding: 5px 2px 5px;
+  /* A los lados, lo que sobresale la palomita o la estrella de la última (10 px). */
+  padding: 5px 10px 5px 4px;
 }
 .app--celular .dock__boton {
   min-width: 44px;
@@ -705,6 +776,16 @@
   border-radius: 18px;
   box-shadow: var(--sombra);
 }
+/* En pantallas anchas, la píldora no se estira de lado a lado: texto y botón quedan juntos, al centro. */
+.app--amplio .guia {
+  max-width: 860px;
+  margin-inline: auto;
+}
+/* En computadora la píldora flota sobre el hormiguero: va encima del velo de los túneles que todavía no se
+   presentan (z-index 4; antes la dejaba gris, como apagada) y debajo de la tarjeta de presentación (6). */
+.app.app--amplio .app__hormiguero .guia {
+  z-index: 5;
+}
 /* Cuando alguien te necesita o tiene algo listo, la píldora llama: más color y un brillo que late. */
 .guia--llama {
   background: #fff0cc;
@@ -724,9 +805,15 @@
 .app--celular[data-cajon='abierto'] .guia__frase {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
+}
+/* Con el cajón arriba, un punto menos de letra y renglones más juntos: la frase cabe entera en tres renglones,
+   del mismo alto que el botón (con dos se cortaba "Redes ya tiene las redes que te…"). */
+.app--celular[data-cajon='abierto'] .guia__texto {
+  font-size: 14px;
+  line-height: 1.15;
 }
 .guia__retrato {
   position: relative;
@@ -906,5 +993,18 @@
   }
   100% {
     box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+/* A4 · Con todo el equipo al 100 %, "Resumen" late en dorado: es lo que sigue. */
+.barra__boton--llama {
+  animation: barra-llama 1.6s ease-in-out infinite;
+}
+@keyframes barra-llama {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(245 183 10 / 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgb(245 183 10 / 0);
   }
 }

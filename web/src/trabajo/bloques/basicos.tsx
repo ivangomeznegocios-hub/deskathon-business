@@ -6,8 +6,8 @@ import { plataforma } from '../../plataforma';
 import { BotonCopiar } from '../../ui/Copiar';
 import { pesoLegible, urlCorta } from '../../ui/formato';
 import { IconoArchivo, IconoDescargar, IconoEnlace, IconoEscudo, IconoExterno, IconoFoco, IconoPalomita } from '../../ui/iconos';
-import { Imagen } from '../../ui/Imagen';
 import { guardarDesdeUrl } from '../descargas';
+import { ImagenAmpliable } from './EnGrande';
 
 export type B<T extends BloqueVista['tipo']> = Extract<BloqueVista, { tipo: T }>;
 
@@ -94,7 +94,8 @@ export function BloqueImagen({ b }: { b: B<'imagen'> }) {
     <figure className="bloque bloque-imagen">
       <TituloBloque texto={b.titulo} />
       <div className={`lienzo-imagen lienzo-imagen--${b.fondo ?? 'claro'}`}>
-        <Imagen src={b.url} alt={b.alt} />
+        {/* A4 · Se toca para verla en grande (las que traen letras se leen mejor así). */}
+        <ImagenAmpliable src={b.url} alt={b.alt} />
       </div>
     </figure>
   );
@@ -109,7 +110,7 @@ export function BloqueGaleria({ b }: { b: B<'galeria'> }) {
           <li key={i}>
             <figure className="galeria__item">
               <div className={`lienzo-imagen lienzo-imagen--${img.fondo ?? 'claro'}`}>
-                <Imagen src={img.url} alt={img.alt} />
+                <ImagenAmpliable src={img.url} alt={img.alt} />
               </div>
               {img.pie && <figcaption>{img.pie}</figcaption>}
             </figure>
@@ -166,7 +167,7 @@ export function BloqueArchivo({ b }: { b: B<'archivo'> }) {
       <div className="archivo">
         {vista ? (
           <span className="archivo__vista">
-            <Imagen src={vista} alt={`Vista de ${b.archivo.nombre}`} />
+            <ImagenAmpliable src={vista} alt={`Vista de ${b.archivo.nombre}`} />
           </span>
         ) : (
           <span className="archivo__icono" aria-hidden="true">

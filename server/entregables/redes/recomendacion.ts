@@ -5,7 +5,7 @@
  * lectura: "sin datos"). Lo que hay que hacer va como tareas del dueño (acuerdo D), nunca como nota descargable.
  */
 import { z } from 'zod';
-import type { BloqueVista, Tarea, TipoActivo } from '../../../shared/contrato';
+import type { ArchivoRef, BloqueVista, Tarea, TipoActivo } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion, LecturaPerfil, TareaNueva } from '../../tipos';
 import {
   REGLAS_COMUNES_F,
@@ -19,7 +19,7 @@ import {
   redesActivasConfirmadas,
   redesBasePorPerfil,
 } from './comun';
-import { crearMiniaturaMarca } from './imagenes';
+import { crearMiniaturaMarca, dibujarPng, nodo } from './imagenes';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaRecomendacion = z.object({
@@ -327,6 +327,81 @@ export function tarjetasYTareas(
   return { filas, tareas };
 }
 
+/* ───────────── "Tus redes hoy" (lo visual primero) ───────────── */
+
+const COLOR_RED: Partial<Record<TipoActivo, string>> = {
+  instagram: '#E1306C', facebook: '#1877F2', tiktok: '#111111', youtube: '#FF0000', linkedin: '#0A66C2', x: '#111111', pinterest: '#E60023', whatsapp: '#25D366',
+};
+
+/**
+ * Una fila por red: su calificación como barra (solo con lo leído), lo que se vio con sus números y si te conviene.
+ * Sin lectura: "Sin datos"; sin cuenta: "Aún no la tienes". null si no se pudo dibujar.
+ */
+async function dibujarRedes(ctx: ContextoConstruccion, filas: FilaRed[]): Promise<ArchivoRef | null> {
+  try {
+    // Letra grande: en el celular la imagen se ve a un tercio de su tamaño (A4, 02:16).
+    const ancho = 1080;
+    const alto = 240 + filas.length * 196;
+    const fila = (f: FilaRed) => {
+      const color = COLOR_RED[f.clave] ?? '#6B6B73';
+      const puntos = f.calificacion.puntos;
+      const sinCuenta = /^Aún no/.test(f.presencia);
+      const debajo =
+        puntos != null
+          ? f.calificacion.vi.slice(0, 2).join(' · ')
+          : f.clave === 'whatsapp'
+            ? (sinCuenta ? 'Aún no lo tienes · es gratis' : 'Ya lo usas')
+            : sinCuenta
+              ? 'Aún no la tienes'
+              : /^Ya la abriste|^Ya lo activaste/.test(f.presencia)
+                ? f.presencia
+                : 'Sin datos: no pude leerla';
+      return nodo(
+        'div',
+        { display: 'flex', alignItems: 'center', gap: '28px', marginBottom: '40px' },
+        nodo('div', { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '104px', height: '104px', borderRadius: '28px', backgroundColor: color, color: '#FFFFFF', fontSize: '50px', fontWeight: 700, flexShrink: 0 }, (Array.from(f.red)[0] ?? '?').toUpperCase()),
+        nodo(
+          'div',
+          { display: 'flex', flexDirection: 'column', flex: 1 },
+          nodo(
+            'div',
+            { display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
+            nodo(
+              'div',
+              { display: 'flex', alignItems: 'center', gap: '14px' },
+              nodo('div', { display: 'flex', fontSize: '44px', fontWeight: 700, color: '#231F20' }, f.red.replace(/ Business$/, '')),
+              f.recomendada ? nodo('div', { display: 'flex', padding: '6px 16px', borderRadius: '999px', backgroundColor: '#E6F4EA', color: '#137333', fontSize: '28px', fontWeight: 700 }, 'Te conviene') : null,
+            ),
+            puntos != null
+              ? nodo('div', { display: 'flex', alignItems: 'baseline', gap: '6px' }, nodo('div', { display: 'flex', fontSize: '54px', fontWeight: 700, color: '#231F20' }, String(puntos)), nodo('div', { display: 'flex', fontSize: '28px', color: '#6B6B73' }, 'de 100'))
+              : null,
+          ),
+          // WhatsApp no se califica desde fuera: sin barra.
+          f.clave === 'whatsapp' && puntos == null
+            ? null
+            : nodo(
+                'div',
+                { display: 'flex', width: '780px', height: '32px', borderRadius: '999px', backgroundColor: puntos != null ? '#ECE7E1' : '#F6F3EF', border: puntos != null ? 'none' : '3px dashed #D9D2C9', marginTop: '12px', overflow: 'hidden' },
+                puntos != null ? nodo('div', { display: 'flex', width: `${Math.max(6, Math.round(7.8 * puntos))}px`, height: '32px', borderRadius: '999px', backgroundColor: color }) : null,
+              ),
+          nodo('div', { display: 'flex', fontSize: '30px', color: '#5F5A63', marginTop: '10px' }, debajo),
+        ),
+      );
+    };
+    const arbol = nodo(
+      'div',
+      { width: `${ancho}px`, height: `${alto}px`, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', padding: '52px 60px', backgroundColor: '#FFFDF9', fontFamily: 'Plus Jakarta Sans' },
+      nodo('div', { display: 'flex', fontSize: '64px', fontWeight: 700, color: '#231F20', marginBottom: '40px' }, 'Tus redes hoy'),
+      ...filas.map(fila),
+    );
+    const bytes = await dibujarPng(arbol, ancho, alto);
+    return await ctx.archivos.guardar({ nombre: 'tus-redes-hoy.png', mime: 'image/png', bytes, origen: 'generado' });
+  } catch (e) {
+    ctx.bitacora('recomendacion_redes: no se pudo dibujar "Tus redes hoy"', e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
 export const construirRecomendacionRedes: Constructora = async (ctx) => {
   await ctx.avance('Eligiendo las redes que te convienen…', 0.25);
 
@@ -388,10 +463,12 @@ ${REGLAS_COMUNES_F}`;
   const nombre = esContextoSinNombre(ctx) ? 'tu negocio' : nombreNegocio(ctx);
   const resumen = `Para ${nombre}: ${recomendadas.map((r) => r.red).join(', ')}.`;
 
-  const miniatura = await crearMiniaturaMarca(ctx, 'miniatura-recomendacion-redes.png', 'Redes ideales', `${recomendadas.length} redes clave`);
+  const [miniatura, imagen] = await Promise.all([crearMiniaturaMarca(ctx, 'miniatura-recomendacion-redes.png', 'Redes ideales', `${recomendadas.length} redes clave`), dibujarRedes(ctx, filas)]);
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Lo visual primero: cómo vas en cada red, de un vistazo (la tabla con el detalle queda abajo).
+  if (imagen) vista.push({ tipo: 'imagen', titulo: 'Tus redes hoy', url: imagen.url, alt: filas.map((f) => `${f.red}: ${f.presencia}`).join('. '), fondo: 'claro' });
   if (enGris) vista.push({ tipo: 'aviso', tono: 'info', texto: 'No pude leer tus redes. Si ya tienes alguna, pégame su enlace y la califico.' });
   vista.push({
     tipo: 'tabla',

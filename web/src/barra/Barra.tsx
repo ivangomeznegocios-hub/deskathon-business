@@ -4,8 +4,9 @@
  * cada área) + "Resumen". Sin "Modo tranquilo": las animaciones van siempre.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { ELENCO, type EstadoNegocio, type Puntaje } from '../../../shared/contrato';
+import { ELENCO, type EstadoNegocio, type Puntaje, type Semaforo } from '../../../shared/contrato';
 import { useEstado, useVista, vista } from '../estado';
+import { IconoSemaforo } from '../hormiguero/IconosEstado';
 import { plataforma } from '../plataforma';
 import { avanceEquipo, hayEquipo } from './avance';
 import '../estilos/fijos.css';
@@ -15,6 +16,8 @@ export function Barra({ amplio }: { amplio: boolean }) {
   const v = useVista();
   const nombre = estado?.negocio.nombre?.trim() || (estado ? 'Tu negocio' : null);
   const ahora = estado?.puntaje.ahora ?? null;
+  // Con todo el equipo al 100 %, "Resumen" late en dorado: es lo que sigue (deja de latir al abrirlo).
+  const terminoTodo = !!estado && hayEquipo(estado) && avanceEquipo(estado).total >= 100;
 
   // La línea bajo el nombre del panel en Deska (y el título de la pestaña en la web).
   useEffect(() => {
@@ -58,7 +61,7 @@ export function Barra({ amplio }: { amplio: boolean }) {
         <div className="barra__botones">
           <button
             type="button"
-            className={`barra__boton barra__boton--resumen ${v.resumenAbierto ? 'barra__boton--activo' : ''}`}
+            className={`barra__boton barra__boton--resumen ${v.resumenAbierto ? 'barra__boton--activo' : ''} ${terminoTodo && !v.resumenAbierto ? 'barra__boton--llama' : ''}`}
             aria-pressed={v.resumenAbierto}
             onClick={() => (v.resumenAbierto ? vista.cerrarResumen() : vista.abrirResumen())}
           >
@@ -245,6 +248,17 @@ function SaludDigital({ puntaje, amplio }: { puntaje: Puntaje; amplio: boolean }
               ))}
             </ul>
           )}
+          <div className="salud-explica__senales">
+            <p className="salud-explica__senales-titulo">Las señales de tus habitaciones</p>
+            <ul>
+              {SENALES.map(([semaforo, texto]) => (
+                <li key={semaforo}>
+                  <IconoSemaforo semaforo={semaforo} tamano={20} etiqueta="" />
+                  {texto}
+                </li>
+              ))}
+            </ul>
+          </div>
           {puntaje.faltaRevisar > 0 && (
             <p className="salud-explica__nota">
               {puntaje.faltaRevisar === 1
@@ -267,6 +281,14 @@ function SaludDigital({ puntaje, amplio }: { puntaje: Puntaje; amplio: boolean }
     </div>
   );
 }
+
+/** Las cuatro señales que llevan las habitaciones en el hormiguero (mismos dibujos), en palabras del dueño. */
+const SENALES: [Semaforo, string][] = [
+  ['verde', 'Bien'],
+  ['amarillo', 'Mejorable'],
+  ['rojo', 'Falta'],
+  ['gris', 'No pudimos verlo'],
+];
 
 /** Mini hormiguita pixel de la marca (hecha en código). */
 function MarcaPixel() {

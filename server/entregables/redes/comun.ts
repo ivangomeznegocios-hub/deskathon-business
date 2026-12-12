@@ -40,6 +40,28 @@ export function nombreNegocio(ctx: ContextoConstruccion): string {
   return n && n.length > 0 ? n : 'Tu negocio';
 }
 
+/** Donde empieza la ronda de correcciones de la Inspectora (la orquesta la pega abajo de la instrucción). -1 si no hay. */
+function inicioDeCorrecciones(t: string): number {
+  return /Correcciones de la revisi.{1,2}n de calidad/i.exec(t)?.index ?? -1;
+}
+
+/**
+ * Lo que pidió el dueño al rehacer, sin la ronda de correcciones de la Inspectora que la orquesta le pega abajo: lo que
+ * ella escribe ("cambia…", "usa fotos reales…") no es una elección del dueño. null si él no pidió nada.
+ */
+export function pedidoDelDueno(instruccion: string | null | undefined): string | null {
+  const t = instruccion ?? '';
+  const i = inicioDeCorrecciones(t);
+  return (i < 0 ? t : t.slice(0, i)).trim() || null;
+}
+
+/** Las correcciones de la Inspectora (con su encabezado); null si esta no es una ronda de correcciones. */
+export function correccionesDeCalidad(instruccion: string | null | undefined): string | null {
+  const t = instruccion ?? '';
+  const i = inicioDeCorrecciones(t);
+  return i < 0 ? null : t.slice(i).trim() || null;
+}
+
 export function limpiarTelefonoParaWhatsapp(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const digitos = raw.replace(/\D/g, '');
@@ -358,9 +380,13 @@ export function construirResumenDatos(ctx: ContextoConstruccion, extra?: string)
   }
 
   if (ctx.anterior || ctx.instruccion) {
-    lineas.push('\n=== AJUSTE PEDIDO POR EL DUEÑO ("HAZLO DE NUEVO") ===');
-    if (ctx.instruccion) lineas.push(`Petición exacta del dueño: "${ctx.instruccion}"`);
-    if (ctx.anterior?.comentarioDueno && ctx.anterior.comentarioDueno !== ctx.instruccion) {
+    const delDueno = pedidoDelDueno(ctx.instruccion);
+    const deCalidad = correccionesDeCalidad(ctx.instruccion);
+    lineas.push(delDueno || !deCalidad ? '\n=== AJUSTE PEDIDO POR EL DUEÑO ("HAZLO DE NUEVO") ===' : '\n=== AJUSTE DE ESTA VERSIÓN ===');
+    if (delDueno) lineas.push(`Petición exacta del dueño: "${delDueno}"`);
+    // La ronda de correcciones de la Inspectora: se aplica, pero no es una petición del dueño.
+    if (deCalidad) lineas.push(deCalidad);
+    if (ctx.anterior?.comentarioDueno && ctx.anterior.comentarioDueno !== delDueno) {
       lineas.push(`Comentario previo: "${ctx.anterior.comentarioDueno}"`);
     }
     if (ctx.anterior?.contenido) {

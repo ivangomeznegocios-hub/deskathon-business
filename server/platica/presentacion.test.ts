@@ -6,11 +6,11 @@ import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ClaveRama } from '../../shared/contrato';
 import { iaSimulada } from '../ia/simulador';
-import type { EntornoTrabajo, Trabajo } from '../tipos';
+import type { DecisionHormiga, EntornoTrabajo, OpcionesLlamado, Trabajo } from '../tipos';
 import { CIERRE_PLATICA, turnoGerenta } from './gerenta';
 import { armarEntradaHormiga, leerRespuestaDePresentacion, turnoHormiga } from './hormiga';
 import { crearMemoria, type Memoria } from './memoria';
-import { presentacionDe } from './presentacion';
+import { presentacionConSuHilo, presentacionDe } from './presentacion';
 
 beforeAll(() => {
   process.env.IA_SILENCIO = '1';
@@ -304,5 +304,106 @@ describe('B3 · el mini-chat lee la respuesta a su presentación', () => {
     const entrada = armarEntradaHormiga('visibilidad', negocio, estado, hilo, [], [hilo.at(-1)!], r);
     expect(entrada).toContain('contesta="donde_atiende"');
     expect(entrada).toContain('ya_guardado="');
+  });
+});
+
+describe('B3 · llamado temprano (con K)', () => {
+  /** Abre, marca lo primero de la lista y toca Continuar. Devuelve las decisiones del llamado temprano. */
+  async function cerrarLaLista(m: Memoria, id: string): Promise<DecisionHormiga[]> {
+    await turnoGerenta(m, trabajoGerenta(id), entorno());
+    const lista = m.hilo(id, 'gerenta').at(-1)!;
+    expect(m.llamadas.filter((l) => l.metodo === 'activarHormigas')).toHaveLength(0);
+    m.confirmar(id, lista.tarjetas[0].activoId, 'si');
+    m.dueno(id, 'gerenta', 'Continuar');
+    await turnoGerenta(m, trabajoGerenta(id), entorno());
+    const tempranas = m.llamadas.filter((l) => l.metodo === 'activarHormigas');
+    expect(tempranas).toHaveLength(1);
+    expect(tempranas[0].args[2]).toEqual({ temprano: true });
+    return tempranas[0].args[1] as DecisionHormiga[];
+  }
+
+  async function hastaElCierre(m: Memoria, id: string) {
+    for (let i = 0; i < 8 && (await m.nucleo.leerNegocio(id))?.etapa === 'platica'; i++) {
+      const ultimo = m.hilo(id, 'gerenta').at(-1)!;
+      if (ultimo.pide && !ultimo.botones.length) m.dueno(id, 'gerenta', 'Lo dejo para después.');
+      else m.dueno(id, 'gerenta', ultimo.botones[0].texto);
+      await turnoGerenta(m, trabajoGerenta(id), entorno());
+    }
+    expect(m.hilo(id, 'gerenta').at(-1)?.texto).toBe(CIERRE_PLATICA);
+  }
+
+  it('al cerrar la lista, las que de seguro entran empiezan a revisar sin presentarse; al cierre se presentan una vez', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles para bodas, se llama Dulce Lupita');
+    const decisiones = await cerrarLaLista(m, id);
+    expect(decisiones.length).toBeGreaterThan(0);
+    expect(decisiones.every((d) => d.activar && !d.presentacion)).toBe(true);
+    // La plática con la Gerenta sigue (su siguiente pregunta) y ellas ya trabajan, todavía sin presentarse.
+    expect((await m.nucleo.leerNegocio(id))?.etapa).toBe('platica');
+    expect(m.hilo(id, 'gerenta').at(-1)?.texto).toContain('?');
+    const estado = await m.nucleo.leerEstado(id);
+    for (const d of decisiones) {
+      expect(estado.hormigas.find((h) => h.clave === d.hormiga)?.activada).toBe(true);
+      expect(m.hilo(id, d.hormiga)).toHaveLength(0);
+    }
+    await hastaElCierre(m, id);
+    const llamadas = m.llamadas.filter((l) => l.metodo === 'activarHormigas');
+    // Ninguna se llama temprano dos veces, y el cierre es un llamado normal con las presentaciones.
+    const tempranas = llamadas.filter((l) => (l.args[2] as OpcionesLlamado | undefined)?.temprano).flatMap((l) => (l.args[1] as DecisionHormiga[]).map((d) => d.hormiga));
+    expect(new Set(tempranas).size).toBe(tempranas.length);
+    expect((llamadas.at(-1)!.args[2] as OpcionesLlamado | undefined)?.temprano).toBeFalsy();
+    for (const d of m.decisiones!.filter((x) => x.activar)) {
+      expect(d.presentacion?.texto).toMatch(/^Soy /);
+      expect(m.hilo(id, d.hormiga).filter((x) => x.presentacion)).toHaveLength(1);
+    }
+  });
+
+  it('si su revisora ya le dejó una pregunta, se presenta con esa (con "Después") y no hace otra', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles para bodas, se llama Dulce Lupita');
+    const rama = (await cerrarLaLista(m, id))[0].hormiga;
+    await m.nucleo.decir(id, rama, {
+      texto: 'Una pregunta rápida: ¿hoy pagas anuncios?',
+      botones: [
+        { valor: 'anuncios_si', texto: 'Sí, ahorita sí' },
+        { valor: 'anuncios_no', texto: 'No' },
+      ],
+    });
+    await hastaElCierre(m, id);
+    const presentacion = m.hilo(id, rama).find((x) => x.presentacion)!;
+    expect(presentacion.texto).toMatch(/^Soy .*Una pregunta rápida: ¿hoy pagas anuncios\?$/);
+    expect(presentacion.botones.map((b) => b.valor)).toEqual(['anuncios_si', 'anuncios_no', 'despues']);
+  });
+
+  it('una captura pendiente no le quita su pregunta; la pregunta de su revisora sin contestar sí se retoma', () => {
+    const negocio = { id: 'n', slug: null, nombre: 'Dulce Lupita', frase: 'Vendo pasteles', giro: 'pastelería', tipo: null, cliente: null, ciudad: null, whatsapp: null, etapa: 'platica' as const, perfil: {}, creadoEn: '' };
+    const base = { hilo: 'marca' as const, tarjetas: [], adjuntos: [], camaraId: null, creadoEn: '' };
+    const captura = { ...base, id: 'c', autor: 'hormiga' as const, texto: 'Para terminar de revisar me ayudarían estas cosas: una captura de tu perfil.', botones: [], pide: { tipo: 'captura' as const, texto: 'Una captura de tu perfil' } };
+    // Solo la captura: se presenta con la pregunta de siempre.
+    expect(presentacionConSuHilo('marca', negocio, [], [captura])).toEqual(presentacionDe('marca', negocio, []));
+    // Lo que pasó en el recorrido: su revisora preguntó el registro, luego pidió capturas y la orquesta escribió "Lo
+    // dejo para después." por esas capturas. El registro sigue sin contestar: la presentación lo retoma (no lo repite
+    // con otras palabras ni pregunta otra cosa).
+    const registro = {
+      ...base,
+      id: 'r',
+      autor: 'hormiga' as const,
+      texto: 'Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI? Si no sabes, no pasa nada.',
+      botones: [
+        { valor: 'marca_registrada_si', texto: 'Sí, ya está registrada' },
+        { valor: 'marca_registrada_no', texto: 'No' },
+        { valor: 'marca_registrada_no_se', texto: 'No sé' },
+      ],
+      pide: { tipo: 'dato' as const, texto: '¿Tu marca está registrada ante el IMPI?' },
+    };
+    const despues = { ...base, id: 'd', autor: 'dueno' as const, texto: 'Lo dejo para después.', botones: [], pide: null };
+    const p = presentacionConSuHilo('marca', negocio, [], [registro, captura, despues]);
+    expect(p.texto).toMatch(/^Soy Marca: .*Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI\?/);
+    expect(p.botones.map((b) => b.valor)).toEqual(['marca_registrada_si', 'marca_registrada_no', 'marca_registrada_no_se', 'despues']);
+    // Ya contestada con su botón, o ya sabida, vuelve a la de siempre.
+    const contesto = { ...despues, id: 'x', texto: 'No', boton: 'marca_registrada_no' };
+    expect(presentacionConSuHilo('marca', negocio, [], [registro, captura, despues, contesto])).toEqual(presentacionDe('marca', negocio, []));
+    const sabido = { ...negocio, perfil: { marcaRegistrada: 'no' as const } };
+    expect(presentacionConSuHilo('marca', sabido, [], [registro, captura, despues])).toEqual(presentacionDe('marca', sabido, []));
   });
 });

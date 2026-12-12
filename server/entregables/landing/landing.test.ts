@@ -187,7 +187,9 @@ describe('Constructora landing y dibujarLanding (P0)', () => {
     expect(contenido.resenas.items).toEqual([]);
     expect(html).not.toContain('https://wa.me/');
     expect(html).toContain('Copiar mi solicitud');
-    expect(res.preguntas?.length).toBeGreaterThanOrEqual(2);
+    // Una sola pregunta a la vez en su chat; lo demás (precios, fotos) queda como tarea de la habitación.
+    expect(res.preguntas?.length).toBe(1);
+    expect(res.tareas?.map((t) => t.clave)).toEqual(expect.arrayContaining(['pagina_precios', 'pagina_fotos']));
     expect(res.preguntas?.some((p) => /whatsapp/i.test(p.texto))).toBe(true);
   });
 
@@ -358,10 +360,21 @@ describe('Entregables P1: liga_unica y dominios', () => {
         expect(['Parece libre', 'No se pudo confirmar ahora', 'Ocupado']).toContain(fila[1]);
       }
     }
-    expect(res.archivos.length).toBe(1);
-    expect(res.salidas).toEqual({ descargar: true, conectar: 'no' });
+    // Nada se descarga como nota: todo va en la ficha.
+    expect(res.archivos.length).toBe(0);
+    expect(res.salidas).toEqual({ descargar: false, conectar: 'no' });
     // Trae su miniatura como las demás soluciones (pedido de A3, 21:12).
     expect(res.miniatura).not.toBeNull();
     expect(res.miniatura?.mime).toMatch(/^image\/(png|jpeg)$/);
+  });
+  it('si ya dijo que un dominio es suyo, ese es "Tu dominio" y no se le sugieren otros', async () => {
+    const arnes = crearArnes({ carpeta: 'D-test' });
+    arnes.negocio.perfil = { ...arnes.negocio.perfil, notas: { dominio_propio: 'https://www.DulceLupita.com/' } };
+    const res = await CONSTRUCTORAS_LANDING.dominios!(arnes.contextoConstruccion('dominios'));
+    expect(res.titulo).toBe('Tu dominio');
+    expect((res.contenido as { propio?: string }).propio).toBe('dulcelupita.com');
+    expect(res.vista.some((b) => b.tipo === 'tabla')).toBe(false);
+    expect(res.vista[0]).toMatchObject({ tipo: 'campos', campos: [{ valor: 'dulcelupita.com', copiable: true }] });
+    expect(res.archivos).toEqual([]);
   });
 });

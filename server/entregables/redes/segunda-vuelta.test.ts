@@ -2,12 +2,26 @@
  * Pruebas de la segunda vuelta del carril F (F2): H-02 (frase cruda) y H-26 (negocio sin nombre).
  */
 import { describe, expect, it } from 'vitest';
+import { CATALOGO, RAMA_DE_ENTREGABLE } from '../../../shared/catalogo';
+import type { TipoEntregable } from '../../../shared/contrato';
 import { crearArnes } from '../../arnes';
+import type { ContextoConstruccion } from '../../tipos';
 import { CONSTRUCTORAS_GOOGLE } from '../google';
 import { CONSTRUCTORAS_PUBLICIDAD } from '../publicidad';
 import { CONSTRUCTORAS_REDES } from './index';
 import { haceCuantoTiempo } from './comun';
 import { hashtagNatural, ofertaDesdeFrase } from './negocio';
+
+/**
+ * El arnés arma el contexto desde la habitación del catálogo que construye ese tipo. Los tipos sin habitación propia
+ * (el `anuncios` de antes, que hoy es solo revisión, o uno nuevo que todavía no entra al catálogo) se arman desde
+ * otra habitación de la misma hormiguita, con su propio `tipo`.
+ */
+function contexto(arnes: ReturnType<typeof crearArnes>, tipo: TipoEntregable, extra: Partial<ContextoConstruccion> = {}): ContextoConstruccion {
+  const propia = CATALOGO.some((e) => e.solucion === tipo && !e.principal);
+  const base = propia ? tipo : (CATALOGO.find((e) => e.hormiga === RAMA_DE_ENTREGABLE[tipo] && e.solucion && !e.principal)?.solucion as TipoEntregable);
+  return arnes.contextoConstruccion(base, { ...extra, tipo });
+}
 
 describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
   it('H-02: la oferta sale limpia de la frase cruda', () => {
@@ -35,10 +49,10 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
       },
       negocio: { nombre: null, frase: 'Vendo tamales ricos', giro: null, tipo: null, cliente: null, ciudad: null, whatsapp: null, perfil: { queVende: 'Tamales ricos' } },
     });
-    const tipos = ['semana1', 'ficha_google', 'busquedas_objetivo', 'texto_asistentes', 'anuncios'] as const;
+    const tipos = ['semana1', 'ficha_google', 'busquedas_objetivo', 'texto_asistentes', 'anuncios_meta', 'anuncios_google'] as const;
     const todas = { ...CONSTRUCTORAS_REDES, ...CONSTRUCTORAS_GOOGLE, ...CONSTRUCTORAS_PUBLICIDAD };
     for (const tipo of tipos) {
-      const res = await todas[tipo]!(arnes.contextoConstruccion(tipo, { activos: [], hallazgos: [] }));
+      const res = await todas[tipo]!(contexto(arnes, tipo, { activos: [], hallazgos: [] }));
       const texto = JSON.stringify({ vista: res.vista, contenido: res.contenido });
       expect(texto, tipo).not.toMatch(/Tu negocio[^a-z ]|TU NEGOCIO|Somos Tu|Somos Tamales/);
       if (tipo === 'ficha_google') {
@@ -100,7 +114,7 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
       negocio: { nombre: 'Pastelería Doña Chela', frase: 'Hago pasteles de tres leches y para fiestas en Puebla', giro: null, tipo: null, cliente: null, ciudad: 'Puebla', whatsapp: '2221234567', perfil: { queVende: 'Pasteles de tres leches y para fiestas' } },
     });
     const sitio = { id: 'act-sitio', tipo: 'sitio', url: 'https://donachela.example.mx', origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null } as const;
-    const res = await CONSTRUCTORAS_PUBLICIDAD.anuncios!(arnes.contextoConstruccion('anuncios', { activos: [sitio] as never }));
+    const res = await CONSTRUCTORAS_PUBLICIDAD.anuncios_google!(arnes.contextoConstruccion('anuncios_google', { activos: [sitio] as never }));
     const c = res.contenido as { anuncios: { plataforma: string; titular: string; texto: string }[] };
     const google = c.anuncios.find((a) => /google/i.test(a.plataforma));
     expect(google).toBeTruthy();
@@ -133,7 +147,7 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
     });
     const todas = { ...CONSTRUCTORAS_REDES, ...CONSTRUCTORAS_GOOGLE, ...CONSTRUCTORAS_PUBLICIDAD };
     for (const [tipo, fn] of Object.entries(todas)) {
-      const res = await fn!(arnes.contextoConstruccion(tipo as never, {}));
+      const res = await fn!(contexto(arnes, tipo as TipoEntregable));
       const texto = JSON.stringify({ vista: res.vista, contenido: res.contenido });
       expect(texto, tipo).not.toContain('…');
       if (tipo === 'semana1') {
@@ -171,8 +185,8 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
     });
     const todas = { ...CONSTRUCTORAS_REDES, ...CONSTRUCTORAS_GOOGLE, ...CONSTRUCTORAS_PUBLICIDAD };
     const textos: Record<string, string> = {};
-    for (const tipo of ['semana1', 'perfiles_redes', 'ficha_google', 'respuestas_resenas', 'texto_asistentes', 'anuncios'] as const) {
-      const res = await todas[tipo]!(arnes.contextoConstruccion(tipo, { activos: [], hallazgos: [] }));
+    for (const tipo of ['semana1', 'perfiles_redes', 'ficha_google', 'respuestas_resenas', 'texto_asistentes', 'anuncios_meta'] as const) {
+      const res = await todas[tipo]!(contexto(arnes, tipo, { activos: [], hallazgos: [] }));
       textos[tipo] = JSON.stringify({ vista: res.vista, contenido: res.contenido });
       // "Maquila de playeras para marcas" ya dice con quién trabaja.
       expect(textos[tipo], tipo).not.toMatch(/Trabaja(mos)? con marcas/);
@@ -183,7 +197,7 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
     expect(textos.respuestas_resenas).toContain('que ya confían en ti');
     expect(textos.respuestas_resenas).not.toMatch(/contentos|Por WhatsApp/);
     // Anuncio "Cómo cotizar": empieza por cómo contactar, no por el paso 2.
-    expect(textos.anuncios).toContain('Mándanos mensaje hoy. Te enviamos tu cotización con tiempos y arrancamos tu pedido.');
+    expect(textos.anuncios_meta).toContain('Mándanos mensaje hoy. Te enviamos tu cotización con tiempos y arrancamos tu pedido.');
   }, 120_000);
 
   it('H-46: Visibilidad no repite la pregunta de la ficha; si la revisión ya la pidió, mis constructoras no agregan otra', async () => {

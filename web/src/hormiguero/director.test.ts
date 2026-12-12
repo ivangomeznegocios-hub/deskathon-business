@@ -112,6 +112,15 @@ describe('director del hormiguero', () => {
     const conPeticion = { ...e, camaras: e.camaras.map((c) => (c.clave === 'marca.registro' ? { ...c, necesita: { tipo: 'dato' as const, texto: '¿Tu marca está registrada?' } } : c)) };
     d.sincronizar(conPeticion, vista({ bajo: true }), mapa, false, 100);
     expect(d.metaDe(marca).accion).toBe('esperar');
+    // Espera junto a esa habitación; el "?" lo lleva la habitación (sin globito encima que lo tape).
+    expect(d.metaDe(marca).camaraId).toBe('cam-marca.registro');
+    expect(d.metaDe(marca).globo).toBeNull();
+
+    // Una pregunta en su plática (sin habitación que la pida): te espera en su nido con "¿Me ayudas?".
+    const conPregunta = { ...e, hormigas: e.hormigas.map((h) => (h.clave === 'marca' ? { ...h, estado: 'te_necesita' as const } : h)) };
+    d.sincronizar(conPregunta, vista({ bajo: true }), mapa, false, 150);
+    expect(d.metaDe(marca).accion).toBe('esperar');
+    expect(d.metaDe(marca).camaraId).toBeNull();
     expect(d.metaDe(marca).globo).toBe('¿Me ayudas?');
 
     const soloEspera = { ...e, camaras: e.camaras.map((c) => (c.clave === 'marca.logo' ? { ...c, estado: 'esperando_visto_bueno' as const } : c)) };
@@ -133,6 +142,22 @@ describe('director del hormiguero', () => {
     const resumen = { ...terminado, negocio: { ...terminado.negocio, etapa: 'resumen' as const } };
     d.sincronizar(resumen, vista({ bajo: true }), mapaDe(resumen), false, 100);
     expect(d.metaDe(d.actores.get('redes')!).accion).toBe('celebrar');
+  });
+
+  it('cuando la última habitación de una hormiguita recibe su estrella: "¡listo!", confeti y festejo (una sola vez)', () => {
+    const d = new Director();
+    const casi = estadoCon('trabajando', ['marca', 'redes'], true, (c) => ({ ...c, estado: 'listo', semaforo: 'verde' }));
+    const ultima = casi.camaras.find((c) => c.hormiga === 'marca')!;
+    const antes = { ...casi, camaras: casi.camaras.map((c) => (c.id === ultima.id ? { ...c, estado: 'esperando_visto_bueno' as const } : c)) };
+    d.sincronizar(antes, vista({ bajo: true }), mapaDe(antes), false, 0);
+    expect(d.pops.length).toBe(0);
+    d.sincronizar(casi, vista({ bajo: true }), mapaDe(casi), false, 100);
+    expect(d.pops.map((p) => p.texto)).toEqual(['listo']);
+    expect(d.actores.get('marca')!.especial?.accion).toBe('celebrar');
+    expect(d.actores.get('redes')!.especial).toBeNull();
+    // Otro cambio cualquiera después no la repite.
+    d.sincronizar({ ...casi, camaras: casi.camaras.map((c) => ({ ...c })) }, vista({ bajo: true }), mapaDe(casi), false, 200);
+    expect(d.pops.filter((p) => p.texto === 'listo').length).toBe(1);
   });
 
   it('modo tranquilo: todo en su lugar al instante y sin bucles', () => {

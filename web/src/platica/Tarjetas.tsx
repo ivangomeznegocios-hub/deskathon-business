@@ -11,16 +11,18 @@
  * La caja para escribir (con micrófono) es el Redactor de siempre.
  */
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { ELENCO, type BotonRapido, type ClaveHormiga, type MensajeVisible, type TarjetaVerificacion, type TipoDato } from '../../../shared/contrato';
+import { ELENCO, RAMAS, type BotonRapido, type Camara, type ClaveHormiga, type MensajeVisible, type TarjetaVerificacion, type TipoDato } from '../../../shared/contrato';
 import { mensajesDe } from '../../../shared/reductor';
+import { irConHormiga } from '../dock/Dock';
 import { acciones, useEstado, vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
 import { plataforma } from '../plataforma';
 import { urlCorta } from '../ui/formato';
 import { IconoExterno, IconoPalomita } from '../ui/iconos';
+import { HAY_MICROFONO } from '../ui/Microfono';
 import { recortarTexto } from '../ui/Plegable';
 import { IconoRed, NOMBRE_RED, type Red } from '../ui/Redes';
-import { bloqueActual, esperaRespuesta } from './hilo';
+import { bloqueActual, esBotonDespues, esperaRespuesta, seContestaEscribiendo } from './hilo';
 import { mandar, usePendientes } from './pendientes';
 import { Adjuntos, Peticion, TextoConEnlaces } from './Platica';
 
@@ -41,8 +43,10 @@ export interface Hilo {
   enviando: boolean;
   /** Frase viva mientras piensa o busca. */
   actividad: string | null;
-  /** Espera algo del dueño ahora mismo. */
+  /** Espera algo del dueño ahora mismo (botones, una lista o una petición). */
   pregunta: boolean;
+  /** Preguntó algo que se contesta escribiendo (o dictando) en la caja de abajo. */
+  abierta: boolean;
 }
 
 export function useHilo(hilo: ClaveHormiga): Hilo {
@@ -53,7 +57,9 @@ export function useHilo(hilo: ClaveHormiga): Hilo {
   const ultimo = mensajes[mensajes.length - 1] ?? null;
   const enviando = pendientes.envios.some((e) => e.hilo === hilo);
   const actividad = estado?.actividad[hilo] ?? null;
-  return { mensajes, bloque, ultimo, enviando, actividad, pregunta: !enviando && esperaRespuesta(ultimo) };
+  const pregunta = !enviando && esperaRespuesta(ultimo);
+  const abierta = !enviando && !pregunta && !actividad && ultimo?.autor === 'hormiga' && /\?\s*$/.test(ultimo.texto.trim());
+  return { mensajes, bloque, ultimo, enviando, actividad, pregunta, abierta };
 }
 
 /* ───────────── La hormiguita como personaje ───────────── */
@@ -64,14 +70,18 @@ interface PropsEscena {
   clave: ClaveHormiga;
   modo: ModoEscena;
   frase: string | null;
+  /** Mientras busca al negocio en internet: los íconos de las redes se van encendiendo uno por uno. */
+  buscando?: boolean;
   /** Lo que va debajo de su frase (p. ej. la barra de avance). */
   children?: ReactNode;
 }
 
+const DONDE_BUSCA: Red[] = ['google', 'google_maps', 'instagram', 'facebook', 'tiktok', 'sitio'];
+
 /** Quita los "…" del final: los puntitos animados ya dicen que sigue trabajando. */
 const sinPuntos = (texto: string) => texto.replace(/(\s*(…|\.{2,}))+\s*$/, '');
 
-export function EscenaHormiga({ clave, modo, frase, children }: PropsEscena) {
+export function EscenaHormiga({ clave, modo, frase, buscando = false, children }: PropsEscena) {
   const color = ELENCO[clave].color;
   return (
     <div className={`personaje personaje--${modo}`} style={{ '--color-hormiga': color } as CSSProperties}>
@@ -95,6 +105,15 @@ export function EscenaHormiga({ clave, modo, frase, children }: PropsEscena) {
               </span>
             )}
           </p>
+        )}
+        {buscando && modo === 'trabajando' && (
+          <span className="personaje__busca" aria-hidden="true">
+            {DONDE_BUSCA.map((r, i) => (
+              <span key={r} className="personaje__red" style={{ animationDelay: `${i * 0.45}s` }}>
+                <IconoRed red={r} tamano={22} />
+              </span>
+            ))}
+          </span>
         )}
         {children}
       </div>
@@ -133,7 +152,7 @@ interface PropsTarjeta {
 }
 
 /** Lo que una hormiguita solo dijo se queda como tarjeta de ahora unos minutos; después, en lo ya platicado. */
-const VIGENCIA_DICHO_MS = 10 * 60_000;
+const VIGENCIA_DICHO_MS = 4 * 60_000;
 
 /** La única tarjeta "de ahora" de una hormiguita. */
 export function TarjetaActual({ hilo, camaraId = null, vacia = null }: PropsTarjeta) {
@@ -151,6 +170,9 @@ export function TarjetaActual({ hilo, camaraId = null, vacia = null }: PropsTarj
   if (!pregunta && !abierta && Date.now() - Date.parse(ultimo.creadoEn) > VIGENCIA_DICHO_MS) return <>{vacia}</>;
   const verbo = ultimo.tarjetas.length > 0 ? 'encontró esto' : ultimo.pide ? 'te pide' : pregunta || abierta ? 'te pregunta' : 'dice';
   const camaraDelMensaje = !camaraId && ultimo.camaraId ? estado.camaras.find((c) => c.id === ultimo.camaraId) : null;
+  // Si pide algo (captura, foto), su tarjeta ya trae "Dejar para después": no se repite en los botones.
+  const botones = ultimo.pide ? ultimo.botones.filter((b) => !esDespues(b)) : ultimo.botones;
+  const escribirla = pregunta && seContestaEscribiendo(ultimo);
 
   return (
     <article
@@ -161,7 +183,7 @@ export function TarjetaActual({ hilo, camaraId = null, vacia = null }: PropsTarj
     >
       <p className="tarjeta-hormiga__quien">
         {quien(hilo)} {verbo}
-        {camaraDelMensaje && (
+        {camaraDelMensaje && pregunta && (
           <button type="button" className="tarjeta-hormiga__sobre" onClick={() => vista.abrirCamara(camaraDelMensaje.id)}>
             Sobre «{camaraDelMensaje.titulo}»
           </button>
@@ -170,15 +192,46 @@ export function TarjetaActual({ hilo, camaraId = null, vacia = null }: PropsTarj
       {/* Una sola cosa a la vez: lo último que dijo (lo anterior queda en "Ver lo que hemos platicado"). */}
       <TextoDeMensaje m={ultimo} />
       {ultimo.adjuntos.length > 0 && <Adjuntos adjuntos={ultimo.adjuntos} />}
+      {escribirla && <Contestar hilo={hilo} />}
       {pregunta && ultimo.tarjetas.length > 0 && <ListaConfirmacion m={ultimo} />}
-      {pregunta && ultimo.tarjetas.length === 0 && ultimo.botones.length > 0 && <BotonesGrandes m={ultimo} />}
+      {pregunta && ultimo.tarjetas.length === 0 && botones.length > 0 && <BotonesGrandes m={{ ...ultimo, botones }} />}
       {pregunta && ultimo.pide && <Peticion pide={ultimo.pide} hilo={hilo} camaraId={ultimo.camaraId} activa />}
-      {abierta && (
-        <button type="button" className="boton boton--suave tarjeta-hormiga__contestar" onClick={() => enfocarRedactor(hilo)}>
-          Contestar aquí abajo
+      {abierta && <Contestar hilo={hilo} />}
+      {!pregunta && <IrCon texto={hilo === 'gerenta' ? ultimo.texto : ''} camara={camaraDelMensaje ?? null} />}
+    </article>
+  );
+}
+
+/**
+ * La Gerenta como ayuda: si en su respuesta dice con quién ir ("eso lo ve Marca"), queda el botón para ir de un
+ * toque (baja a su túnel y abre lo que tiene pendiente, igual que el dock).
+ */
+function IrCon({ texto, camara }: { texto: string; camara: Camara | null }) {
+  const estado = useEstado();
+  if (!estado) return null;
+  // "ve con Marca", "pídeselo a Redes", "eso lo ve Visibilidad", "el túnel de Publicidad" (no "Marca lo que…").
+  const nombradas = RAMAS.filter((r) =>
+    new RegExp(`(^|[^\\p{L}])([Cc]on|a|[Dd]e|[Vv]e|lo ve|la ve|hace|hacen|le toca a|[Pp]regúntale a|[Pp]ídeselo a)\\s+${ELENCO[r].nombre}([^\\p{L}]|$)`, 'u').test(texto),
+  )
+    .filter((r) => r !== camara?.hormiga && estado.hormigas.some((x) => x.clave === r && x.activada))
+    .slice(0, camara ? 1 : 2);
+  if (nombradas.length === 0 && !camara) return null;
+  return (
+    <div className="tarjeta-hormiga__ir">
+      {/* Su respuesta va ligada a una habitación: se abre de un toque. */}
+      {camara && (
+        <button type="button" className="boton boton--principal" onClick={() => vista.abrirCamara(camara.id)}>
+          <RetratoHormiga clave={camara.hormiga} tamano={26} etiqueta="" />
+          Ver «{camara.titulo}»
         </button>
       )}
-    </article>
+      {nombradas.map((r) => (
+        <button key={r} type="button" className="boton boton--suave" style={{ '--color-hormiga': ELENCO[r].color } as CSSProperties} onClick={() => irConHormiga(estado, r)}>
+          <RetratoHormiga clave={r} tamano={26} etiqueta="" />
+          Ir con {ELENCO[r].nombre}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -198,6 +251,15 @@ function TextoDeMensaje({ m }: { m: MensajeVisible }) {
   );
 }
 
+/** "Contéstalo aquí abajo": lleva a la caja de escribir (con micrófono, si el navegador puede dictar). */
+function Contestar({ hilo }: { hilo: ClaveHormiga }) {
+  return (
+    <button type="button" className="boton boton--principal tarjeta-hormiga__contestar" onClick={() => enfocarRedactor(hilo)}>
+      {HAY_MICROFONO ? 'Contéstalo aquí abajo: escribe o dicta' : 'Contéstalo aquí abajo'}
+    </button>
+  );
+}
+
 /** Lleva el foco a la caja de escribir de ese hilo (la de abajo del panel). */
 export function enfocarRedactor(hilo: ClaveHormiga): void {
   const campo = document.querySelector<HTMLTextAreaElement>(`[data-redactor="${hilo}"]`);
@@ -207,7 +269,7 @@ export function enfocarRedactor(hilo: ClaveHormiga): void {
 
 /* ───────────── Botones grandes ───────────── */
 
-const esDespues = (b: BotonRapido) => /despu[eé]s|luego|ahorita no|m[aá]s tarde|omitir|saltar/i.test(b.texto) || /despues|omitir/.test(b.valor);
+const esDespues = esBotonDespues;
 
 export function BotonesGrandes({ m, alTocar }: { m: MensajeVisible; alTocar?: (b: BotonRapido) => Promise<boolean> | boolean }) {
   const [tocado, setTocado] = useState<string | null>(null);
@@ -260,7 +322,14 @@ export function ListaConfirmacion({ m }: { m: MensajeVisible }) {
       const valor = eleccion[t.activoId];
       return valor && valor !== t.estado ? [{ activoId: t.activoId, confirmado: valor }] : [];
     });
-    const ok = await acciones.continuarLista(respuestas);
+    let ok: boolean;
+    if (m.hilo === 'gerenta') {
+      ok = await acciones.continuarLista(respuestas);
+    } else {
+      // Solo la Gerenta manda listas; si algún día otra hormiguita manda una, se contesta en su propio hilo.
+      for (const r of respuestas) await acciones.confirmarActivo(r.activoId, r.confirmado);
+      ok = await mandar(m.hilo, 'Continuar', { boton: 'identidad_continuar', camaraId: m.camaraId });
+    }
     if (!ok) setMandando(false);
   }
 

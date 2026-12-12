@@ -33,7 +33,12 @@ export async function generarQrPng(destino: string, colorPrimario?: string): Pro
 function recortar(texto: string, max: number): string {
   const limpio = texto.replace(/\s+/g, ' ').trim();
   if (limpio.length <= max) return limpio;
-  return `${limpio.slice(0, max - 1).trimEnd()}…`;
+  // Se corta en una palabra completa (nunca "con salsas d…") y sin dejar colgando "de", "y", "con"…
+  const corte = limpio.slice(0, max - 1);
+  const espacio = corte.lastIndexOf(' ');
+  let base = (espacio > max * 0.5 ? corte.slice(0, espacio) : corte).replace(/[\s,;:.·–-]+$/, '');
+  base = base.replace(/\s+(?:de|del|y|e|o|con|para|por|en|la|el|los|las|a|al|tu|su)$/i, '');
+  return `${base}…`;
 }
 
 /**
@@ -43,17 +48,20 @@ function recortar(texto: string, max: number): string {
 export async function generarMiniaturaLanding(
   contenido: ContenidoLanding,
   kit: KitMarca,
+  /** Foto de la portada (del negocio o de ambiente): la miniatura la lleva. Sin foto, portada tipográfica. */
+  foto?: { bytes: Uint8Array; mime: string } | null,
 ): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
   // 1. Intento principal: portada tipográfica real con satori + resvg del carril E
   try {
     const compuesta = await motorPlantillas.componer({
       formato: 'horizontal',
-      plantilla: 'auto',
+      plantilla: foto ? 'foto_franja' : 'auto',
       kit,
       etiqueta: 'Tu página web',
       titulo: recortar(contenido.heroe.titular, 54),
       texto: recortar(contenido.heroe.subtitulo, 110),
       llamada: recortar(contenido.heroe.ctaPrincipal, 28),
+      ...(foto ? { foto: foto.bytes, fotoMime: foto.mime } : {}),
       salida: 'jpeg',
     });
     if (compuesta?.bytes && compuesta.bytes.byteLength > 0) {
@@ -113,6 +121,24 @@ export async function generarMiniaturaLanding(
 }
 
 /**
+ * Muestra de "Con ilustraciones" para "¿Cómo la prefieres?": la misma portada con el arte del giro, que el motor
+ * vuelve a dibujar con los colores de la marca. null si no se pudo (la opción queda con la ilustración sola).
+ */
+export async function generarMiniaturaIlustrada(
+  contenido: ContenidoLanding,
+  kit: KitMarca,
+  giroTexto: string,
+): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
+  try {
+    const arte = await motorPlantillas.arteDe(giroTexto, 2);
+    if (!arte) return null;
+    return await generarMiniaturaLanding(contenido, kit, arte);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Imagen para compartir la página (og:image, 1200×628 aprox.): la ven los clientes cuando el dueño
  * manda su enlace por WhatsApp o redes. Sin la etiqueta "Tu página web" (esa es para el dueño).
  * Si el motor falla, null: la página se comparte igual, solo sin imagen.
@@ -121,16 +147,19 @@ export async function generarImagenCompartir(
   contenido: ContenidoLanding,
   kit: KitMarca,
   nombreNegocio: string,
+  /** Solo una foto DEL NEGOCIO (una de ambiente no viaja sin su crédito). */
+  fotoDelNegocio?: { bytes: Uint8Array; mime: string } | null,
 ): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
   try {
     const compuesta = await motorPlantillas.componer({
       formato: 'horizontal',
-      plantilla: 'auto',
+      plantilla: fotoDelNegocio ? 'foto_franja' : 'auto',
       kit,
       etiqueta: recortar(contenido.heroe.etiqueta || nombreNegocio, 34),
       titulo: recortar(contenido.heroe.titular, 54),
       texto: recortar(nombreNegocio, 60),
       llamada: recortar(contenido.heroe.ctaPrincipal, 28),
+      ...(fotoDelNegocio ? { foto: fotoDelNegocio.bytes, fotoMime: fotoDelNegocio.mime } : {}),
       variante: 2,
       salida: 'jpeg',
     });
@@ -204,6 +233,8 @@ export async function generarMiniaturaDominios(
   kit: KitMarca,
   /** false si alguno no se pudo confirmar hoy. */
   todosParecenLibres = true,
+  /** Es el dominio que ya es suyo (no una idea). */
+  propio = false,
 ): Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null> {
   const [primero, ...otros] = dominios;
   try {
@@ -213,14 +244,16 @@ export async function generarMiniaturaDominios(
       kit,
       etiqueta: 'Tu dominio',
       titulo: primero ? recortar(primero, 32) : 'Ideas de dominio',
-      texto: otros.length
-        ? recortar(`Otras ideas: ${otros.length === 1 ? otros[0] : `${otros.slice(0, -1).join(', ')} y ${otros[otros.length - 1]}`}.`, 90)
-        : !primero
-          ? 'Toca «Hazlo de nuevo» y te propongo otras ideas.'
-          : todosParecenLibres
-            ? 'Parece libre en la consulta de hoy.'
-            : 'Revisa que esté libre antes de registrarlo.',
-      llamada: primero ? `${dominios.length} ${dominios.length === 1 ? 'idea' : 'ideas'} para registrar a tu nombre` : undefined,
+      texto: propio
+        ? 'Ya es tuyo: cuídalo a tu nombre y renuévalo a tiempo.'
+        : otros.length
+          ? recortar(`Otras ideas: ${otros.length === 1 ? otros[0] : `${otros.slice(0, -1).join(', ')} y ${otros[otros.length - 1]}`}.`, 90)
+          : !primero
+            ? 'Toca «Hazlo de nuevo» y te propongo otras ideas.'
+            : todosParecenLibres
+              ? 'Parece libre en la consulta de hoy.'
+              : 'Revisa que esté libre antes de registrarlo.',
+      llamada: propio ? undefined : primero ? `${dominios.length} ${dominios.length === 1 ? 'idea' : 'ideas'} para registrar a tu nombre` : undefined,
       salida: 'jpeg',
     });
     if (compuesta?.bytes && compuesta.bytes.byteLength > 0) {

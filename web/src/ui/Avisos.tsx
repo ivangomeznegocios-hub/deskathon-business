@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ELENCO, type ClaveHormiga } from '../../../shared/contrato';
 import { acciones, alEvento, useSesion, vista } from '../estado';
+import { mensajeLlano } from './formato';
 import { IconoCerrar } from './iconos';
 
 interface AvisoLocal {
@@ -47,7 +48,7 @@ export function Avisos({ mostrarError = true }: { mostrarError?: boolean }) {
     <div className="avisos" role="status" aria-live="polite" aria-atomic="false">
       {mostrarError && sesion.error && (
         <div className="aviso aviso--problema" key="error">
-          <p className="aviso__texto">{sesion.error}</p>
+          <p className="aviso__texto">{mensajeLlano(sesion.error)}</p>
           <button type="button" className="aviso__cerrar" onClick={() => acciones.quitarError()} aria-label="Cerrar aviso">
             <IconoCerrar tamano={18} />
           </button>

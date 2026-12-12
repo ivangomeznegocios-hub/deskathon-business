@@ -6,11 +6,13 @@
  * Un toque → baja al hormiguero, va a su túnel y abre lo siguiente que tiene pendiente para ti.
  * Las animaciones van siempre (nada las apaga).
  */
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { ELENCO, TEXTO_ESTADO_HORMIGA, type Camara, type ClaveHormiga, type EstadoHormiga, type EstadoNegocio, type Hormiga } from '../../../shared/contrato';
 import { avanceEquipo } from '../barra/avance';
 import { leerVista, useEstado, useVista, vista } from '../estado';
 import { RetratoHormiga } from '../hormiguero';
+import { siguientePendiente } from './pendiente';
+import { colaDe, presentandoAhora, sincronizarPresentacion, usePresentacion, type EstadoPresentacion } from '../hormiguero/presentacion';
 import { useLlegadas } from '../ui/llegadas';
 import '../estilos/fijos.css';
 
@@ -46,22 +48,19 @@ export function hormigasDelDock(estado: EstadoNegocio): Hormiga[] {
 }
 
 /**
- * Lo siguiente que una hormiguita tiene pendiente para el dueño: primero lo que le pide, luego lo que tiene
- * listo para ver. Si no hay nada (o su última pregunta está en la plática), se abre ella sin habitación.
+ * Vuelta del dueño ("que se vayan presentando y desbloqueando poco a poco"): mientras la Gerenta platica, en el
+ * dock solo está ella (aunque ya haya llamado a alguien temprano); después, cada hormiguita entra al dock cuando le
+ * toca presentarse. Hasta leer lo guardado de la presentación, solo la Gerenta (así nadie aparece y se esconde).
  */
-export function siguientePendiente(estado: EstadoNegocio, clave: ClaveHormiga): string | null {
-  if (clave === 'gerenta') return null;
-  const suyas = estado.camaras.filter((c) => c.hormiga === clave).sort((a, b) => a.orden - b.orden);
-  const reglas: ((c: Camara) => boolean)[] = [
-    (c) => !!c.necesita && c.estado !== 'omitido' && c.estado !== 'listo',
-    (c) => c.estado === 'esperando_visto_bueno',
-  ];
-  for (const regla of reglas) {
-    const c = suyas.find(regla);
-    if (c) return c.id;
-  }
-  return null;
+export function yaSeVe(estado: EstadoNegocio, pres: EstadoPresentacion, clave: ClaveHormiga, presentando: ClaveHormiga | null): boolean {
+  if (clave === 'gerenta') return true;
+  if (estado.negocio.etapa === 'platica') return false;
+  if (!pres.cargada || pres.negocioId !== estado.negocio.id) return false;
+  return clave === presentando || !(colaDe(estado, pres) as ClaveHormiga[]).includes(clave);
 }
+
+// La regla vive en ./pendiente (sin componentes, para probarla); se reexporta aquí por compatibilidad.
+export { siguientePendiente } from './pendiente';
 
 /** El toque del dock (y de la bandera de la Gerenta): baja, va a su túnel y abre lo pendiente. */
 export function irConHormiga(estado: EstadoNegocio, clave: ClaveHormiga): void {
@@ -76,8 +75,14 @@ export function Dock({ amplio }: { amplio: boolean }) {
   // Cada hormiguita aparece en su turno del llamado (una por una, aunque el servidor las mande juntas);
   // las que ya estaban al entrar no se animan.
   const { llego, recien } = useLlegadas(estado);
+  // Presentación de una en una: la que se presenta se ilumina aquí también (así se aprende que se tocan), y al
+  // terminar ("¡Ya las conoces!") el dock hace una ola.
+  const pres = usePresentacion();
+  // También desde aquí (no depende de que el hormiguero esté montado); si ya se leyó, no hace nada.
+  useEffect(() => sincronizarPresentacion(estado), [estado]);
+  const presentando = presentandoAhora(estado, pres);
 
-  const lista = estado ? hormigasDelDock(estado).filter((h) => llego(h.clave)) : [];
+  const lista = estado ? hormigasDelDock(estado).filter((h) => llego(h.clave) && yaSeVe(estado, pres, h.clave, presentando)) : [];
 
   if (!estado) return null;
 
@@ -86,8 +91,8 @@ export function Dock({ amplio }: { amplio: boolean }) {
 
   return (
     <nav className="dock" aria-label="Tus agentes en vivo">
-      <ul className="dock__lista">
-        {lista.map((h) => {
+      <ul className={`dock__lista ${pres.final ? 'dock__lista--ola' : ''}`}>
+        {lista.map((h, i) => {
           const est = estadoEnDock(estado, h);
           const nueva = recien(h.clave);
           const elegida = seleccion === h.clave;
@@ -97,7 +102,11 @@ export function Dock({ amplio }: { amplio: boolean }) {
           const textoEstado = est ? TEXTO_ESTADO_HORMIGA[est] : 'Lista para platicar';
           const porcentaje = h.clave === 'gerenta' ? null : (porHormiga[h.clave] ?? 0);
           return (
-            <li key={h.clave} className={`dock__item ${nueva ? 'dock__item--nueva' : ''}`}>
+            <li
+              key={h.clave}
+              className={`dock__item ${nueva ? 'dock__item--nueva' : ''} ${presentando === h.clave ? 'dock__item--presentando' : ''}`}
+              style={{ '--i': i } as CSSProperties}
+            >
               <button
                 type="button"
                 className={`dock__boton dock__boton--${est ?? 'quieta'} ${elegida ? 'dock__boton--elegida' : ''}`}

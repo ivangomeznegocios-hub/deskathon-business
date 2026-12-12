@@ -9,9 +9,9 @@
  * La respuesta del dueño la lee el mini-chat (`respuestaDePresentacion` en hormiga.ts): se guarda limpia con las
  * mismas reglas que la Gerenta y sus habitaciones se revisan otra vez con ese dato.
  */
-import type { Activo, BotonRapido, ClaveRama, PeticionDueno, TipoActivo } from '../../shared/contrato';
+import type { Activo, BotonRapido, ClaveRama, MensajeVisible, PeticionDueno, TipoActivo } from '../../shared/contrato';
 import type { FilaNegocio } from '../tipos';
-import { confirmados, pendientes, type ClavePendiente, type Pendiente } from './reglas';
+import { claveDePeticion, confirmados, pendientes, type ClavePendiente, type Pendiente } from './reglas';
 
 export interface Presentacion {
   /** Una frase de quién es y qué hace, y la pregunta (o con qué se pone a trabajar). */
@@ -25,7 +25,8 @@ export interface Presentacion {
 /** Quién es y qué le puedes pedir, en una frase. */
 const QUIEN: Record<ClaveRama, string> = {
   marca: 'Soy Marca: me encargo de tu logo, tus colores y tus textos, y me puedes pedir cualquier cambio de tu imagen.',
-  redes: 'Soy Redes: reviso tus redes y te dejo lista tu primera semana de publicaciones; pídeme ideas o textos cuando quieras.',
+  // "Veo qué redes te convienen" (no "reviso tus redes"): vale también para quien no tiene ninguna.
+  redes: 'Soy Redes: veo qué redes te convienen y te dejo lista tu primera semana de publicaciones; pídeme ideas o textos cuando quieras.',
   visibilidad: 'Soy Visibilidad: veo que te encuentren en Google y en Google Maps, con buenas reseñas; pregúntame lo que quieras de eso.',
   infraestructura: 'Soy Infraestructura: me encargo de tu página, tu cotizador y tu liga para tus perfiles; pídeme cambios cuando quieras.',
   publicidad: 'Soy Publicidad: te preparo anuncios listos para cuando quieras lanzarlos, y nada se publica sin ti.',
@@ -84,7 +85,7 @@ function conQueTrabaja(rama: ClaveRama, negocio: FilaNegocio, activos: Activo[])
         ? `Con tu ${redes.length ? redes[0] : 'página'} ya tengo de dónde ver tu logo y tus colores: me pongo a trabajar.`
         : 'Con lo que me contaste me pongo a trabajar en tu imagen.';
     case 'redes':
-      return redes.length ? `Ya tengo tu ${lista(redes)}: me pongo a revisarl${redes.length > 1 ? 'os' : 'o'}.` : 'Me pongo a ver qué redes te convienen y a preparar tu primera semana.';
+      return redes.length ? `Ya tengo tu ${lista(redes)}: me pongo a revisarl${redes.length > 1 ? 'os' : 'o'}.` : 'Me pongo a trabajar en eso.';
     case 'visibilidad':
       return mapa
         ? 'Ya tengo tu ficha de Google Maps: me pongo a revisarla, con tus reseñas.'
@@ -110,6 +111,53 @@ export function presentacionDe(rama: ClaveRama, negocio: FilaNegocio, activos: A
   // Con el botón "Después" ya no hace falta decirlo en el texto.
   const pregunta = soloLaPregunta(p).replace(/\s*Si prefieres, lo vemos después\.?$/, '');
   return { texto: `${quien} ${pregunta}`, botones: [...p.botones, ...despues], pide: p.pide ?? null, clave: p.clave };
+}
+
+/** Lo que una pregunta de su revisora quiere saber y ya se sabe por otro lado (lo contestó escribiendo, p. ej.). */
+function yaSeSabe(q: MensajeVisible, negocio: FilaNegocio): boolean {
+  const p = negocio.perfil ?? {};
+  const notas = p.notas ?? {};
+  const valores = q.botones.map((b) => b.valor);
+  if (valores.some((v) => v.startsWith('marca_registrada_'))) return !!p.marcaRegistrada || Object.keys(notas).some((k) => /^marca.?registrada$|registro.?de.?marca/i.test(k));
+  if (valores.some((v) => v.startsWith('anuncios_'))) return !!notas.anuncios;
+  if (valores.some((v) => v.startsWith('telefonos_'))) return !!notas.telefonos;
+  return false;
+}
+
+/**
+ * La pregunta con botones que su revisora ya le dejó en su hilo y sigue sin contestar (con el llamado temprano revisa
+ * mientras el dueño todavía platica con la Gerenta). Cuenta como contestada si tocó uno de sus botones (o escribió
+ * justo su texto) o si ese dato ya se sabe; un "Lo dejo para después" de otra petición no la contesta. Las peticiones
+ * sin botones (una captura, un enlace) no cuentan aquí: son "cuando puedas" y no le quitan su pregunta a la
+ * presentación. null si no hay.
+ */
+export function preguntaAbierta(hilo: MensajeVisible[], negocio?: FilaNegocio): MensajeVisible | null {
+  let i = hilo.length - 1;
+  while (i >= 0 && !(hilo[i].autor === 'hormiga' && !hilo[i].presentacion && hilo[i].botones.length > 0)) i--;
+  if (i < 0) return null;
+  const q = hilo[i];
+  const valores = new Set(q.botones.map((b) => b.valor));
+  const textos = new Set(q.botones.map((b) => b.texto.trim().toLowerCase()));
+  const contestada = hilo.slice(i + 1).some((m) => m.autor === 'dueno' && ((!!m.boton && valores.has(m.boton)) || textos.has(m.texto.trim().toLowerCase())));
+  if (contestada || (negocio && yaSeSabe(q, negocio))) return null;
+  return q;
+}
+
+/**
+ * Su presentación viendo su hilo, para que nunca haya dos preguntas abiertas a la vez: si su revisora ya le dejó una
+ * pregunta con botones sin contestar, se presenta con ESA (sus botones y un "Después") en lugar de hacer otra. Si no,
+ * la de siempre.
+ */
+export function presentacionConSuHilo(rama: ClaveRama, negocio: FilaNegocio, activos: Activo[], hilo: MensajeVisible[]): Presentacion {
+  const abierta = preguntaAbierta(hilo, negocio);
+  if (!abierta) return presentacionDe(rama, negocio, activos);
+  const conDespues = abierta.botones.some((b) => /despu[eé]s/i.test(b.texto) || /(^|[:_])despues$/.test(b.valor));
+  return {
+    texto: `${QUIEN[rama]} ${abierta.texto.trim()}`,
+    botones: conDespues ? abierta.botones : [...abierta.botones, { valor: 'despues', texto: 'Después' }],
+    pide: abierta.pide ?? null,
+    clave: claveDePeticion(abierta.pide),
+  };
 }
 
 /**

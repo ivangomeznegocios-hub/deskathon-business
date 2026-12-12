@@ -137,7 +137,8 @@ const CLASE_ESTADO: Record<EstadoCamara, string> = {
 /** Insignia principal de una cámara: el semáforo cuando ya está revisada; si no, su estado. */
 export function InsigniaCamara({ camara, chica = false }: { camara: Pick<Camara, 'estado' | 'semaforo' | 'hormiga'>; chica?: boolean }) {
   if (camara.estado === 'semaforo' && camara.semaforo) return <InsigniaSemaforo semaforo={camara.semaforo} chica={chica} />;
-  const texto = camara.estado === 'listo' ? 'Listo' : TEXTO_ESTADO_CAMARA[camara.estado];
+  // Vuelta del dueño: lo que ya quedó se dice "Terminada", con su estrella (el contrato ya lo trae así).
+  const texto = TEXTO_ESTADO_CAMARA[camara.estado];
   return (
     <span
       className={`insignia insignia--${CLASE_ESTADO[camara.estado]}${chica ? ' insignia--chica' : ''}`}

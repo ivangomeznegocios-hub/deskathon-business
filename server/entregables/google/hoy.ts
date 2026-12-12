@@ -72,6 +72,12 @@ export function recomendacionesGoogle(ctx: ContextoConstruccion, busquedas: Busq
   const porNombre = busquedas.find((b) => b.porNombre);
   if (porNombre && porNombre.lugar == null) {
     recs.push('Quien ya te conoce no te encuentra por tu nombre: pon el enlace de tu ficha en tus redes y en tu WhatsApp.');
+  } else if (porNombre && porNombre.lugar != null && porNombre.lugar > 1) {
+    // Salir abajo del primero al buscar tu propio nombre se puede mejorar (punto 22: "siempre darle recomendaciones").
+    recs.push(`Al buscar tu nombre sales en el lugar ${porNombre.lugar}: con tu ficha completa y tu nombre en el título de tu página puedes salir primero.`);
+  }
+  if (porGiro && porGiro.lugar != null && porGiro.lugar > 3) {
+    recs.push(`Al buscar "${porGiro.consulta}" sales en el lugar ${porGiro.lugar}: usa esas mismas palabras en tu ficha y en tu página para subir.`);
   }
   if (porGiro && porGiro.lugar == null) {
     recs.push(

@@ -9,15 +9,17 @@
  *   --confirmar=si|no   qué contesta a "¿es tu negocio?" sobre lo que la Gerenta ENCONTRÓ en internet. Sin la
  *                    bandera: "sí" con la IA simulada y "no, es otro" con la IA de verdad, porque ahí lo que
  *                    encuentra son cuentas reales de otros negocios que se llaman igual que el de ejemplo.
+ *   --encargo[="Hazme un volante para el 10 de mayo"]   al llegar al resumen, le pide eso al primer "Trabajo
+ *                    personalizado" que aparezca y espera a que su solución quede lista (prueba el encargo).
  *
- * Protocolo de la vuelta del dueño (acuerdo A): la Gerenta enseña UNA lista; este dueño contesta cada renglón
- * sin despertarla (`turno: false`) —lo que viene `marcada` (leído en SU página) es "sí"; lo encontrado buscando,
- * según --confirmar— y luego toca "Continuar" (`boton: identidad_continuar`). Las tareas que le dejan las deja
- * "para después" (no hizo nada de verdad) y las presentaciones se contestan como cualquier pregunta.
+ * Protocolo de la vuelta del dueño (acuerdo A): la Gerenta enseña UNA lista; este dueño contesta sus renglones
+ * —lo que viene `marcada` (leído en SU página) es "sí"; lo encontrado buscando, según --confirmar— y toca
+ * "Continuar", todo en una llamada (`POST /api/negocios/:id/lista`, como la interfaz). Las tareas que le dejan las
+ * deja "para después" (no hizo nada de verdad) y las presentaciones se contestan como cualquier pregunta.
  *
  * Sale con código 0 si llegó al resumen; 1 si se quedó en el camino.
  */
-import { BOTON_CONTINUAR, type EstadoNegocio, type Evento, type MensajeVisible } from '../shared/contrato';
+import type { EstadoNegocio, Evento, MensajeVisible } from '../shared/contrato';
 
 const arg = (nombre: string, porDefecto = ''): string => {
   const hallado = process.argv.find((a) => a.startsWith(`--${nombre}=`));
@@ -32,6 +34,7 @@ const APROBAR = bandera('aprobar');
 const CALLADO = bandera('callado');
 const CONFIRMAR = arg('confirmar');
 const TOPE_MS = Number(arg('minutos', '12')) * 60_000;
+const ENCARGO = bandera('encargo') ? 'Hazme un volante para el 10 de mayo' : arg('encargo');
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const inicio = Date.now();
@@ -155,13 +158,15 @@ async function principal(): Promise<number> {
     const ultimoGerenta = estado.mensajes.filter((m) => m.hilo === 'gerenta').slice(-1)[0];
     if (lista && ultimoGerenta?.id === lista.id && !contestados.has(lista.id) && !estado.actividad.gerenta) {
       contestados.add(lista.id);
-      for (const t of lista.tarjetas.filter((x) => x.estado === 'pendiente')) {
-        const si = t.marcada === true || confirma;
-        await pedir(`/api/negocios/${id}/activos/${encodeURIComponent(t.activoId)}`, { confirmado: si ? 'si' : 'no', turno: false });
-        decir(`DUEÑO → ${si ? 'sí, es mío' : 'no, es otro'}: ${t.dato ? `${t.dato} ${t.titulo}` : t.url}${t.origen ? ` (${t.origen})` : ''}`);
-      }
-      await pedir(`/api/negocios/${id}/mensajes`, { hilo: 'gerenta', texto: 'Continuar', boton: BOTON_CONTINUAR });
-      decir('DUEÑO → Continuar');
+      const respuestas = lista.tarjetas
+        .filter((x) => x.estado === 'pendiente')
+        .map((t) => {
+          const si = t.marcada === true || confirma;
+          decir(`DUEÑO → ${si ? 'sí, es mío' : 'no, es otro'}: ${t.dato ? `${t.dato} ${t.titulo}` : t.url}${t.origen ? ` (${t.origen})` : ''}`);
+          return { activoId: t.activoId, confirmado: si ? 'si' : 'no' };
+        });
+      // Como la interfaz: los renglones tocados y el "Continuar" en una sola llamada (`POST …/lista`).
+      await pedir(`/api/negocios/${id}/lista`, { respuestas });
       await esperar(400);
       continue;
     }
@@ -222,7 +227,9 @@ async function principal(): Promise<number> {
       }
     }
 
-    const fin = estado.negocio.etapa === 'resumen' && estado.cierre != null;
+    // Con --aprobar, la etapa pasa sola a "resumen" cuando todo quedó. Sin --aprobar, las soluciones se quedan
+    // esperando su visto bueno (la etapa sigue en "trabajando"): basta con que llegue el resumen que pidió el dueño.
+    const fin = estado.cierre != null && (estado.negocio.etapa === 'resumen' || pidioResumen);
     const trabajoVivo = estado.camaras.some((c) => c.estado === 'por_revisar' || c.estado === 'revisando' || c.estado === 'construyendo') || Object.values(estado.actividad).some(Boolean);
     // Sin --aprobar, cuando ya no hay nada trabajando pedimos el resumen como lo haría el dueño.
     if (!fin && !APROBAR && !pidioResumen && estado.negocio.etapa === 'trabajando' && estado.camaras.length > 0 && !trabajoVivo && Date.now() - ultimoCambio > 6000) {
@@ -250,10 +257,53 @@ async function principal(): Promise<number> {
       console.log(`Tareas: ${tareas.length}${tareas.length ? ` (${tareas.map((t) => `${t.titulo}: ${t.estado}`).join(' · ')})` : ''}`);
       const publicada = estado.entregables.find((e) => e.publicadoUrl);
       if (publicada) console.log(`Publicado: ${BASE}${publicada.publicadoUrl}`);
+      const salas = estado.camaras.filter((c) => c.clave.endsWith('.personalizado'));
+      console.log(`Trabajo personalizado: ${salas.length ? salas.map((c) => c.hormiga).join(', ') : 'ninguno'}`);
       if (!fin) console.log('NO llegó al resumen dentro del tope.');
+      if (fin && ENCARGO) return (await probarEncargo(id, desde)) ? 0 : 1;
       return fin ? 0 : 1;
     }
     await esperar(1200);
+  }
+}
+
+/** Le pide algo al primer "Trabajo personalizado" y espera a que su solución quede lista (hasta 4 minutos). */
+async function probarEncargo(id: string, desdeAntes: number): Promise<boolean> {
+  const limite = Date.now() + 4 * 60_000;
+  let desde = desdeAntes;
+  let sala: EstadoNegocio['camaras'][number] | undefined;
+  for (;;) {
+    const estado = await pedir<EstadoNegocio>(`/api/negocios/${id}`);
+    sala = estado.camaras.find((c) => c.clave.endsWith('.personalizado') && c.estado === 'semaforo');
+    if (sala || Date.now() > limite) break;
+    await esperar(1500);
+  }
+  if (!sala) {
+    console.log('ENCARGO: no apareció ningún "Trabajo personalizado".');
+    return false;
+  }
+  console.log(`\n────────── Encargo (${sala.hormiga}) ──────────`);
+  await pedir(`/api/negocios/${id}/mensajes`, { hilo: sala.hormiga, texto: ENCARGO, camaraId: sala.id });
+  decir(`DUEÑO → ${sala.hormiga}: ${ENCARGO}`);
+  for (;;) {
+    const { eventos } = await pedir<{ eventos: Evento[] }>(`/api/negocios/${id}/eventos?desde=${desde}`);
+    for (const e of eventos) {
+      desde = e.id;
+      const linea = CALLADO ? null : contar(e);
+      if (linea) decir(linea);
+    }
+    const estado = await pedir<EstadoNegocio>(`/api/negocios/${id}`);
+    const camara = estado.camaras.find((c) => c.id === sala!.id);
+    const entregable = camara?.entregableId ? estado.entregables.find((e) => e.id === camara.entregableId) : undefined;
+    if (entregable && entregable.estado === 'listo' && entregable.version > 0) {
+      console.log(`ENCARGO listo: "${entregable.titulo}" · vista: ${entregable.vista.map((b) => b.tipo).join(',')} · tareas: ${(estado.tareas ?? []).filter((t) => t.camaraId === sala!.id).length}`);
+      return true;
+    }
+    if (Date.now() > limite) {
+      console.log(`ENCARGO: no quedó listo en 4 minutos (habitación ${camara?.estado ?? '—'}).`);
+      return false;
+    }
+    await esperar(1500);
   }
 }
 

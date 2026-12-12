@@ -11,6 +11,7 @@ import { crearMiniaturaMarca } from '../redes/imagenes';
 import { categoriaGoogleSugerida, datosBase, normalizar, ofertaBreve } from '../redes/negocio';
 import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 import { busquedasGuardadas } from '../../hormigas/respuestas';
+import { dibujarBusquedas } from './dibujos';
 import { comoTeVeGoogleHoy, lugarTexto } from './hoy';
 
 const EsquemaBusquedas = z.object({
@@ -198,13 +199,17 @@ Ficha de Google: ${tieneFichaPropia(ctx) ? 'tiene una confirmada como suya.' : '
     '',
   ].join('\n');
 
-  const [archivo, miniatura] = await Promise.all([
+  const guardadas = busquedasGuardadas(ctx.lecturas as Record<string, unknown>);
+  const [archivo, miniatura, imagen] = await Promise.all([
     guardarArchivoTexto(ctx, 'busquedas-objetivo.txt', txt),
     crearMiniaturaMarca(ctx, 'miniatura-busquedas.png', 'Google', `${dato.busquedas.length} búsquedas clave`),
+    dibujarBusquedas(ctx, guardadas),
   ]);
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Lo visual primero: cómo te encuentran hoy, búsqueda por búsqueda (solo si hoy se buscó de verdad).
+  if (imagen) vista.push({ tipo: 'imagen', titulo: 'Así te encuentran hoy en Google', url: imagen.url, alt: guardadas.slice(0, 3).map((b) => `Al buscar "${b.consulta}": ${lugarTexto(b)}`).join('. '), fondo: 'claro' });
   // Punto 22: primero dónde sale hoy en cada búsqueda de prueba, con fecha y fuente.
   vista.push(...comoTeVeGoogleHoy(ctx, { para: 'busquedas', sinResponder: false }));
   if (!base.tieneNombre) {

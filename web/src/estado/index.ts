@@ -3,9 +3,13 @@
  *
  *   const estado = useEstado();            // foto viva del negocio (o null antes de empezar)
  *   const sesion = useSesion();            // 'inicio' | 'cargando' | 'activo' + error
- *   const vista  = useVista();             // qué está abierto, modo tranquilo, borradores
+ *   const vista  = useVista();             // qué está abierto, borradores
  *   acciones.empezar(frase, enlaces)       // crea el negocio y arranca todo
- *   acciones.enviarMensaje('marca', 'más rosa')
+ *   acciones.enviarMensaje('marca', 'más rosa', { boton?, camaraId? })
+ *   acciones.continuarLista([{ activoId, confirmado }])   // la lista de la Gerenta + "Continuar", en una llamada
+ *   acciones.finalizarCamara(camaraId)     // "Dar por terminada"
+ *   acciones.tarea(tareaId, 'hecha' | 'descartada' | 'despues', respuesta?)
+ *   acciones.programarRevision('2026-12-26' | null)
  *   alEvento((ev) => …)                    // cada evento crudo (para animaciones)
  *   urlPropia('/f/abc/logo.png')           // dirección completa de una ruta propia
  *
@@ -13,7 +17,6 @@
  */
 import { strToU8, zipSync } from 'fflate';
 import { useSyncExternalStore } from 'react';
-import { BOTON_CONTINUAR } from '../../../shared/contrato';
 import type {
   AccionCamara,
   AccionEntregable,
@@ -267,12 +270,15 @@ export const acciones = {
    */
   async continuarLista(respuestas: { activoId: string; confirmado: 'si' | 'no' }[]): Promise<boolean> {
     try {
-      for (const r of respuestas) await cliente.confirmarActivo(id(), r.activoId, r.confirmado, { turno: false });
+      // Una sola llamada: los renglones tocados y el "Continuar" (antes eran una por renglón).
+      const { mensaje } = await cliente.continuarLista(id(), respuestas);
+      const actual = almacenEstado.leer();
+      if (mensaje && actual && !actual.mensajes.some((m) => m.id === mensaje.id)) almacenEstado.poner({ ...actual, mensajes: [...actual.mensajes, mensaje] });
+      return true;
     } catch (e) {
       almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
       return false;
     }
-    return acciones.enviarMensaje('gerenta', 'Continuar', { boton: BOTON_CONTINUAR });
   },
 
   /** Sube una foto, captura o archivo. Devuelve su referencia o null si falló. */

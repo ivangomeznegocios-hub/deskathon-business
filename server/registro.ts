@@ -10,6 +10,7 @@
  * Dueño: coordinador.
  */
 import type { Activo, BotonRapido, ClaveRama, PeticionDueno, TipoEntregable } from '../shared/contrato';
+import { ganchos } from './nucleo';
 import { FALLAS, conectar, manejarConstruir, manejarRevisar } from './orquesta';
 import { constructoraProvisional, platicaProvisional, revisoraProvisional } from './provisional';
 import type { Constructora, FilaNegocio, ManejadorTrabajo, Platica, Revisora } from './tipos';
@@ -38,10 +39,11 @@ async function traer<T>(nombre: string, importar: () => Promise<T>): Promise<T |
 
 async function cargar(): Promise<void> {
   if (process.env.PIEZAS === 'provisionales') return;
-  const [hormigas, platica, presentacion, marca, redes, google, landing, publicidad] = await Promise.all([
+  const [hormigas, platica, presentacion, encargo, marca, redes, google, landing, publicidad] = await Promise.all([
     traer('hormigas', () => import('./hormigas')),
     traer('platica', () => import('./platica')),
     traer('presentacion', () => import('./platica/presentacion')),
+    traer('encargo', () => import('./platica/encargo')),
     traer('marca', () => import('./entregables/marca')),
     traer('redes', () => import('./entregables/redes')),
     traer('google', () => import('./entregables/google')),
@@ -52,7 +54,9 @@ async function cargar(): Promise<void> {
   piezas.platica = platica?.platica ?? {};
   const presentador = (presentacion as { presentacionDe?: unknown } | null)?.presentacionDe;
   piezas.presentacionDe = typeof presentador === 'function' ? (presentador as Presentador) : null;
-  piezas.constructoras = [marca?.CONSTRUCTORAS_MARCA, redes?.CONSTRUCTORAS_REDES, google?.CONSTRUCTORAS_GOOGLE, landing?.CONSTRUCTORAS_LANDING, publicidad?.CONSTRUCTORAS_PUBLICIDAD].filter(
+  // El trabajo personalizado (`encargo`) lo construye la plática (carril B3).
+  const deLaPlatica = (encargo as { CONSTRUCTORAS_PLATICA?: Mapa } | null)?.CONSTRUCTORAS_PLATICA;
+  piezas.constructoras = [marca?.CONSTRUCTORAS_MARCA, redes?.CONSTRUCTORAS_REDES, google?.CONSTRUCTORAS_GOOGLE, landing?.CONSTRUCTORAS_LANDING, publicidad?.CONSTRUCTORAS_PUBLICIDAD, deLaPlatica].filter(
     (m): m is Mapa => !!m,
   );
 }
@@ -93,6 +97,7 @@ export function estadoDelRegistro() {
     'recomendacion_redes', 'semana1', 'perfiles_redes', 'usuario_sugerido', 'historias_guiones',
     'ficha_google', 'tabla_correcciones', 'respuestas_resenas', 'qr_resenas', 'busquedas_objetivo', 'texto_asistentes',
     'landing', 'liga_unica', 'dominios', 'anuncios',
+    'anuncios_meta', 'anuncios_google', 'seo_pagina', 'comparativa_competencia', 'encargo',
   ];
   const ramas: ClaveRama[] = ['marca', 'redes', 'visibilidad', 'publicidad', 'infraestructura'];
   return {
@@ -110,6 +115,9 @@ conectar({
   inspeccionar: (e) => platicaVigente().inspeccionar(e),
   presentacionDe: (rama, negocio, activos) => piezas.presentacionDe?.(rama, negocio, activos) ?? null,
 });
+
+// El trabajo personalizado solo se abre si hay quién lo construya (con IA real no hay constructoras de respaldo).
+ganchos.puedeConstruir = (tipo) => !!constructoraDe(tipo);
 
 /** Todo trabajo espera a que las piezas estén cargadas (en Vercel cada trabajo puede caer en un proceso nuevo). */
 const listo =

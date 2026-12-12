@@ -917,3 +917,23 @@ export async function crearFotoPerfilMarca(ctx: ContextoConstruccion, nombreArch
     origen: 'generado',
   });
 }
+
+/* ═══════════════════════════ Dibujos propios de otras soluciones ═══════════════════════════ */
+
+/** Nodo de dibujo (como un `div` con su estilo). Todo `div` con más de un hijo debe llevar `display: 'flex'`. */
+export const nodo = h;
+export type { NodoSatori };
+
+/**
+ * Dibuja un árbol de nodos como PNG con las letras que se pidan (las del proyecto, nada remoto). Lo usan las
+ * soluciones de Google (cómo te ve Google) y de competencia (marcador). Lanza si algo falla: quien llama sigue sin imagen.
+ */
+export async function dibujarPng(arbol: NodoSatori, ancho: number, alto: number, familias: string[] = ['Plus Jakarta Sans']): Promise<Uint8Array> {
+  const fonts: { name: string; data: ArrayBuffer; weight: 400 | 700; style: 'normal' }[] = [];
+  for (const fam of [...new Set([...familias, 'Plus Jakarta Sans'])]) {
+    fonts.push({ name: fam, data: cargarFuenteBuffer(fam, 400).data, weight: 400, style: 'normal' });
+    fonts.push({ name: fam, data: cargarFuenteBuffer(fam, 700).data, weight: 700, style: 'normal' });
+  }
+  const svg = await satori(arbol as never, { width: ancho, height: alto, fonts });
+  return svgAPngSeguro(svg, ancho);
+}

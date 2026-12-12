@@ -185,7 +185,7 @@
 }
 .acciones__principales {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
 }
 .acciones__principales--columna {
@@ -611,4 +611,336 @@
   padding-left: 10px;
   border-left: 3px solid var(--borde);
   font-size: 15px;
+}
+/* ───────────── Trabajo personalizado (A4): la hormiguita pregunta en qué se pone a trabajar ───────────── */
+.encargo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: aparecer-suave 240ms ease-out;
+}
+.encargo__cabeza {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 10%, var(--tarjeta));
+  border: 2px solid color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 35%, transparent);
+}
+.encargo__retrato {
+  flex: none;
+  display: grid;
+  place-items: center;
+  transform-origin: 50% 90%;
+  animation: encargo-saluda 2.6s ease-in-out infinite;
+}
+@keyframes encargo-saluda {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  40% {
+    transform: translateY(-3px) rotate(-5deg);
+  }
+  60% {
+    transform: translateY(-3px) rotate(5deg);
+  }
+}
+.encargo__titulo {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-weight: var(--peso-titulo);
+  font-size: 19px;
+  line-height: 1.2;
+  color: var(--texto);
+}
+.encargo__texto {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--texto-2);
+}
+.encargo__ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.encargo__idea {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px 8px 9px;
+  border: 1.5px dashed color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 60%, var(--borde));
+  border-radius: 999px;
+  background: var(--tarjeta);
+  color: var(--texto);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.2;
+  text-align: left;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion),
+    transform 120ms ease;
+}
+.encargo__idea:hover {
+  border-style: solid;
+  background: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 10%, white);
+}
+.encargo__idea:active {
+  transform: scale(0.97);
+}
+.encargo__mas {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 72%, black);
+  color: #fff;
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 1;
+}
+.encargo__pedido {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--fondo-suave);
+  border-left: 4px solid var(--color-hormiga, var(--gerenta));
+}
+.encargo__pedido figcaption {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.encargo__pedido blockquote {
+  margin: 4px 0 0;
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--texto);
+  overflow-wrap: anywhere;
+}
+
+/* Habitación que espera que le pidas algo (lo mismo que el "+ Pídeme algo" del hormiguero). */
+.camara__senal--pideme {
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 22px;
+}
+/* Tarea que pide un dato (precios, horario…): caja de varios renglones. */
+.tarea__campo {
+  min-height: 84px;
+  resize: vertical;
+}
+
+/* Insignia "+ Pídeme algo" del Trabajo personalizado (encabezado de su ficha). */
+.insignia--pideme {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+  font-weight: 800;
+}
+
+/* "Cambiar" en una tarea ya decidida: más área para el dedo sin mover el renglón. */
+.tarea .enlace-suave {
+  margin: -8px 0 -8px 4px;
+  padding: 8px 6px;
+}
+
+/* Encabezado corto: "¿Te gusta?" junto al semáforo, en un renglón. */
+.insignia--gusta {
+  background: #fef3c7;
+  color: #78350f;
+  border-color: #fcd34d;
+  font-weight: 800;
+}
+/* "También resuelve:" en un renglón de etiquetas, sin recuadro (antes dos renglones de texto). */
+.ficha__compartida {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+}
+.ficha__compartida-texto {
+  color: var(--texto-2);
+  font-weight: 600;
+}
+.ficha__compartida-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 12%, var(--tarjeta));
+  color: var(--texto);
+  font-weight: 700;
+}
+
+/* Chispitas de la estrella al terminar una habitación: salen una vez, en ocho direcciones. */
+.terminada__estrella {
+  position: relative;
+}
+.terminada__chispa {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  background: #f59e0b;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  opacity: 0;
+  pointer-events: none;
+  animation: chispa 900ms cubic-bezier(0.2, 0.7, 0.3, 1) calc(var(--i) * 30ms + 120ms) 1 both;
+}
+.terminada__chispa:nth-child(odd) {
+  background: #ec4899;
+}
+.terminada__chispa:nth-child(3n) {
+  background: #22c55e;
+}
+@keyframes chispa {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--angulo)) translateY(0) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--angulo)) translateY(-46px) scale(1.1) rotate(90deg);
+  }
+}
+
+/* "Ya te las mandé por la plática" bajo "Subir fotos" (tarea de fotos). */
+.tarea__ya {
+  align-self: flex-start;
+  margin-top: 0;
+  padding: 8px 2px;
+  font-size: 14px;
+}
+
+/* Al cambiar de paso, el nuevo entra deslizándose del lado hacia donde vas. */
+.paso-ficha--adelante {
+  animation: paso-adelante 280ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.paso-ficha--atras {
+  animation: paso-atras 280ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes paso-adelante {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes paso-atras {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A4 · La línea de la versión va arriba de la propuesta: que se note, sin gritar, que tomó en cuenta lo que pediste. */
+.ficha__version:not(.ficha__version--igual) {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--fondo-suave);
+  color: var(--texto);
+  font-weight: 600;
+}
+
+/* A4 · El paso recibe el foco cuando cambia solo (tras "Hazlo de nuevo"): con teclado se marca; con el dedo, no. */
+.paso-ficha:focus:not(:focus-visible) {
+  outline: none;
+}
+.paso-ficha:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 60%, transparent);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+/* A4 · "Con esta, Marca terminó todas sus habitaciones" + "Pídele algo más" dentro de "¡Terminada!". */
+.terminada__todas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 10px 0 0;
+  color: #78350f;
+  font-size: 15px;
+  font-weight: 700;
+}
+.terminada__mas {
+  background: #fff;
+  border-color: #f5b70a;
+  color: #78350f;
+}
+
+/* A4 · "Verla(s)" / "Ir a elegir" en el paso 3: llevan al paso 2. Área de toque más grande sin mover el renglón. */
+.acciones__ir {
+  padding: 12px 6px;
+  margin: -12px -6px;
+}
+/* A4 · La miniatura de una captura se abre en grande ahí mismo (con su lupita, más chica).*/
+.evidencia__miniatura .ampliable {
+  height: 100%;
+}
+.evidencia__miniatura .ampliable__lupa {
+  right: 4px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+}
+/* A4 · La propuesta terminó mientras leías otro paso: su pestaña lo avisa ("¡Lista!") hasta que la abras. */
+.pasos-ficha__paso--nueva {
+  position: relative;
+  border-color: #16a34a;
+  background: #ecfdf3;
+  color: #166534;
+  animation: paso-nuevo 1.6s ease-in-out infinite;
+}
+.pasos-ficha__nueva {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+}
+@keyframes paso-nuevo {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(22 163 74 / 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgb(22 163 74 / 0);
+  }
+}
+/* A4 · "Sigue: …" en el aviso de terminada: la siguiente habitación que esa hormiguita tiene para ti. */
+.terminada__sigue {
+  margin: 8px 0 0;
 }

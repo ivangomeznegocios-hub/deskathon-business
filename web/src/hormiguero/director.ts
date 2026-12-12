@@ -9,6 +9,8 @@
  */
 import type { Camara, ClaveHormiga, ClaveRama, EstadoNegocio } from '../../../shared/contrato';
 import { RAMAS } from '../../../shared/contrato';
+import { esAlTerminar } from '../../../shared/catalogo';
+import { tareasPendientes } from '../../../shared/reglas';
 import type { Vista } from '../estado';
 import { esquinas, halo, pintarCamara, pintarCielo, pintarPozo, pintarRama, rect, spriteHormiga, type Ctx } from './dibujo';
 import type { CamaraUbicada, Mapa, RamaUbicada } from './escenario';
@@ -89,10 +91,12 @@ interface Particula {
 }
 
 interface Pop {
-  texto: 'fum' | 'pum';
+  texto: 'fum' | 'pum' | 'listo';
   x: number;
   y: number;
   desde: number;
+  /** Cuánto dura a la vista (ms). */
+  dura: number;
 }
 
 export interface GloboVisible {
@@ -235,6 +239,14 @@ export class Director {
         }
       }
     }
+    if (!primera && previo) {
+      for (const clave of RAMAS) {
+        const suyas = estado.camaras.filter((c) => c.hormiga === clave && !esAlTerminar(c.clave));
+        if (!suyas.length || !suyas.every((c) => c.estado === 'listo')) continue;
+        if (suyas.every((c) => this.camarasPrevias.get(c.id)?.estado === 'listo')) continue;
+        this.terminoTodo(clave, ahora);
+      }
+    }
     this.camarasPrevias = new Map(estado.camaras.map((c) => [c.id, c]));
 
     // Ubicar o reubicar a cada quien.
@@ -337,8 +349,13 @@ export class Director {
       const u = mapa.camaras.get(c.id) as CamaraUbicada;
       return { x: u.puesto.x, y: u.piso, dir: u.puesto.dir, accion, globo, camaraId: c.id };
     };
+    // A4 · Si te necesita, eso va primero. Sin globito sobre la habitación: ya trae su "?" grande.
     const necesita = suyas.find((c) => c.necesita && c.estado !== 'omitido' && c.estado !== 'listo');
-    if (necesita && mapa.camaras.has(necesita.id)) return en(necesita, 'esperar', '¿Me ayudas?');
+    if (necesita && mapa.camaras.has(necesita.id)) return en(necesita, 'esperar', null);
+    const tarea = suyas.find((c) => c.estado !== 'esperando_visto_bueno' && c.estado !== 'construyendo' && tareasPendientes(c, estado.tareas ?? []).length > 0);
+    if (tarea && mapa.camaras.has(tarea.id)) return en(tarea, 'esperar', null);
+    // Te hizo una pregunta en su plática (p. ej. la de su presentación): te espera en su nido.
+    if (estado.hormigas.find((x) => x.clave === clave)?.estado === 'te_necesita') return { ...nido, accion: 'esperar', globo: '¿Me ayudas?', camaraId: null };
     const trabajando = suyas.filter((c) => c.estado === 'revisando' || c.estado === 'construyendo');
     // A4 · Trabajo en bucle: si revisa o construye varias a la vez, camina de una a otra (nunca salta).
     const enMapa = trabajando.filter((c) => mapa.camaras.has(c.id));
@@ -537,9 +554,28 @@ export class Director {
 
   /* ───────────── Partículas ───────────── */
 
-  private pop(texto: 'fum' | 'pum', x: number, y: number, ahora: number): void {
+  private pop(texto: Pop['texto'], x: number, y: number, ahora: number, dura = 900): void {
     if (this.tranquilo) return;
-    this.pops.push({ texto, x, y, desde: ahora });
+    this.pops.push({ texto, x, y, desde: ahora, dura });
+  }
+
+  /**
+   * A4 · Una hormiguita terminó TODAS sus habitaciones (cada una con su estrella): confeti en cada habitación de
+   * su túnel, "¡listo!" sobre su nido y ella festeja un rato. Se nota de lejos que ese departamento quedó.
+   */
+  private terminoTodo(clave: ClaveRama, ahora: number): void {
+    const mapa = this.mapa;
+    const rama = this.rama(clave);
+    if (!mapa || !rama || this.tranquilo) return;
+    for (const u of mapa.camaras.values()) {
+      if (u.hormiga !== clave) continue;
+      this.confeti(u.sala.x + u.sala.w / 2, u.sala.y + 6, ahora);
+      this.destellos(u.sala.x + u.sala.w / 2, u.sala.y + u.sala.h / 2, '#F5B70A');
+    }
+    this.pop('listo', rama.nido.x + rama.nido.w / 2, rama.nido.y - 8, ahora, 2200);
+    const a = this.actores.get(clave);
+    const ex = this.excavaciones.get(clave);
+    if (a && ex?.fase === 'lista') a.especial = { accion: 'celebrar', desde: ahora, hasta: ahora + 2600 };
   }
 
   private humo(x: number, y: number): void {
@@ -631,7 +667,7 @@ export class Director {
       p.y += p.vy * dt;
     }
     this.particulas = this.particulas.filter((p) => p.vida < p.max).slice(-160);
-    this.pops = this.pops.filter((p) => ahora - p.desde < 900);
+    this.pops = this.pops.filter((p) => ahora - p.desde < p.dura);
   }
 
   /* ───────────── Globitos (capa HTML) ───────────── */
@@ -985,9 +1021,9 @@ export class Director {
   }
 
   private pintarPop(ctx: Ctx, p: Pop, ahora: number): void {
-    const t = (ahora - p.desde) / 900;
+    const t = (ahora - p.desde) / p.dura;
     const y = Math.round(p.y - t * 8);
-    const filas = p.texto === 'fum' ? TEXTO_FUM : TEXTO_PUM;
+    const filas = p.texto === 'fum' ? TEXTO_FUM : p.texto === 'listo' ? TEXTO_LISTO : TEXTO_PUM;
     const ancho = filas[0].length * 2;
     const x0 = Math.round(p.x - ancho / 2);
     // Contorno oscuro + relleno blanco, a 2× para que se lea.
@@ -1024,4 +1060,5 @@ export class Director {
 // "¡FUM!" y "¡PUM!" en letras pixel (3×5).
 const TEXTO_FUM = ['X.XXX.X.X.X...X.X', '..X...X.X.XX.XX.X', 'X.XX..X.X.X.X.X.X', 'X.X...X.X.X...X..', 'X.X...XXX.X...X.X'];
 const TEXTO_PUM = ['X.XXX.X.X.X...X.X', '..X.X.X.X.XX.XX.X', 'X.XXX.X.X.X.X.X.X', 'X.X...X.X.X...X..', 'X.X...XXX.X...X.X'];
+const TEXTO_LISTO = ['X.X...X.XXX.XXX.XXX.X', '..X...X.X....X..X.X.X', 'X.X...X.XXX..X..X.X.X', 'X.X...X...X..X..X.X..', 'X.XXX.X.XXX..X..XXX.X'];
 

@@ -141,4 +141,34 @@ describe('demostración · apertura corta, presentaciones, tareas y dar por term
     await cliente.programarRevision('demo', '2026-12-26');
     expect((await cliente.leerEstado('demo')).negocio.proximaRevision).toBe('2026-12-26');
   });
+
+  it('al terminar el túnel de Marca aparece su "Trabajo personalizado" y lo que le pide se construye ahí', async () => {
+    // Aprueba todo lo de Marca en cuanto está listo.
+    let e = await hasta((x) => x.camaras.filter((c) => c.hormiga === 'marca').every((c) => c.estado !== 'por_revisar' && c.estado !== 'revisando' && c.estado !== 'construyendo' && (c.estado !== 'semaforo' || !c.entregableId)) && x.entregables.some((s) => s.hormiga === 'marca'));
+    for (const s of e.entregables.filter((x) => x.hormiga === 'marca' && x.estado === 'listo')) await cliente.accionEntregable('demo', s.id, { accion: 'me_gusta' });
+    // Lo que todavía espera solución (si queda) se da por terminado.
+    e = await cliente.leerEstado('demo');
+    for (const c of e.camaras.filter((x) => x.hormiga === 'marca' && x.clave !== 'marca.personalizado' && x.estado !== 'listo' && x.estado !== 'omitido' && x.estado !== 'construyendo')) await cliente.accionCamara('demo', c.id, { accion: 'finalizar' });
+    e = await hasta((x) => x.camaras.some((c) => c.clave === 'marca.personalizado'));
+    const sala = e.camaras.find((c) => c.clave === 'marca.personalizado')!;
+    expect(sala).toMatchObject({ titulo: 'Trabajo personalizado', estado: 'semaforo' });
+    expect(ultimoDe(e, 'marca')).toMatchObject({ camaraId: sala.id, texto: expect.stringContaining('¿En qué me pongo a trabajar ahora?') });
+
+    await cliente.enviarMensaje('demo', { hilo: 'marca', texto: 'Hazme un volante para el 10 de mayo', camaraId: sala.id });
+    e = await hasta((x) => x.camaras.find((c) => c.id === sala.id)?.estado === 'esperando_visto_bueno');
+    const encargo = e.entregables.find((s) => s.tipo === 'encargo')!;
+    expect(encargo).toMatchObject({ camaraId: sala.id, hormiga: 'marca' });
+    expect(JSON.stringify(encargo.vista)).toContain('Hazme un volante para el 10 de mayo');
+  });
+
+  it('Publicidad activada a mano: se presenta y arma sus anuncios en tres habitaciones', async () => {
+    await cliente.activarHormiga('demo', 'publicidad');
+    let e = await hasta((x) => x.camaras.filter((c) => c.hormiga === 'publicidad').length === 3);
+    expect(presentacionDe(e, 'publicidad')?.presentacion).toBe(true);
+    expect(e.camaras.filter((c) => c.hormiga === 'publicidad').map((c) => c.clave)).toEqual(['publicidad.anuncios', 'publicidad.meta', 'publicidad.google']);
+    e = await hasta((x) => ['anuncios_meta', 'anuncios_google'].every((t) => x.entregables.some((s) => s.tipo === t && s.estado === 'listo')));
+    expect(e.entregables.find((s) => s.tipo === 'anuncios_meta')).toMatchObject({ hormiga: 'publicidad', salidas: { conectar: 'pronto' } });
+    // La de solo revisión no construye nada.
+    expect(e.camaras.find((c) => c.clave === 'publicidad.anuncios')?.entregableId).toBeNull();
+  });
 });

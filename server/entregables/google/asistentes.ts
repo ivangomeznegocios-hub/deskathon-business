@@ -9,11 +9,11 @@
  * preguntas frecuentes para su página, descripción para sus perfiles y texto para su ficha de Google.
  */
 import { z } from 'zod';
-import type { BloqueVista } from '../../../shared/contrato';
+import type { ArchivoRef, BloqueVista } from '../../../shared/contrato';
 import { FUENTE_PRUEBA_ASISTENTE, leerPruebaAsistente, type PruebaAsistenteLeida } from '../../hormigas/respuestas';
 import type { Constructora, ContextoConstruccion, TareaNueva } from '../../tipos';
-import { REGLAS_COMUNES_F, construirResumenDatos, enlaceWhatsapp, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
-import { crearMiniaturaMarca } from '../redes/imagenes';
+import { REGLAS_COMUNES_F, construirResumenDatos, enlaceWhatsapp, paletaSegura, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
+import { crearMiniaturaMarca, dibujarPng, nodo } from '../redes/imagenes';
 import { type DatosBase, datosBase, telefonoDelDueno, telefonosLeidos, yaDiceConQuien } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
 
@@ -183,6 +183,24 @@ function construirSimulado(ctx: ContextoConstruccion, d: DatosContacto): DatoAsi
   return { resumenNegocio: resumen, descripcionCorta: conContacto.length <= 150 ? conContacto : corta, preguntasFrecuentes: preguntas };
 }
 
+/**
+ * Las preguntas frecuentes de este negocio para su página (visibilidad.seo las reusa): las que ya dejó "Apareces en
+ * asistentes de IA" si existen (así el dueño las pega una sola vez), si no, las de respaldo, hechas solo con datos
+ * confirmados.
+ */
+export function preguntasFrecuentesDe(ctx: ContextoConstruccion): { pregunta: string; respuesta: string }[] {
+  const hecho = ctx.otros.find((o) => o.tipo === 'texto_asistentes')?.contenido as { preguntasFrecuentes?: { pregunta?: unknown; respuesta?: unknown }[] } | undefined;
+  const ya = (hecho?.preguntasFrecuentes ?? [])
+    .filter((p): p is { pregunta: string; respuesta: string } => typeof p.pregunta === 'string' && typeof p.respuesta === 'string' && p.pregunta.length > 5 && p.respuesta.length > 10);
+  if (ya.length >= 3) return ya.slice(0, 6);
+  return construirSimulado(ctx, datosContacto(ctx)).preguntasFrecuentes;
+}
+
+/** Cómo pedirle, en una frase de "nosotros" ("Escríbenos por WhatsApp o llámanos al …"). */
+export function contactoEnUnaFrase(ctx: ContextoConstruccion): string {
+  return frasesContacto(datosContacto(ctx)).primera;
+}
+
 /** El texto de la ficha de Google no lleva teléfonos ni enlaces (Google no los acepta en la descripción). */
 export function textoParaFicha(resumen: string): string {
   return resumen
@@ -202,6 +220,86 @@ export function pruebaDelDia(ctx: ContextoConstruccion): PruebaAsistenteLeida | 
     }
   }
   return null;
+}
+
+/** Para dibujar: sin formato de texto del asistente y cortado en palabra con "…" (es una cita, se nota que sigue). */
+function citaParaDibujo(t: string, max: number): string {
+  const s = t.replace(/\*\*|__|#+\s|`/g, '').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const corte = s.slice(0, max);
+  const espacio = corte.lastIndexOf(' ');
+  return `${(espacio > max * 0.6 ? corte.slice(0, espacio) : corte).replace(/[\s,;:.\-–—]+$/, '')}…`;
+}
+
+/**
+ * La prueba del día como conversación (punto 21: "que se note"): lo que le preguntamos, lo que contestó, si te mencionó
+ * y los 3 textos que lo cambian. Solo con lo que de verdad contestó. null si no se pudo dibujar.
+ */
+async function dibujarPrueba(ctx: ContextoConstruccion, p: PruebaAsistenteLeida): Promise<ArchivoRef | null> {
+  try {
+    const col = paletaSegura(ctx.kit);
+    // Letra grande y pocas palabras: en el celular la imagen se ve a un tercio de su tamaño (A4, 02:16).
+    const ancho = 1080;
+    const pregunta = citaParaDibujo(p.pregunta, 100);
+    const respuesta = citaParaDibujo(p.respuesta, 190);
+    const renglonesP = Math.ceil(pregunta.length / 34);
+    const renglonesR = Math.ceil(respuesta.length / 48);
+    const alto = 250 + (renglonesP * 54 + 64 + 28) + (renglonesR * 44 + 64 + 28) + 100 + 300;
+    const burbuja = (texto: string, deNosotros: boolean) =>
+      nodo(
+        'div',
+        { display: 'flex', justifyContent: deNosotros ? 'flex-end' : 'flex-start', marginBottom: '28px' },
+        nodo(
+          'div',
+          {
+            display: 'flex',
+            maxWidth: deNosotros ? '860px' : '968px',
+            padding: '30px 34px',
+            borderRadius: deNosotros ? '36px 36px 10px 36px' : '36px 36px 36px 10px',
+            backgroundColor: deNosotros ? col.primario : '#FFFFFF',
+            color: deNosotros ? '#FFFFFF' : '#2A2A30',
+            fontSize: deNosotros ? '40px' : '32px',
+            fontWeight: deNosotros ? 700 : 400,
+            lineHeight: 1.35,
+            border: deNosotros ? 'none' : '3px solid #E7E2F3',
+          },
+          texto,
+        ),
+      );
+    const paso = (n: number, texto: string) =>
+      nodo(
+        'div',
+        { display: 'flex', alignItems: 'center', gap: '20px', marginTop: '18px' },
+        nodo('div', { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '62px', height: '62px', borderRadius: '999px', backgroundColor: col.primario, color: '#FFFFFF', fontSize: '34px', fontWeight: 700, flexShrink: 0 }, String(n)),
+        nodo('div', { display: 'flex', fontSize: '36px', color: '#2A2A30' }, texto),
+      );
+    const arbol = nodo(
+      'div',
+      { width: `${ancho}px`, height: `${alto}px`, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', padding: '52px 56px', backgroundColor: '#F6F4FB', fontFamily: 'Plus Jakarta Sans' },
+      nodo('div', { display: 'flex', fontSize: '60px', fontWeight: 700, color: '#2A2A30' }, 'La prueba de hoy'),
+      nodo('div', { display: 'flex', fontSize: '32px', color: '#6B6B73', marginTop: '6px', marginBottom: '36px' }, `Le preguntamos a un asistente de IA · ${p.fecha.replace(/ de \d{4}$/, '')}`),
+      burbuja(pregunta, true),
+      burbuja(respuesta, false),
+      nodo(
+        'div',
+        { display: 'flex', marginBottom: '30px' },
+        nodo(
+          'div',
+          { display: 'flex', padding: '14px 30px', borderRadius: '999px', fontSize: '38px', fontWeight: 700, backgroundColor: p.menciona ? '#E6F4EA' : '#FDECEA', color: p.menciona ? '#137333' : '#B3261E' },
+          p.menciona ? '¡Te mencionó!' : 'Todavía no te menciona',
+        ),
+      ),
+      nodo('div', { display: 'flex', fontSize: '36px', fontWeight: 700, color: '#2A2A30' }, p.menciona ? 'Para que te siga recomendando:' : 'Con 3 textos te empieza a conocer:'),
+      paso(1, 'Preguntas en tu página'),
+      paso(2, 'Tu descripción en tus perfiles'),
+      paso(3, 'El texto de tu ficha de Google'),
+    );
+    const bytes = await dibujarPng(arbol, ancho, alto);
+    return await ctx.archivos.guardar({ nombre: 'prueba-asistente.png', mime: 'image/png', bytes, origen: 'generado' });
+  } catch (e) {
+    ctx.bitacora('texto_asistentes: no se pudo dibujar la prueba', e instanceof Error ? e.message : String(e));
+    return null;
+  }
 }
 
 /** Quita respuestas de la IA que traigan datos que nadie confirmó (precios, horas, teléfonos). */
@@ -289,10 +387,14 @@ ${REGLAS_COMUNES_F}`;
   const prueba = pruebaDelDia(ctx);
   const ficha = textoParaFicha(dato.resumenNegocio);
   const tieneFicha = Boolean(ctx.lecturas.google) || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si');
-  const miniatura = await crearMiniaturaMarca(ctx, 'miniatura-asistentes.png', 'Asistentes de IA', 'Texto y preguntas');
+  const [miniatura, imagenPrueba] = await Promise.all([crearMiniaturaMarca(ctx, 'miniatura-asistentes.png', 'Asistentes de IA', 'Texto y preguntas'), prueba ? dibujarPrueba(ctx, prueba) : Promise.resolve(null)]);
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Lo visual primero (punto 21: "que se note"): la conversación de la prueba de hoy.
+  if (prueba && imagenPrueba) {
+    vista.push({ tipo: 'imagen', titulo: `La prueba de hoy (${prueba.fecha})`, url: imagenPrueba.url, alt: `Le preguntamos a un asistente de IA: "${prueba.pregunta}". ${prueba.menciona ? 'Te mencionó.' : 'Todavía no te menciona.'}`, fondo: 'claro' });
+  }
   vista.push({
     tipo: 'aviso',
     tono: 'info',

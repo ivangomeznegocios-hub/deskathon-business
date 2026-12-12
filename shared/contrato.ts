@@ -220,6 +220,12 @@ export type TipoDato = 'telefono' | 'whatsapp' | 'correo' | 'direccion' | 'horar
 /** Valor del botón "Continuar" de la lista de confirmación (va en `EnvioMensaje.boton` al hilo de la Gerenta). */
 export const BOTON_CONTINUAR = 'identidad_continuar';
 
+/** Un renglón que el dueño tocó en la lista: marcado ('si') o rechazado a propósito ('no'). */
+export interface RespuestaLista {
+  activoId: string;
+  confirmado: 'si' | 'no';
+}
+
 /** Algo que la hormiguita necesita del dueño. Siempre se puede dejar para después. */
 export interface PeticionDueno {
   tipo: 'captura' | 'foto' | 'archivo' | 'dato';
@@ -328,6 +334,12 @@ export interface Tarea {
   /** Lo que escribió al marcarla hecha ("@dulcelupita"). */
   respuesta: string | null;
   actualizadaEn: string;
+  /**
+   * Con `pide: 'texto'`: al marcarla hecha con su dato, la solución de su habitación se rehace sola con ese dato
+   * (p. ej. "Pásame tus precios" → su página con precios, otra vez "¿Te gusta?"). Ausente = false: el dato solo
+   * queda dicho en la plática de su hormiguita.
+   */
+  rehacer?: boolean;
 }
 
 /** Cuerpo de POST /api/negocios/:id/tareas/:tareaId. */
@@ -394,7 +406,18 @@ export type TipoEntregable =
   | 'liga_unica'
   | 'dominios'
   // Publicidad
-  | 'anuncios';
+  | 'anuncios'
+  // Vuelta del dueño (habitaciones nuevas del acuerdo G; entran al catálogo cuando exista su constructora)
+  /** Anuncios para Facebook e Instagram (`publicidad.meta`). */
+  | 'anuncios_meta'
+  /** Anuncios para las búsquedas de Google (`publicidad.google`). */
+  | 'anuncios_google'
+  /** Títulos, descripciones y preguntas frecuentes para subir en Google (`visibilidad.seo`). */
+  | 'seo_pagina'
+  /** Tu competencia: señales públicas con fuente y "aquí te gana / aquí le ganas" (`visibilidad.competencia`). */
+  | 'comparativa_competencia'
+  /** Trabajo personalizado: lo que el dueño le pide a una hormiguita cuando ya terminó lo básico (`<rama>.personalizado`). */
+  | 'encargo';
 
 /**
  * pendiente → construyendo → en_revision (la Inspectora) → listo (espera al dueño)
@@ -621,6 +644,9 @@ export type DatosEvento<T extends TipoEvento> = Extract<Evento, { tipo: T }>['da
  *  POST /api/negocios/:id/mensajes                 EnvioMensaje                   → { mensaje }
  *  POST /api/negocios/:id/activos/:activoId        { confirmado: 'si' | 'no', turno?: false } → { ok }
  *        `turno: false` = la lista con "Continuar": no despierta a la Gerenta (la despierta el "Continuar").
+ *  POST /api/negocios/:id/lista                    { respuestas: RespuestaLista[], continuar?: false } → { mensaje }
+ *        El "Continuar" de la lista en UNA llamada: contesta los renglones tocados y deja el "Continuar" en el
+ *        hilo de la Gerenta (con `continuar: false`, solo contesta y `mensaje` viene null).
  *  POST /api/negocios/:id/archivos                 multipart: archivo, nombre     → ArchivoRef
  *  POST /api/negocios/:id/hormigas/:clave/activar                                 → { ok }
  *  POST /api/negocios/:id/entregables/:eid/accion  AccionEntregable               → { ok }
@@ -678,6 +704,8 @@ export interface ClienteApi {
   enviarMensaje(id: string, m: EnvioMensaje): Promise<{ mensaje: MensajeVisible }>;
   /** `o.turno = false`: parte de la lista con "Continuar" (no despierta a la Gerenta en cada renglón). */
   confirmarActivo(id: string, activoId: string, confirmado: 'si' | 'no', o?: { turno?: boolean }): Promise<void>;
+  /** El "Continuar" de la lista: los renglones tocados y el "Continuar" de la Gerenta, en una sola llamada. */
+  continuarLista(id: string, respuestas: RespuestaLista[]): Promise<{ mensaje: MensajeVisible | null }>;
   subirArchivo(id: string, archivo: Blob, nombre: string): Promise<ArchivoRef>;
   activarHormiga(id: string, hormiga: ClaveRama): Promise<void>;
   accionEntregable(id: string, entregableId: string, a: AccionEntregable): Promise<void>;
@@ -705,7 +733,8 @@ export const TEXTO_ESTADO_CAMARA: Record<EstadoCamara, string> = {
   semaforo: 'Revisado',
   construyendo: 'Construyendo',
   esperando_visto_bueno: 'Esperando tu visto bueno',
-  listo: 'Listo',
+  // Vuelta del dueño: lo que ya quedó se dice "Terminada" (con su estrella), como lo pidió.
+  listo: 'Terminada',
   omitido: 'Después',
 };
 

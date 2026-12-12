@@ -16,7 +16,7 @@ import { armarEntradaHormiga, respondioSobreFicha, sistemaHormiga, turnoHormiga 
 import { RUBRICAS, datosConfirmados, fichaGoogleAjena, inspeccionar, lineaMarca, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
 import { revisarTexto } from './reglas';
-import { armarEntradaResumen, cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, temasParaAsesorPorRegla, tuSinInventar } from './resumen';
+import { INVITACION_A_SEGUIR, armarEntradaResumen, cerrarResumen, cierrePorReglas, conInvitacion, sinPorDondeEmpezar, solucionesPorEstado, temasParaAsesorPorRegla, tuSinInventar } from './resumen';
 
 beforeAll(() => {
   process.env.IA_SILENCIO = '1';
@@ -308,6 +308,23 @@ describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
     expect(m.hilo(id, 'marca').at(-1)?.texto).toContain('lo reviso de nuevo');
   });
 
+  it('B3 sin llave: "No sé, lo vemos después" al registro se guarda como "no sé" y se le dice que no pasa nada', async () => {
+    // Visto en el recorrido de las 01:05: antes le contestaba "Ya lo anoté y lo reviso de nuevo con eso".
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'marca');
+    const botones = [
+      { valor: 'marca_registrada_si', texto: 'Sí, ya está registrada' },
+      { valor: 'marca_registrada_no', texto: 'No' },
+      { valor: 'marca_registrada_no_se', texto: 'No sé' },
+    ];
+    await m.nucleo.decir(id, 'marca', { texto: 'Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI? Si no sabes, no pasa nada.', botones, camaraId: 'marca.registro' });
+    m.dueno(id, 'marca', 'No sé, lo vemos después');
+    await turnoHormiga(m, trabajo(id, 'platica', 'marca'), entorno(iaSimulada));
+    expect(m.perfil(id).marcaRegistrada).toBe('no_se');
+    expect(m.hilo(id, 'marca').at(-1)?.texto).toBe('¡Va! No pasa nada si no lo sabes: ya lo anoté.');
+  });
+
   it('B3 sin llave: "¿Qué es eso?" a la pregunta del registro se explica y se vuelve a preguntar, sin guardar nada', async () => {
     const m = crearMemoria();
     const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
@@ -510,7 +527,7 @@ describe('Inspectora', () => {
     const v = await inspeccionar({ ctx, resultado });
     expect(v.aprobado).toBe(false);
     const o = recibido as unknown as OpcionesJuicio;
-    expect(o.rubrica).toContain(RUBRICAS.semana1.slice(0, 30));
+    expect(o.rubrica).toContain(String(RUBRICAS.semana1).slice(0, 30));
     expect(o.rubrica).toContain('NO hay: no debe aparecer ningún número');
     expect(o.rubrica).toContain('ninguno: no debe haber precios');
     expect(o.rubrica).toContain('Publica cada 47 días');
@@ -620,7 +637,10 @@ describe('cierre del resumen', () => {
     await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(iaSimulada));
     const estado = await m.nucleo.leerEstado(id);
     expect(estado.competidores).toHaveLength(0);
-    expect(estado.cierre?.texto).toContain('Ya quedó lo principal');
+    // No dice que se acabó: invita a seguir (vuelta del dueño).
+    expect(estado.cierre?.texto).toContain('Ya tienes tu revisión');
+    expect(estado.cierre?.texto?.endsWith(INVITACION_A_SEGUIR)).toBe(true);
+    expect(estado.cierre?.texto).not.toMatch(/se acab|terminamos|ya quedó/i);
     expect(estado.cierre?.texto).not.toMatch(/example\.com|1,240|47 días/);
     expect(estado.cierre?.contactoAsesor?.url).toBe('https://puntoempresarios.club/asesor');
     delete process.env.ASESOR_URL;
@@ -653,6 +673,20 @@ describe('cierre del resumen', () => {
     expect(cierrePorReglas(estado)).not.toContain('tienes');
     // Sin nada listo no se le dice "ya usaste todo" (prueba con IA real, B3).
     expect(sinPorDondeEmpezar(estado)).toContain('espera su visto bueno');
+    // Visto en el recorrido (01:05): el dominio "ocupado" con alerta iba primero aunque el dueño dijo "Ya es mío".
+    const conDominio = {
+      ...estado,
+      camaras: [
+        { id: 'c9', clave: 'infra.dominio', titulo: 'Dominios', estado: 'esperando_visto_bueno', ordenAtaque: 1, entregableId: 'e9' },
+        { id: 'c1', clave: 'infra.pagina', titulo: 'Tu página', estado: 'esperando_visto_bueno', ordenAtaque: 2, entregableId: 'e1' },
+      ],
+      entregables: [...estado.entregables, { ...base, id: 'e9', camaraId: 'c9', hormiga: 'infraestructura', tipo: 'dominios', titulo: 'Dominios para tu negocio', estado: 'listo', salidas: { descargar: false, conectar: 'no' } }],
+      alertas: [{ id: 'a1', camaraId: 'c9', titulo: 'Tu dominio ya aparece ocupado' }],
+    } as unknown as EstadoNegocio;
+    expect(cierrePorReglas(conDominio)).toContain('Empieza por "Dominios para tu negocio": ya te lo dejamos listo y es lo más urgente.');
+    const suyo = cierrePorReglas(conDominio, { notas: { dominio_propio: 'dulcelupita.com' } });
+    expect(suyo).not.toContain('Dominios');
+    expect(suyo).toContain('Empieza por publicar "Tu página": solo falta tu visto bueno y es lo que sigue en tu lista.');
     const vacio = { entregables: [], camaras: [] } as unknown as EstadoNegocio;
     expect(sinPorDondeEmpezar(vacio)).toContain('todavía no hay ninguna solución lista');
     expect(sinPorDondeEmpezar(vacio)).not.toContain('ya usó');
@@ -749,7 +783,19 @@ describe('cierre del resumen', () => {
     const m = crearMemoria();
     const id = m.crear('Hago muebles a la medida');
     await cerrarResumen(m, trabajo(id, 'resumen', null), entorno(crearIARealCon(obtener)));
-    expect((await m.nucleo.leerEstado(id)).cierre?.texto).toContain('Ya quedó lo principal');
+    expect((await m.nucleo.leerEstado(id)).cierre?.texto).toContain(INVITACION_A_SEGUIR);
+  });
+
+  it('el cierre de la IA siempre termina invitando a seguir (pedir más, un asesor, su próxima revisión)', () => {
+    expect(conInvitacion('Te dejamos tu página lista. Empieza por compartirla')).toBe(`Te dejamos tu página lista. Empieza por compartirla. ${INVITACION_A_SEGUIR}`);
+    const completo = 'Te dejamos tu página lista. Pídele más a cualquier hormiguita, habla con un asesor o programa tu próxima revisión.';
+    expect(conInvitacion(completo)).toBe(completo);
+    // Visto con la IA real: ya invitaba a pedir más y al asesor, y cerraba con un emoji → solo se agrega lo que falta,
+    // sin repetir la invitación ni ponerle punto al emoji.
+    const ia = 'Ya te dejamos lista tu página. Cuando quieras, pídele más a cualquier hormiguita o platica con un asesor de Punto Empresarios. Aquí seguimos contigo. 🐜';
+    expect(conInvitacion(ia)).toBe(`${ia} También puedes programar tu próxima revisión.`);
+    // "Tu revisión" (la que ya se hizo) o "tus hormiguitas" no son invitación.
+    expect(conInvitacion('Ya tienes tu revisión y tus hormiguitas dejaron tu página lista.')).toBe(`Ya tienes tu revisión y tus hormiguitas dejaron tu página lista. ${INVITACION_A_SEGUIR}`);
   });
 });
 
@@ -847,5 +893,96 @@ describe('B3: dos mensajes seguidos en el chat de una hormiguita', () => {
     expect((await m.nucleo.leerActivos(id)).map((a) => a.url)).toEqual(['https://www.instagram.com/pasteleslupe/']);
     // Y se vuelve a revisar con ella (sin IA también).
     expect(m.llamadas.some((l) => l.metodo === 'solicitarRevision')).toBe(true);
+  });
+});
+
+describe('B3: la respuesta de una tarea que pedía un dato (con K, 01:00)', () => {
+  /** Como la orquesta de K: la tarea queda "hecha" con su respuesta y se dice en su plática con su habitación. */
+  async function contestarTarea(m: ReturnType<typeof crearMemoria>, id: string, camaraId: string, titulo: string, respuesta: string) {
+    m.emitir(id, {
+      tipo: 'tarea.guardada',
+      datos: { id: `tar-${titulo}`, camaraId, hormiga: 'infraestructura', titulo, detalle: null, red: null, pide: 'texto', estado: 'hecha', respuesta, actualizadaEn: '' },
+    });
+    const mensaje = m.dueno(id, 'infraestructura', `${titulo}: ${respuesta}`);
+    m.emitir(id, { tipo: 'mensaje.guardado', datos: { ...mensaje, camaraId } });
+    await turnoHormiga(m, trabajo(id, 'platica', 'infraestructura'), entorno(iaSimulada));
+    return m.hilo(id, 'infraestructura').at(-1)!;
+  }
+
+  it('sus precios rehacen su página (sin mandarlo a "Hazlo de nuevo"); su WhatsApp y su horario se guardan', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Pasteles Lupe');
+    const camaras = m.abrirTunel(id, 'infraestructura');
+    const pagina = camaras.find((c) => c.clave === 'infra.pagina')!;
+    m.emitir(id, { tipo: 'camara.estado', datos: { ...pagina, estado: 'esperando_visto_bueno', entregableId: 'ent-pagina' } });
+
+    const r1 = await contestarTarea(m, id, pagina.id, 'Pásanos tus precios', 'Pastel de 3 pisos $1,800');
+    expect(r1.texto).toBe('¡Gracias! Ya lo tengo. Rehago «' + pagina.titulo + '» con eso; la nueva versión aparece en su ficha en un momento.');
+    expect(r1.camaraId).toBe(pagina.id);
+    const rehacer = m.llamadas.filter((l) => l.metodo === 'solicitarConstruccion');
+    expect(rehacer).toHaveLength(1);
+    expect(JSON.stringify(rehacer[0].args)).toContain('Pastel de 3 pisos $1,800');
+
+    await contestarTarea(m, id, pagina.id, 'Pásanos tu WhatsApp', '222 123 4567');
+    expect((await m.nucleo.leerNegocio(id))?.whatsapp).toBe('522221234567');
+    await contestarTarea(m, id, pagina.id, 'Tu horario', 'Lunes a sábado de 9 a 7');
+    expect(m.perfil(id).horario).toBe('Lunes a sábado de 9 a 7');
+  });
+
+  it('si su habitación todavía no tiene solución, solo lo guarda para cuando la arme (no rehace nada)', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Pasteles Lupe');
+    const cotizador = m.abrirTunel(id, 'infraestructura').find((c) => c.clave === 'infra.cotizador')!;
+    const r = await contestarTarea(m, id, cotizador.id, 'Pásanos tus precios', 'Desde $450');
+    expect(r.texto).toBe('¡Gracias! Ya lo tengo; lo uso en «' + cotizador.titulo + '».');
+    expect(m.llamadas.some((l) => l.metodo === 'solicitarConstruccion')).toBe(false);
+  });
+});
+
+describe('B3: "ya lo hice" / "no la quiero" de una tarea (tras el recordatorio de K, 01:12)', () => {
+  async function conRecordatorio() {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Pasteles Lupe');
+    const camaras = m.abrirTunel(id, 'redes');
+    const cuales = camaras.find((c) => c.clave === 'redes.cuales')!;
+    const tiktok = { id: 'tar-tiktok', camaraId: cuales.id, hormiga: 'redes' as const, titulo: 'Abre tu cuenta de TikTok', detalle: null, red: 'tiktok' as const, pide: 'enlace' as const, estado: 'despues' as const, respuesta: null, actualizadaEn: '' };
+    m.emitir(id, { tipo: 'tarea.guardada', datos: tiktok });
+    await m.nucleo.decir(id, 'redes', { texto: 'Te recuerdo, sin prisa: dejaste para después «Abre tu cuenta de TikTok». Cuando quieras, en su habitación tocas "Ya lo hice" o "No lo quiero".', camaraId: cuales.id });
+    return { m, id, cuales };
+  }
+
+  it('le dice dónde marcarla (con su enlace), ligado a esa habitación, sin darla por hecha', async () => {
+    const { m, id, cuales } = await conRecordatorio();
+    m.dueno(id, 'redes', '¡Ya la abrí!');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    const r = m.hilo(id, 'redes').at(-1)!;
+    expect(r.texto).toBe(`¡Qué bien! Para que quede marcada, abre «${cuales.titulo}» y en «Abre tu cuenta de TikTok» toca "Ya lo hice": ahí me pasas tu enlace.`);
+    expect(r.camaraId).toBe(cuales.id);
+    expect((await m.nucleo.leerEstado(id)).tareas?.[0].estado).toBe('despues');
+    m.dueno(id, 'redes', 'No la quiero');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect(m.hilo(id, 'redes').at(-1)?.texto).toBe(`Va, no pasa nada. Si ya no la quieres, abre «${cuales.titulo}» y en «Abre tu cuenta de TikTok» toca "No lo quiero".`);
+  });
+
+  it('lo que habla de otra cosa no se toma como de la tarea ("¿ya quedó…?", "no quiero el logo así" sin recordatorio)', async () => {
+    const { m, id } = await conRecordatorio();
+    await m.nucleo.decir(id, 'redes', { texto: 'Ya quedó tu semana 1: ábrela y dime si te gusta.' });
+    m.dueno(id, 'redes', 'No quiero las fotos así');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect(m.hilo(id, 'redes').at(-1)?.texto).not.toContain('No lo quiero');
+    m.dueno(id, 'redes', '¿Ya quedó lo de TikTok?');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect(m.hilo(id, 'redes').at(-1)?.texto).not.toContain('Para que quede marcada');
+  });
+
+  it('la IA ve sus tareas y en qué quedó cada una', async () => {
+    const { m, id } = await conRecordatorio();
+    const estado = await m.nucleo.leerEstado(id);
+    const negocio = (await m.nucleo.leerNegocio(id))!;
+    const hilo = estado.mensajes.filter((x) => x.hilo === 'redes');
+    const entrada = armarEntradaHormiga('redes', negocio, estado, hilo, [], []);
+    expect(entrada).toContain('<tareas_del_dueno>\n- "Abre tu cuenta de TikTok" (en redes.cuales');
+    expect(entrada).toContain('): la dejó para después');
+    expect(sistemaHormiga('redes')).toContain('toque "Ya lo hice"');
   });
 });

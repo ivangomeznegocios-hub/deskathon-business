@@ -2,8 +2,23 @@
 import { plataforma } from '../../plataforma';
 import { BotonCopiar } from '../../ui/Copiar';
 import { IconoExterno } from '../../ui/iconos';
+import { IconoRed, type Red } from '../../ui/Redes';
+import { redDeEtiqueta, redesDeCelda } from './redesCelda';
+import { campoCorto, tablaDeDatos } from '../reglas-ficha';
 import { TituloBloque, type B } from './basicos';
 import { tablaConTabuladores } from './texto';
+
+function ConIconos({ texto, redes }: { texto: string; redes: Red[] }) {
+  if (redes.length === 0) return <>{texto}</>;
+  return (
+    <span className="con-red">
+      {redes.map((r) => (
+        <IconoRed key={r} red={r} tamano={18} />
+      ))}
+      <span>{texto}</span>
+    </span>
+  );
+}
 
 export function BloqueCampos({ b }: { b: B<'campos'> }) {
   const copiables = b.campos.filter((c) => c.copiable);
@@ -16,8 +31,10 @@ export function BloqueCampos({ b }: { b: B<'campos'> }) {
       </div>
       <dl className="campos">
         {b.campos.map((c, i) => (
-          <div className={`campo-dato ${c.copiable ? '' : 'campo-dato--nota'}`} key={i}>
-            <dt>{c.etiqueta}</dt>
+          <div className={`campo-dato ${c.copiable ? '' : 'campo-dato--nota'} ${c.copiable && campoCorto(c.valor) ? 'campo-dato--corto' : ''}`} key={i}>
+            <dt>
+              <ConIconos texto={c.etiqueta} redes={redDeEtiqueta(c.etiqueta)} />
+            </dt>
             <dd>
               <p className="campo-dato__valor">{c.valor}</p>
               {c.copiable && (
@@ -65,8 +82,11 @@ export function BloquePasos({ b }: { b: B<'pasos'> }) {
  * bloques.css) y cada dato lleva el nombre de su columna.
  */
 export function BloqueTabla({ b }: { b: B<'tabla'> }) {
+  // A4 · Datos cortos (números, "Sí", "En camino"): apilados en tarjetas van en rejilla, no uno debajo de otro
+  // (el marcador de la competencia medía casi 2000 px de alto en celular).
+  const datos = tablaDeDatos(b.columnas, b.filas);
   return (
-    <section className={`bloque bloque-tabla ${b.columnas.length >= 3 ? 'bloque-tabla--ancha' : 'bloque-tabla--angosta'}`}>
+    <section className={`bloque bloque-tabla ${b.columnas.length >= 3 ? 'bloque-tabla--ancha' : 'bloque-tabla--angosta'} ${datos ? 'bloque-tabla--datos' : ''}`}>
       <div className="bloque__cabeza">
         <TituloBloque texto={b.titulo} />
         <BotonCopiar
@@ -94,11 +114,11 @@ export function BloqueTabla({ b }: { b: B<'tabla'> }) {
                 {fila.map((celda, j) =>
                   j === 0 ? (
                     <th scope="row" role="rowheader" key={j} data-columna={b.columnas[0] ?? ''}>
-                      {celda}
+                      <ConIconos texto={celda} redes={redesDeCelda(celda)} />
                     </th>
                   ) : (
                     <td role="cell" key={j} data-columna={b.columnas[j] ?? ''}>
-                      {celda}
+                      <ConIconos texto={celda} redes={redesDeCelda(celda)} />
                     </td>
                   ),
                 )}

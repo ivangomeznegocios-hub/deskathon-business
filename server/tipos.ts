@@ -327,6 +327,8 @@ export interface TareaNueva {
   red?: TipoActivo | null;
   /** Qué se le pide al marcarla hecha: su usuario o enlace, o una respuesta corta. */
   pide?: 'enlace' | 'texto' | null;
+  /** Con `pide: 'texto'`: al marcarla hecha, esta solución se rehace sola con su dato (ver `Tarea.rehacer`). */
+  rehacer?: boolean;
 }
 
 export interface ResultadoConstruccion {
@@ -346,6 +348,8 @@ export interface ResultadoConstruccion {
   /**
    * Preguntas para el dueño. Se publican en el hilo de la hormiguita. NO detienen nada:
    * entrega siempre una primera versión con lo confirmado y pregunta lo que la mejoraría.
+   * Vuelta del dueño: UNA sola pregunta a la vez; la orquesta publica solo la primera. Lo demás que haga falta va
+   * como `tareas` de la habitación.
    */
   preguntas?: { texto: string; botones?: BotonRapido[]; pide?: PeticionDueno | null }[];
   /** Qué debe revisar la Inspectora. Si falta, ve la vista y los archivos de imagen. */

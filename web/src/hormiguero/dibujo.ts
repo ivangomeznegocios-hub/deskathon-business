@@ -435,9 +435,15 @@ export interface OpcionesCamara {
   miniatura?: boolean;
 }
 
+/** Habitación de "Trabajo personalizado" (aparece al terminar lo básico del túnel; K, 00:28). */
+function esTaller(c: Camara): boolean {
+  return !!elementoDe(c.clave)?.alTerminar;
+}
+
 /** Tono de la sala según lo que se encontró (semáforo). */
 function tonoSemaforo(c: Camara): string {
-  if (c.semaforo === 'verde') return '#FCEBD2';
+  // Trabajo personalizado: un taller listo y encendido, esperando tu pedido (no lleva semáforo).
+  if (c.semaforo === 'verde' || esTaller(c)) return '#FCEBD2';
   if (c.semaforo === 'amarillo') return MUNDO.arena;
   if (c.semaforo === 'rojo') return '#6B3324';
   if (c.semaforo === 'gris') return '#7A6D66';
@@ -470,7 +476,7 @@ function colorSala(c: Camara, t: number, tranquilo: boolean): string {
 
 /** ¿La cámara está "encendida" (deja salir luz cálida)? Solo lo que ya está bien o ya aprobaste. */
 export function camaraEncendida(c: Camara): boolean {
-  if (c.estado === 'listo') return true;
+  if (c.estado === 'listo' || (esTaller(c) && c.estado === 'semaforo')) return true;
   const bien = c.semaforo === 'verde';
   return bien && (c.estado === 'semaforo' || c.estado === 'esperando_visto_bueno' || c.estado === 'construyendo');
 }
@@ -507,7 +513,8 @@ export function pintarCamara(ctx: Ctx, mapa: Mapa, u: CamaraUbicada, c: Camara, 
   if (c.estado === 'por_revisar' || (c.estado === 'semaforo' && c.semaforo === 'gris')) contornoDomo(ctx, x - 1, y - 1, w + 2, h + 1, radio + 1, SEMAFORO.gris, true);
 
   // Mobiliario (en el lado lejano del túnel; la hormiguita trabaja del lado cercano).
-  const tipo = elementoDe(c.clave)?.mobiliario ?? 'caja';
+  // El taller de trabajo personalizado lleva su mesa de trabajo (muebles.ts), diga lo que diga el catálogo.
+  const tipo = esTaller(c) ? 'mesa_de_trabajo' : (elementoDe(c.clave)?.mobiliario ?? 'caja');
   const vacia = c.estado === 'semaforo' && c.semaforo === 'rojo';
   const mitad = c.estado === 'semaforo' && c.semaforo === 'amarillo';
   const conMiniatura = c.estado === 'listo' && o.miniatura !== false;
@@ -548,7 +555,9 @@ export function pintarCamara(ctx: Ctx, mapa: Mapa, u: CamaraUbicada, c: Camara, 
 
   // Insignia de estado (forma + color + ícono). Lo que te espera o ya quedó lleva su marca grande arriba.
   const icono = iconoDeCamara(c);
-  if (icono !== 'esperando' && icono !== 'necesita' && icono !== 'listo') {
+  // El taller esperando tu pedido lleva su "Pídeme algo" arriba (sin el "?" gris de "no se pudo revisar").
+  const taller = esTaller(c) && c.estado === 'semaforo';
+  if (icono !== 'esperando' && icono !== 'necesita' && icono !== 'listo' && !taller) {
     const ix = u.lado === 1 ? x + 3 : x + w - 14;
     ctx.drawImage(spriteIcono(icono, o.acento), ix, y + 4);
   }

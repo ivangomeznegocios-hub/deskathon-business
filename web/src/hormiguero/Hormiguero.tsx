@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ELENCO, TEXTO_ESTADO_CAMARA, TEXTO_ESTADO_HORMIGA, TEXTO_SEMAFORO, type Camara, type ClaveHormiga, type ClaveRama, type EstadoNegocio } from '../../../shared/contrato';
+import { esAlTerminar } from '../../../shared/catalogo';
+import { tareasPendientes } from '../../../shared/reglas';
 import { alEvento, leerEstado as leerEstadoActual, leerVista, urlPropia, useEstado, useVista, vista as accionesVista, type Vista } from '../estado';
 import { accionDeLaGuia } from '../guia/destino';
 import { plataforma } from '../plataforma';
@@ -28,7 +30,22 @@ export interface PropsHormiguero {
 
 const posicion = (r: Rect, s: number): CSSProperties => ({ left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s });
 
+/**
+ * Alto de lo que se ve del hormiguero cuando el cajón del celular está arriba (A5 pone `data-cajon="abierto"` y
+ * `--franja` en la app): solo la franja de arriba. En computadora, o con el cajón abajo, `null`.
+ */
+/** Espacio libre arriba de la habitación abierta en computadora (lo que mide el botón flotante de la Gerenta). */
+const HOLGURA_ARRIBA = 64;
+
+function franjaVisible(el: HTMLElement): number | null {
+  if (!el.closest('[data-cajon="abierto"]')) return null;
+  const franja = parseFloat(getComputedStyle(el).getPropertyValue('--franja'));
+  return franja > 0 ? franja : null;
+}
+
 function etiquetaCamara(c: Camara): string {
+  // Trabajo personalizado que espera: lo mismo que dice su letrero ("+ Pídeme algo"), no "Revisado".
+  if (esAlTerminar(c.clave) && c.estado === 'semaforo' && !c.entregableId) return `${c.titulo}. Pídeme lo que quieras y te lo dejo hecho`;
   const partes = [c.titulo, TEXTO_ESTADO_CAMARA[c.estado]];
   if (c.semaforo && (c.estado === 'semaforo' || c.estado === 'construyendo' || c.estado === 'esperando_visto_bueno')) partes.push(TEXTO_SEMAFORO[c.semaforo]);
   if (c.etiqueta && (c.estado === 'revisando' || c.estado === 'construyendo')) partes.push(c.etiqueta);
@@ -235,6 +252,21 @@ export function Hormiguero({ className }: PropsHormiguero) {
     [tranquilo],
   );
 
+  // El cielo mide según el alto de la vista: si el mapa se rehace (se abrió el cajón, la píldora cambió de tamaño,
+  // se giró el celular) todo lo de bajo tierra se recorre. Bajo tierra y sin un paneo en curso, la vista se queda
+  // en el mismo punto respecto al suelo: sin brincos (en el celular eran 36 px de golpe).
+  const mapaPrevio = useRef<Mapa | null>(null);
+  useLayoutEffect(() => {
+    const previo = mapaPrevio.current;
+    mapaPrevio.current = mapa;
+    const el = raiz.current;
+    if (!mapa || !previo || previo === mapa || !el || !v.bajo || paneo.current) return;
+    const bajoTierra = el.scrollTop / previo.escala - previo.suelo;
+    if (bajoTierra <= 0) return;
+    const destino = (bajoTierra + mapa.suelo) * mapa.escala;
+    if (Math.abs(destino - el.scrollTop) > 1) el.scrollTop = destino;
+  }, [mapa, v.bajo]);
+
   const yaUbicado = useRef(false);
   const bajoPrevio = useRef(v.bajo);
   const habiaNegocio = useRef(!!estado);
@@ -255,13 +287,20 @@ export function Hormiguero({ className }: PropsHormiguero) {
 
   const hormigaPrevia = useRef(v.hormiga);
   const camaraPrevia = useRef(v.camaraId);
+  // Hasta cuándo se sigue acomodando la vista a lo que se abrió: al abrirse el panel (o el cajón del celular) el
+  // hormiguero cambia de tamaño, el mapa se rehace y las habitaciones se mueven; sin esto la vista se quedaba
+  // donde estaba la habitación ANTES (en el celular, 36 px abajo de la franja que se ve).
+  const siguiendoHasta = useRef(0);
+  const seMovio = useRef(false);
   useEffect(() => {
     if (!mapa) return;
     const cambioHormiga = v.hormiga !== hormigaPrevia.current;
     const cambioCamara = v.camaraId !== camaraPrevia.current;
     hormigaPrevia.current = v.hormiga;
     camaraPrevia.current = v.camaraId;
-    if (!v.bajo || (!cambioHormiga && !cambioCamara) || !v.hormiga) return;
+    if (cambioHormiga || cambioCamara) siguiendoHasta.current = performance.now() + 1500;
+    const reacomodar = !cambioHormiga && !cambioCamara && performance.now() < siguiendoHasta.current;
+    if (!v.bajo || (!cambioHormiga && !cambioCamara && !reacomodar) || !v.hormiga) return;
     const el = raiz.current;
     if (!el) return;
     const s = mapa.escala;
@@ -272,10 +311,25 @@ export function Hormiguero({ className }: PropsHormiguero) {
     const rama = mapa.ramas.find((r) => r.clave === v.hormiga);
     if (!rama) return;
     const u = v.camaraId ? mapa.camaras.get(v.camaraId) : undefined;
-    const arriba = (u ? u.sala.y - 16 : rama.y0 - 4) * s;
+    const franja = franjaVisible(el);
+    if (franja != null && u) {
+      // Celular con el cajón arriba: la habitación que abriste, con su nombre, va al centro de la franja que queda
+      // a la vista (antes las del último túnel se quedaban tapadas por el cajón).
+      const desde = (u.sala.y - 6) * s;
+      const hastaAbajo = (u.texto.y + u.texto.h + 2) * s;
+      const destino = desde - Math.max(0, (franja - (hastaAbajo - desde)) / 2);
+      if (Math.abs(destino - el.scrollTop) > 4) desplazar(destino, 450);
+      return;
+    }
+    // La habitación abierta no queda pegada arriba: en computadora ahí flota "Pregúntale a la Gerenta" (A5) y le
+    // tapaba la esquina y su letrero a la de la derecha.
+    const arriba = u ? (u.sala.y - 16) * s - HOLGURA_ARRIBA : (rama.y0 - 4) * s;
     // Si ya se ve en la parte de arriba, no lo muevas.
-    const visibleArriba = arriba >= el.scrollTop && arriba + 60 * s <= el.scrollTop + el.clientHeight * 0.6;
-    if (cambioHormiga || !visibleArriba) desplazar(arriba, 450);
+    const visibleArriba = arriba >= el.scrollTop && arriba + 60 * s <= el.scrollTop + (franja ?? el.clientHeight * 0.6);
+    // Si al abrirla ya se movió la vista y luego el mapa se rehízo, se mueve otra vez a donde quedó.
+    const mover = cambioHormiga || !visibleArriba || (reacomodar && seMovio.current);
+    if (!reacomodar) seMovio.current = mover;
+    if (mover) desplazar(arriba, 450);
   }, [mapa, v.hormiga, v.camaraId, v.bajo, desplazar]);
 
   /* ── Capa HTML ── */
@@ -336,7 +390,17 @@ export function Hormiguero({ className }: PropsHormiguero) {
     despertarRef.current();
   }, [director, presentandoListo]);
 
-  // ¡fum! en cada túnel que se desbloquea (al saltar, uno tras otro).
+  // ¡fum! al llegar a cada una: la vista termina de bajar, se quita su candado y saluda.
+  useEffect(() => {
+    if (!presentandoListo) return;
+    const t = setTimeout(() => {
+      director.desbloquear(presentandoListo, performance.now());
+      despertarRef.current();
+    }, 700);
+    return () => clearTimeout(t);
+  }, [presentandoListo, director]);
+
+  // ¡fum! en cada túnel que se desbloquea (al saltar o al terminar la última, uno tras otro).
   const fumHecho = useRef(new Map<string, number>());
   useEffect(() => {
     const relojes: ReturnType<typeof setTimeout>[] = [];
@@ -390,7 +454,12 @@ export function Hormiguero({ className }: PropsHormiguero) {
         // A4 · Tocar a la Gerenta cuando ondea su bandera hace lo mismo que la píldora: lleva a quien te necesita.
         const ir = clave === 'gerenta' ? accionDeLaGuia(estado) : null;
         if (ir) ir();
-        else accionesVista.abrirHormiga(clave);
+        else {
+          // Tocarla abre su plática y, si está en una habitación (trabajando o esperándote), también esa habitación:
+          // en computadora la hormiguita queda enfrente de la habitación y el toque caía en ella.
+          const camaraId = clave === 'gerenta' ? null : (director.actores.get(clave)?.meta?.camaraId ?? null);
+          accionesVista.abrirHormiga(clave, camaraId);
+        }
       }}
       disabled={!estado}
       tabIndex={estado ? 0 : -1}
@@ -431,6 +500,7 @@ export function Hormiguero({ className }: PropsHormiguero) {
                         seleccionada={v.camaraId === u.id}
                         miniatura={c.entregableId ? (entregables.get(c.entregableId)?.miniaturaUrl ?? null) : null}
                         pista={u.id === camaraPista}
+                        conTarea={!!estado && tareaQueEspera(c, estado)}
                       />
                     );
                   })}
@@ -458,11 +528,11 @@ export function Hormiguero({ className }: PropsHormiguero) {
             mapa.ramas.filter((r) => r.clave !== presentando && cola.includes(r.clave) && ramaLista(r.clave)).map((r) => <Candado key={`candado-${r.clave}`} rama={r} s={S} />)}
           {v.bajo && estado && presentandoListo && (() => {
             const r = mapa.ramas.find((x) => x.clave === presentandoListo);
-            return r ? <TarjetaPresentacion key={`presenta-${presentandoListo}`} estado={estado} clave={presentandoListo} rama={r} s={S} ancho={mapa.ancho * S} /> : null;
+            return r ? <TarjetaPresentacion key={`presenta-${presentandoListo}`} estado={estado} clave={presentandoListo} rama={r} s={S} ancho={mapa.ancho * S} alto={mapa.alto * S} /> : null;
           })()}
           {v.bajo && estado && pres.final && !presentando && ultimaPresentada && (() => {
             const r = mapa.ramas.find((x) => x.clave === ultimaPresentada);
-            return r ? <TarjetaFinal rama={r} s={S} ancho={mapa.ancho * S} /> : null;
+            return r ? <TarjetaFinal rama={r} s={S} ancho={mapa.ancho * S} alto={mapa.alto * S} /> : null;
           })()}
 
           {mostrarBajar && (
@@ -480,19 +550,26 @@ export function Hormiguero({ className }: PropsHormiguero) {
  * Lo que dice la habitación de un vistazo (vuelta del dueño): "?" grande si te necesita, "¿Te gusta?" si tiene
  * algo listo para ver y estrella con "Terminada" cuando ya quedó.
  */
-function marcaDeCamara(c: Camara): 'pregunta' | 'mira' | 'terminada' | null {
-  if (c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') return 'pregunta';
+/** Una tarea del dueño que ya le toca hacer (la misma regla de K para "Te necesita": no mientras se construye o espera). */
+function tareaQueEspera(c: Camara, estado: EstadoNegocio): boolean {
+  return c.estado !== 'esperando_visto_bueno' && c.estado !== 'construyendo' && tareasPendientes(c, estado.tareas ?? []).length > 0;
+}
+
+function marcaDeCamara(c: Camara, conTarea = false): 'pregunta' | 'mira' | 'terminada' | 'pideme' | null {
+  if ((c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') || conTarea) return 'pregunta';
+  // Trabajo personalizado esperando que le pidas algo (aparece al terminar lo básico del túnel).
+  if (esAlTerminar(c.clave) && c.estado === 'semaforo' && !c.entregableId) return 'pideme';
   if (c.estado === 'esperando_visto_bueno') return 'mira';
   if (c.estado === 'listo') return 'terminada';
   return null;
 }
 
-function BotonCamara({ u, c, s, seleccionada, miniatura, pista }: { u: CamaraUbicada; c: Camara; s: number; seleccionada: boolean; miniatura: string | null; pista: boolean }) {
+function BotonCamara({ u, c, s, seleccionada, miniatura, pista, conTarea }: { u: CamaraUbicada; c: Camara; s: number; seleccionada: boolean; miniatura: string | null; pista: boolean; conTarea: boolean }) {
   const caja: Rect = { x: u.sala.x - 1, y: u.sala.y - 2, w: u.sala.w + 2, h: u.texto.y + u.texto.h - (u.sala.y - 2) };
   const { texto, viva } = textoVisible(c);
   const marco = marcoMiniatura(u);
   const mostrarMini = c.estado === 'listo' && !!miniatura;
-  const marca = marcaDeCamara(c);
+  const marca = marcaDeCamara(c, conTarea);
   const trabajando = c.estado === 'revisando' || c.estado === 'construyendo';
   // Barra de avance dentro de la sala, abajo (en pixeles de pantalla, para que se lea a cualquier tamaño).
   const salaArriba = (u.sala.y - caja.y) * s;
@@ -519,6 +596,11 @@ function BotonCamara({ u, c, s, seleccionada, miniatura, pista }: { u: CamaraUbi
       {marca === 'mira' && (
         <span className="hg-camara__marca hg-camara__marca--mira" aria-hidden="true">
           {textoGlobo(c)}
+        </span>
+      )}
+      {marca === 'pideme' && (
+        <span className="hg-camara__marca hg-camara__marca--pideme" aria-hidden="true">
+          <span className="hg-camara__mas">+</span> Pídeme algo
         </span>
       )}
       {marca === 'terminada' && (

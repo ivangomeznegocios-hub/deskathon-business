@@ -4,13 +4,14 @@
  * de Deska), así que aquí se leen con `cuerpo()`. Dueño: coordinador.
  */
 import { Hono, type Context } from 'hono';
-import { ELENCO, esHormiga, esRama, type AccionCamara, type AccionEntregable, type CambioTarea, type EnvioMensaje, type Paquete, type Salud } from '../../shared/contrato';
+import { BOTON_CONTINUAR, ELENCO, esHormiga, esRama, type AccionCamara, type AccionEntregable, type CambioTarea, type EnvioMensaje, type Paquete, type Salud } from '../../shared/contrato';
 import { db } from '../db';
 import { iaEsSimulada } from '../ia';
 import {
   ErrorNucleo,
   cambiarTarea,
   confirmarActivo,
+  confirmarVarios,
   contarNegociosDesde,
   crearNegocio,
   fechaDeRevision,
@@ -21,7 +22,7 @@ import {
   programarRevision,
   quedanRenglonesSinContestar,
 } from '../nucleo';
-import { accionCamara, accionEntregable, alCambiarTarea, orquesta, refrescarRevisiones } from '../orquesta';
+import { accionCamara, accionEntregable, alCambiarTarea, orquesta, pedirEncargo, refrescarRevisiones } from '../orquesta';
 import { estadoDelRegistro } from '../registro';
 import { correrUno, resumenDeTrabajos, secretoInterno, vigilar } from '../trabajos';
 
@@ -93,7 +94,11 @@ rutasApi.post('/negocios/:id/mensajes', async (c) => {
   const adjuntos = Array.isArray(m.adjuntos) ? m.adjuntos.map((a) => String(a)).slice(0, 8) : [];
   if (!texto && adjuntos.length === 0) throw new ErrorNucleo('mensaje_vacio', 'Escribe algo o adjunta una foto.', 400);
   const boton = typeof m.boton === 'string' ? m.boton : null;
-  const mensaje = await guardarMensajeDueno(id, { hilo: m.hilo, texto, adjuntos, camaraId: typeof m.camaraId === 'string' ? m.camaraId : null, boton });
+  const camaraId = typeof m.camaraId === 'string' ? m.camaraId : null;
+  const mensaje = await guardarMensajeDueno(id, { hilo: m.hilo, texto, adjuntos, camaraId, boton });
+  // Lo que le pide a una hormiguita en su "Trabajo personalizado" se pone en obra aquí (por regla, una sola vez);
+  // su plática solo contesta.
+  if (!boton) await pedirEncargo(id, m.hilo, texto, camaraId);
   await orquesta.turno(id, m.hilo);
   return c.json({ mensaje });
 });
@@ -106,12 +111,31 @@ rutasApi.post('/negocios/:id/activos/:activoId', async (c) => {
   if (!activo) throw new ErrorNucleo('no_existe', 'No encontramos eso que querías confirmar.', 404);
   const estado = await nucleo.leerEstado(id);
   // Algo suyo confirmado después de cerrar la apertura: lo que se revisó sin eso se revisa otra vez.
-  if (confirmado === 'si' && estado.negocio.etapa !== 'platica') await refrescarRevisiones(id);
+  if (confirmado === 'si') await refrescarRevisiones(id);
   // Con la lista y su "Continuar" (`turno: false`), a la Gerenta la despierta el "Continuar", no cada renglón.
   // Tarjeta por tarjeta (como antes), la Gerenta sigue cuando ya contestaste todas, no en cada toque.
   if (turno === false) return c.json(ok);
   if (!quedanRenglonesSinContestar(estado)) await orquesta.turno(id, 'gerenta');
   return c.json(ok);
+});
+
+/**
+ * El "Continuar" de la lista de la Gerenta en UNA sola llamada (acuerdo A): contesta los renglones que el dueño tocó
+ * (los que no tocó no se mandan) y, si `continuar` no es false, deja su "Continuar" en el hilo de la Gerenta.
+ */
+rutasApi.post('/negocios/:id/lista', async (c) => {
+  const id = c.req.param('id');
+  const { respuestas, continuar } = await cuerpo<{ respuestas?: unknown; continuar?: unknown }>(c);
+  const lista = (Array.isArray(respuestas) ? respuestas : [])
+    .map((r) => (r && typeof r === 'object' ? (r as { activoId?: unknown; confirmado?: unknown }) : {}))
+    .filter((r): r is { activoId: string; confirmado: 'si' | 'no' } => typeof r.activoId === 'string' && (r.confirmado === 'si' || r.confirmado === 'no'));
+  if (lista.length > 0) await confirmarVarios(id, lista);
+  else await nucleo.leerEstado(id); // existe
+  if (lista.some((r) => r.confirmado === 'si')) await refrescarRevisiones(id);
+  if (continuar === false) return c.json({ mensaje: null });
+  const mensaje = await guardarMensajeDueno(id, { hilo: 'gerenta', texto: 'Continuar', boton: BOTON_CONTINUAR });
+  await orquesta.turno(id, 'gerenta');
+  return c.json({ mensaje });
 });
 
 rutasApi.post('/negocios/:id/archivos', async (c) => {

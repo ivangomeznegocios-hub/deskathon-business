@@ -4,9 +4,11 @@
  */
 import type { Revisora } from '../tipos';
 import type { EvidenciaNueva } from '../tipos';
-import { buscarEnGoogle, hayApify, type LecturaFichaAmplia, type LecturaPerfilAmplia, type ResultadoBusqueda } from '../herramientas/apify';
+import { buscarEnGoogle, buscarFichas, hayApify, type LecturaFichaAmplia, type LecturaPerfilAmplia, type ResultadoBusqueda } from '../herramientas/apify';
+import { armarCompetencia, comparar, COMO_SE_CALIFICA, competenciaReciente, consultaCompetencia, esPaginaPropia, promedio, renglonCompetidor, tuEnCompetencia, type CompetenciaLeida } from '../herramientas/competencia';
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
-import { conTope } from '../herramientas/red';
+import { conTope, fechaCorta } from '../herramientas/red';
+import { analizarSeo, ciudadParaSeo, esLigaDeEnlaces, giroParaSeo, type DiagnosticoSeo } from '../herramientas/seo';
 import { diasDesde, fechaLarga, formatoTelefono, nombreContenido, palabras, parecido, sinAcentos, telefonoMx, telefonosEnTexto } from '../herramientas/texto';
 import { estadoDeTexto, lugarDeFicha, normalizarLugar, type LugarFicha } from '../herramientas/lugares';
 import { capturasParaModelo, fichaDeCaptura, leerCapturas, type CapturaLeida } from './capturas';
@@ -35,6 +37,12 @@ interface DatosVisibilidad {
   /** La búsqueda por su nombre (null si todavía no tiene nombre). */
   consultaNombre?: string | null;
   asistente: PruebaAsistente | null;
+  /** Negocios de su giro en su ciudad, buscados en Google Maps (habitación `visibilidad.competencia`). */
+  competencia?: { consulta: string; fichas: LecturaFichaAmplia[]; motivo: string | null; buscadoEn: string } | null;
+  /** Lo que se buscaría para su competencia (null si vende en línea o no se sabe qué vende o dónde). */
+  consultaCompetencia?: string | null;
+  /** La comparación de hace poco con la misma búsqueda (se reusa; solo se vuelve a calcular "Tú"). */
+  competenciaPrevia?: CompetenciaLeida | null;
 }
 
 const datos = new WeakMap<Revision, DatosVisibilidad>();
@@ -46,6 +54,8 @@ const FRASES: Record<string, string> = {
   'visibilidad.datos': 'Comparando tus datos…',
   'visibilidad.google': 'Buscándote en Google…',
   'visibilidad.asistentes': 'Preguntándole a un asistente…',
+  'visibilidad.seo': 'Viendo cómo te lee Google…',
+  'visibilidad.competencia': 'Buscando a tu competencia…',
 };
 
 const DE_GOOGLE = ['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos'];
@@ -98,6 +108,23 @@ async function leer(r: Revision): Promise<void> {
     r.tiene('visibilidad.asistentes') ? seguro(r, 'Asistente', () => probarAsistente(r), null) : Promise.resolve(null),
   ]);
   d.ficha = ficha;
+  // Tu competencia (solo si atiende en una zona): DESPUÉS de lo suyo y solo si queda tiempo. El lector tiene un tope
+  // de 5 lecturas al mismo tiempo para todo DeskANT (visto el 12 dic): primero su ficha y sus búsquedas. Si aquí no
+  // alcanza, la busca la solución "Tu competencia".
+  d.consultaCompetencia = r.tiene('visibilidad.competencia') ? consultaCompetencia(n) : null;
+  const consulta = d.consultaCompetencia;
+  // Si hace poco ya se buscó lo mismo (la revisión temprana, o la de hace un rato), se reusa: una lectura menos.
+  d.competenciaPrevia = consulta ? competenciaReciente(r.ctx.lecturas as Record<string, unknown>, consulta) : null;
+  if (d.competenciaPrevia) {
+    r.nota(`Competencia: uso la búsqueda de hace un rato ("${consulta}").`);
+  } else if (consulta && r.ctx.quedaMs() > 150_000) {
+    await r.avance('Buscando a tu competencia…');
+    const res = await seguro(r, 'Competencia', () => conTope(buscarFichas({ nombre: consulta }, { cuantas: 6, resenas: 0, memoriaMb: 1024, tiempoMs: Math.min(60_000, r.ctx.quedaMs() - 110_000) }), 65_000, { fichas: [], motivo: 'Google Maps tardó demasiado.' }), { fichas: [], motivo: 'No se pudo buscar.' });
+    d.competencia = { consulta, fichas: res.fichas, motivo: res.motivo, buscadoEn: new Date().toISOString() };
+    r.nota(`Competencia en Google Maps "${consulta}": ${res.fichas.length} negocios${res.motivo ? ` (${res.motivo})` : ''}.`);
+  } else if (consulta) {
+    r.nota('Competencia: esta vez no hubo tiempo o lector para buscarla; la busca la solución.');
+  }
   // Si esta vez no se leyeron las redes, sirve lo que ya leyó otra hormiguita (solo si sigue siendo un perfil suyo).
   d.instagram = ig?.lectura ?? lecturaRedVigente(r, 'instagram');
   d.facebook = fb?.lectura ?? lecturaRedVigente(r, 'facebook');
@@ -122,7 +149,18 @@ async function leer(r: Revision): Promise<void> {
   if (busquedas?.length) {
     const guardadas: BusquedaGuardada[] = busquedas.map((b) => {
       const pos = b.resultados.find((x) => esSuyo(r, d, x.url));
-      return { consulta: b.consulta, porNombre: b.consulta === d.consultaNombre, lugar: pos?.posicion ?? null, vistos: b.resultados.length, url: b.url ?? null, buscadoEn: b.buscadoEn };
+      return {
+        consulta: b.consulta,
+        porNombre: b.consulta === d.consultaNombre,
+        lugar: pos?.posicion ?? null,
+        vistos: b.resultados.length,
+        url: b.url ?? null,
+        buscadoEn: b.buscadoEn,
+        // Cómo salió su resultado (para "Así te ve Google hoy") y quién más salió (para ver quién le gana).
+        titulo: pos?.titulo ?? null,
+        descripcion: pos?.descripcion ?? null,
+        otros: b.resultados.filter((x) => !esSuyo(r, d, x.url)).slice(0, 5).map((x) => ({ posicion: x.posicion, titulo: x.titulo, url: x.url })),
+      };
     });
     await r.guardarLectura('busquedas', guardadas);
   }
@@ -145,14 +183,21 @@ async function probarAsistente(r: Revision): Promise<PruebaAsistente | null> {
       rol: 'rapida',
       sistema: 'Eres un asistente que ayuda a la gente a encontrar negocios. Contesta en español de México, breve, con nombres concretos de negocios que existan.',
       entrada: pregunta,
-      web: { buscar: 2 },
-      maxPasos: 3,
+      // Con 2 búsquedas a veces se le acababan antes de contestar: 3, y un paso más para responder.
+      web: { buscar: 3 },
+      maxPasos: 4,
       limite,
       etiqueta: 'revisar:asistentes',
     })
     .catch(() => null);
   if (!res?.texto?.trim()) return null;
   const respuesta = res.texto.trim();
+  // Si el asistente no pudo contestar (se le acabaron las búsquedas, "lo siento, no pude…"), no hubo prueba: nunca se
+  // dice "no te menciona" con una respuesta que no recomendó a nadie (visto con IA real el 12 dic).
+  if (/no pude (completar|buscar|encontrar|hacer)|no puedo (buscar|acceder|navegar)|se agot[oó]|l[ií]mite de b[uú]squeda|lo siento|int[eé]ntalo (de nuevo|m[aá]s tarde)|no tengo acceso/i.test(respuesta)) {
+    r.nota(`Asistente de IA: no pudo contestar esta vez ("${respuesta.slice(0, 80)}…"); no cuenta como prueba.`);
+    return null;
+  }
   const usuarios = activosDe(r, ['instagram', 'facebook', 'tiktok', 'sitio']).map((a) => a.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase());
   const menciona = nombreContenido(nombre, respuesta) || respuesta.split(/\n|\.|;/).some((l) => parecido(nombre, l) >= 0.75) || usuarios.some((u) => u.length > 6 && respuesta.toLowerCase().includes(u));
   r.nota(`Asistente de IA (${fechaLarga(new Date())}): "${pregunta}" → ${menciona ? 'sí te menciona' : 'no te menciona'}.`);
@@ -838,6 +883,148 @@ export function dictamenAsistentes(r: Revision, d: DatosVisibilidad): Dictamen |
   };
 }
 
+/* ───────────── Que tu página salga en Google (visibilidad.seo) ───────────── */
+
+/** "Título: "…". Descripción: "…"." tal cual se leyó (o "no tiene"). */
+export function citaSeo(diag: Pick<DiagnosticoSeo, 'titulo' | 'descripcion' | 'encabezado'>): string {
+  const t = diag.titulo ? `Título: "${recorte(diag.titulo, 110)}"` : 'Sin título';
+  const dsc = diag.descripcion ? `descripción: "${recorte(diag.descripcion, 200)}"` : 'sin descripción';
+  const h = diag.encabezado ? `frase grande de la portada: "${recorte(diag.encabezado, 90)}"` : 'sin frase grande en la portada';
+  return `${t}; ${dsc}; ${h}.`;
+}
+
+/**
+ * Cómo lee Google su página: el título, la descripción, la frase grande de la portada y la foto al compartir, tal como
+ * están en SU página (lo leído es dato). Puntos de 0 a 100 con las mismas reglas para todos (`analizarSeo`). Sin
+ * página propia o si hoy no abrió: gris, sin pedirle nada (de su página se ocupa Infraestructura).
+ */
+export function dictamenSeo(r: Revision, d: DatosVisibilidad): Dictamen | null {
+  const s = d.sitio;
+  if (!s) {
+    return {
+      camara: 'visibilidad.seo',
+      semaforo: 'gris',
+      resumen: 'Todavía no tengo una página tuya que revisar.',
+      porque: 'Todavía no tengo una página tuya que revisar: en cuanto la tengas, te digo cómo la ve Google.',
+      evidencias: [],
+      firmeza: 'firme',
+    };
+  }
+  if (!s.abre) {
+    return { camara: 'visibilidad.seo', semaforo: 'gris', resumen: 'Hoy no pude abrir tu página.', porque: 'Hoy no pude abrir tu página para ver cómo la lee Google.', evidencias: [], firmeza: 'firme' };
+  }
+  // Una liga de enlaces (Linktree, Beacons) o una página "en construcción" no es una página que Google muestre por lo
+  // que vendes: no se le pide cambiar ahí su título.
+  if (esLigaDeEnlaces(s.plataforma) || s.senales?.enConstruccion) {
+    const porque = s.senales?.enConstruccion
+      ? 'Tu página dice que está en construcción: cuando esté lista, te digo cómo la ve Google.'
+      : `Tu enlace es una liga de ${s.plataforma}: ahí no se cambia lo que ve Google. Cuando tengas tu página, te digo cómo la ve.`;
+    return { camara: 'visibilidad.seo', semaforo: 'gris', resumen: porque, porque, evidencias: [], firmeza: 'firme' };
+  }
+  const diag = analizarSeo(s, { giro: giroParaSeo(r.ctx.negocio), ciudad: ciudadParaSeo(r.ctx.negocio) });
+  const url = s.urlFinal ?? s.url;
+  const evidencias: EvidenciaNueva[] = [ev.enlace('Tu página', url, citaSeo(diag))];
+  // Si al buscarlo hoy salió su página, así la enseñó Google (con la búsqueda y la fecha).
+  const suya = (r.ctx.lecturas.busquedas as BusquedaGuardada[] | undefined)?.find((b) => b.lugar != null && b.titulo);
+  if (suya) {
+    evidencias.push(
+      ev.medicion(FUENTE_BUSQUEDA, `Al buscar "${suya.consulta}" en Google el ${r.fecha}, tu página salió en el lugar ${suya.lugar} así: "${recorte(suya.titulo, 90)}"${suya.descripcion ? ` — "${recorte(suya.descripcion, 160)}"` : ''}.`, suya.url),
+    );
+  }
+  const semaforo = diag.puntos >= 85 ? 'verde' : diag.puntos >= 55 ? 'amarillo' : 'rojo';
+  const [primero, ...demas] = diag.problemas;
+  return {
+    camara: 'visibilidad.seo',
+    semaforo,
+    resumen: `${semaforo === 'verde' || !primero ? 'Tu página le dice bien a Google qué vendes.' : primero.texto} Calificación: ${diag.puntos} de 100.`,
+    detalle: [...demas.slice(0, 3).map((p) => `· ${p.texto}`), ...(diag.bien.length ? [`Bien: ${lista(diag.bien.map((b) => b.replace(/\.$/, '').replace(/^./, (l) => l.toLowerCase())))}.`] : [])].join('\n') || undefined,
+    evidencias,
+    firmeza: 'firme',
+  };
+}
+
+/* ───────────── Tu competencia (visibilidad.competencia) ───────────── */
+
+/** "pastelería Puebla": su giro en pocas palabras y su ciudad (ver `consultaCompetencia`). */
+export function consultaDeCompetencia(r: Revision): string | null {
+  return consultaCompetencia(r.ctx.negocio);
+}
+
+/**
+ * Tres negocios de su giro en su ciudad (Google Maps), con sus señales públicas y la misma calificación para todos
+ * (`armarCompetencia`). Verde si va parejo o adelante del promedio; amarillo si está a menos de 20 puntos; rojo si
+ * más. Lo que no se pudo buscar o comparar queda en gris, sin pedirle nada (la ficha ya pregunta lo suyo); si aquí no
+ * alcanzó, la busca la solución.
+ */
+export async function dictamenCompetencia(r: Revision, d: DatosVisibilidad): Promise<Dictamen | null> {
+  const gris = (porque: string): Dictamen => ({ camara: 'visibilidad.competencia', semaforo: 'gris', resumen: porque, porque, evidencias: [], firmeza: 'firme' });
+  const n = r.ctx.negocio;
+  const c = d.competencia;
+  if (!c && !d.competenciaPrevia) {
+    const enLinea = n.tipo === 'en_linea' || n.perfil.atiendeEnZona === false;
+    if (d.consultaCompetencia) return gris('Esta vez no alcancé a buscar a tu competencia: la busco al preparar tu comparación.');
+    return gris(
+      ciudadParaSeo(n)
+        ? 'Para buscar a tu competencia necesito saber qué vendes.'
+        : enLinea
+          ? 'Vendes en línea: a tu competencia no la encuentro en un mapa. Te la busco en internet al preparar tu comparación.'
+          : 'Para buscar a tu competencia necesito saber en qué ciudad atiendes.',
+    );
+  }
+  // Si el lector sí está pero esta vez no respondió, se dice qué sigue: la solución la vuelve a buscar.
+  if (c && !c.fichas.length)
+    return gris(c.motivo && /no tengo con qu/i.test(c.motivo) ? 'Hoy no pude buscar a tu competencia en Google Maps.' : `Hoy no pude buscar a tu competencia en Google Maps ("${c.consulta}"). La vuelvo a buscar al preparar tu comparación.`);
+  // Su ficha: la de esta vuelta o, si esta vez no se leyó (no se buscó o Google no dejó), la que ya se leyó como suya
+  // (`lecturas.google` solo guarda una ficha confirmada como suya).
+  const suya = d.ficha?.ficha ?? ((r.ctx.lecturas.google as LecturaFichaAmplia | undefined) ?? null);
+  const sinFicha = !suya && !!d.ficha && !!d.ficha.busqueda && !d.ficha.activo && d.ficha.dudosas.length === 0;
+  if (!suya && !sinFicha) return gris('Para compararte primero necesito saber cuál es tu ficha de Google.');
+  const tienePagina = !!d.sitio?.abre || activosDe(r, 'sitio').length > 0 || esPaginaPropia(suya?.sitioWeb);
+  // Con la búsqueda de hace un rato: los mismos competidores; solo "Tú" se vuelve a calcular con lo de hoy.
+  const armada: CompetenciaLeida | { motivo: string } = c
+    ? armarCompetencia({
+        consulta: c.consulta,
+        ciudad: n.ciudad,
+        fichas: c.fichas,
+        buscadoEn: c.buscadoEn,
+        suya,
+        sinFicha,
+        tienePagina,
+        propios: {
+          nombre: nombreReal(r),
+          telefonos: [n.whatsapp, n.perfil.telefono, suya?.telefono, ...(d.sitio?.telefonos ?? [])],
+          sitios: [...activosDe(r, 'sitio').map((a) => a.url), d.sitio?.urlFinal ?? null],
+        },
+      })
+    : { ...(d.competenciaPrevia as CompetenciaLeida), tu: tuEnCompetencia(suya, sinFicha, tienePagina) };
+  if ('motivo' in armada) return gris(armada.motivo);
+  for (const x of armada.competidores) r.leida(x.url, x.nombre);
+  await r.guardarLectura('competencia', armada);
+  const consultaUsada = armada.consulta;
+
+  const tu = armada.tu.senales;
+  const puntos = armada.tu.puntos ?? 0;
+  const prom = promedio(armada) ?? 0;
+  const mejor = armada.competidores[0];
+  const ventaja = comparar(tu, mejor.senales, 'local').teGana[0];
+  const semaforo = puntos >= prom ? 'verde' : puntos >= prom - 20 ? 'amarillo' : 'rojo';
+  const evidencias: EvidenciaNueva[] = [
+    ev.medicion('Búsqueda en Google Maps', `Buscamos "${consultaUsada}" en Google Maps el ${fechaCorta(armada.buscadoEn)}: salieron ${lista(armada.competidores.map((x) => renglonCompetidor(x, 'local')))}.`, armada.fuenteUrl),
+  ];
+  if (suya) evidencias.push(evFicha(d, suya, `Tú: ${[tu.estrellas != null ? `${tu.estrellas.toFixed(1)} ★` : null, tu.resenas != null ? `${tu.resenas} reseñas` : null, tu.fotos != null ? `${tu.fotos} fotos` : null].filter(Boolean).join(', ') || 'tu ficha'}.`));
+  return {
+    camara: 'visibilidad.competencia',
+    semaforo,
+    resumen:
+      semaforo === 'verde'
+        ? `Vas parejo o adelante de tu competencia en Google: tú sacas ${puntos} de 100 y ellos ${prom} en promedio.`
+        : `${mejor.nombre} te gana en Google: saca ${mejor.puntos} de 100 y tú ${puntos}.${ventaja ? ` ${ventaja}` : ''}`,
+    detalle: [...armada.competidores.map((x) => `· ${renglonCompetidor(x, 'local')}: ${x.puntos} de 100`), COMO_SE_CALIFICA.local].join('\n'),
+    evidencias,
+    firmeza: 'firme',
+  };
+}
+
 async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   const d = datos.get(r);
   if (!d) return [];
@@ -848,6 +1035,8 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
     r.tiene('visibilidad.datos') ? dictamenDatos(r, d) : null,
     r.tiene('visibilidad.google') ? dictamenGoogle(r, d) : null,
     r.tiene('visibilidad.asistentes') ? dictamenAsistentes(r, d) : null,
+    r.tiene('visibilidad.seo') ? dictamenSeo(r, d) : null,
+    r.tiene('visibilidad.competencia') ? await dictamenCompetencia(r, d) : null,
   ];
 }
 
@@ -867,7 +1056,9 @@ function criterios(r: Revision, d: DatosVisibilidad): string {
 - visibilidad.pedir_resenas: ¿hay un enlace o QR directo para dejar reseña? Acepta la sugerencia.
 - visibilidad.datos: compara nombre, teléfono, dirección y horario entre Google Maps, su página y sus redes. TELÉFONOS: dos números distintos NO son un error (uno para WhatsApp y otro para llamadas, o de sucursales): nunca le pidas unificarlos ni dejar uno solo, nunca rojo ni alerta por eso; ya va una pregunta con botones medida con código, acéptala. Solo si el dueño dijo que un número ya no es suyo y sigue publicado, eso sí se corrige. Si una dirección choca con la que dio el dueño, rojo y crea la alerta datos_distintos. Si solo difieren lugares públicos entre sí (Google contra Facebook, por ejemplo), puede ser otra sucursal: amarillo, sin alerta, y dilo así. Lo que se completó desde Google, su página o sus redes no es dato del dueño. Si solo es el formato (abreviaturas, lada), no cuenta como diferencia. Revisa también los horarios si hay en dos lugares.
 ${busco}
-- visibilidad.asistentes: ya está medida con una pregunta real a un asistente; no la cambies.`;
+- visibilidad.asistentes: ya está medida con una pregunta real a un asistente; no la cambies.
+- visibilidad.seo: ya está medida con código (título, descripción y frase grande de su página); no la cambies.
+- visibilidad.competencia: ya está medida con código (negocios de su giro en Google Maps, misma regla para todos); no la cambies ni agregues competidores que no se leyeron.`;
 }
 
 async function agente(r: Revision) {

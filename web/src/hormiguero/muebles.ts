@@ -6,6 +6,20 @@ import { APOYO } from './paleta';
 import { grilla, nuevosPixeles, type Paleta, type Pixeles } from './pixeles';
 
 const MUEBLES: Record<string, string[]> = {
+  // "Trabajo personalizado" (K, 00:28): la mesa donde arma lo que le pidas.
+  mesa_de_trabajo: [
+    '.PPPPP....GGG.',
+    '.PaaaP....GkG.',
+    '.PPPPP.....n..',
+    '.PaaPP.....n..',
+    '.PPPPP.xxx.n..',
+    'NNNNNNNNNNNNNN',
+    'nlllllllllllln',
+    'n.l........l.n',
+    'n.lNNNNNNNNl.n',
+    'n.l........l.n',
+    'n............n',
+  ],
   caballete: [
     '......N.......',
     '..PPPPPPPPPP..',

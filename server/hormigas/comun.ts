@@ -166,8 +166,17 @@ export class Revision {
     this.cerradas.set(clave, { semaforo: v.semaforo, porque });
   }
 
-  /** Mensaje en el hilo (sin repetir el mismo pedido en varias cámaras). */
+  /**
+   * Mensaje en el hilo (sin repetir el mismo pedido en varias cámaras). Mientras la Gerenta sigue en la apertura
+   * (llamado temprano, etapa `platica`) no se le escribe nada: el dueño todavía no conoce a esta hormiguita y su primer
+   * mensaje debe ser su presentación (acuerdo B; B3 02:25). Lo que se le pide se queda en su habitación con su "?", y lo
+   * que solo se pregunta con botones lo manda la revisión siguiente o su presentación.
+   */
   async decir(texto: string, o: { pide?: PeticionDueno | null; camara?: string | null; botones?: BotonRapido[] } = {}): Promise<void> {
+    if (this.ctx.negocio.etapa === 'platica') {
+      this.nota(`En la apertura todavía no le escribo: "${texto.slice(0, 70)}…" se queda en su habitación.`);
+      return;
+    }
     const clave = o.pide ? `pide:${o.pide.tipo}:${o.pide.texto}` : `msg:${texto}`;
     if (this.pedidos.has(clave)) return;
     this.pedidos.add(clave);
@@ -206,10 +215,28 @@ export class Revision {
     return { usadas: false, texto: `Recibí ${plural ? 'tus capturas' : 'tu captura'}, pero esta vez no alcancé a leer lo que necesitaba.` };
   }
 
+  /** ¿Ya se le pidió esto mismo en su plática? (lo haya contestado, dejado para después o no). */
+  private yaSeLePidio(texto: string): boolean {
+    return (this.ctx.hilo ?? []).some((m) => m.autor === 'hormiga' && m.pide?.texto === texto);
+  }
+
   /** Manda en UN solo mensaje todo lo que esta hormiguita necesita del dueño (y el acuse de sus capturas). */
   async enviarPedidos(): Promise<void> {
-    const lista = this.porPedir.splice(0);
     const acuse = this.acuseDeCapturas();
+    // Lo que ya se le pidió en su plática no se le vuelve a pedir (B3 01:59: con el llamado temprano la revisión corre
+    // dos veces, y el dueño veía otra vez lo que acababa de dejar para después). Sigue en su habitación, con su "?".
+    // Si mandó capturas en esta vuelta, sí se le contesta (acuse) y, si no se pudieron leer, se le pide otra vez.
+    const todos = this.porPedir.splice(0);
+    // Y si ya tiene una petición nuestra en su plática, no se le suma otra (una a la vez): solo una pregunta con botones
+    // nueva, que se contesta de un toque. Lo demás espera en su habitación.
+    const hilo = this.ctx.hilo ?? [];
+    const yaTienePeticion = hilo.some((m) => m.autor === 'hormiga' && m.pide);
+    // ¿Hay una pregunta con botones suya que el dueño todavía no contesta (p. ej. la de su presentación)? Entonces
+    // tampoco se suma otra pregunta: una a la vez.
+    const ultimaConBotones = [...hilo].reverse().findIndex((m) => m.autor === 'hormiga' && m.botones.length > 0);
+    const preguntaAbierta = ultimaConBotones >= 0 && !hilo.slice(hilo.length - ultimaConBotones).some((m) => m.autor === 'dueno');
+    const lista = acuse ? todos : todos.filter((p) => !this.yaSeLePidio(p.peticion.texto) && (!yaTienePeticion || p.botones?.length) && !(preguntaAbierta && p.botones?.length));
+    if (todos.length > lista.length) this.nota(`Pedidos: ${todos.length - lista.length} se quedan en su habitación (ya tiene una petición en su plática).`);
     if (lista.length === 0) {
       if (!acuse) return;
       if (acuse.usadas) {
@@ -222,24 +249,26 @@ export class Revision {
       return;
     }
     const antes = acuse ? `${acuse.texto} ` : '';
-    // Botones: los de la pregunta que los traiga (solo una por mensaje; siempre con "Después").
-    const conBotones = lista.find((p) => p.botones?.length);
-    const botones = conBotones?.botones?.length ? (conBotones.botones.some((b) => b.valor === 'despues') ? conBotones.botones : [...conBotones.botones, { valor: 'despues', texto: 'Después' }]) : undefined;
-    if (lista.length === 1) {
-      const p = lista[0];
-      const pedido = acuse && !acuse.usadas ? `Si puedes, inténtalo otra vez: ${minuscula(p.peticion.texto)}.` : `${p.peticion.texto}.`;
-      await this.decir(p.mensaje ? `${antes}${p.mensaje}` : `${antes}${pedido} Si hoy no puedes, no pasa nada: lo dejamos para después.`, { pide: p.peticion, camara: p.camara, botones });
-      return;
-    }
-    const principal = conBotones ?? lista.find((p) => p.peticion.tipo === 'captura') ?? lista[0];
-    const texto = `${antes}Para terminar de revisar me ayudarían estas cosas, cuando puedas y sin prisa:\n${lista.map((p) => `• ${p.peticion.texto}`).join('\n')}\nSi hoy no puedes, no pasa nada: lo dejamos para después.`;
-    await this.decir(texto, { pide: principal.peticion, camara: principal.camara, botones });
+    // UNA sola petición en su plática (punto 7 del dueño: "una sola pregunta"): la que trae botones, si no la de un dato,
+    // si no la primera. Las demás se quedan en su habitación (con su "?" y lo que pide), sin llenar el chat de una lista.
+    const orden = (p: (typeof lista)[number]) => (p.botones?.length ? 0 : p.peticion.tipo === 'dato' ? 1 : 2);
+    const p = [...lista].sort((a, b) => orden(a) - orden(b))[0];
+    const botones = p.botones?.length ? (p.botones.some((b) => b.valor === 'despues') ? p.botones : [...p.botones, { valor: 'despues', texto: 'Después' }]) : undefined;
+    const pedido = acuse && !acuse.usadas ? `Si puedes, inténtalo otra vez: ${minuscula(p.peticion.texto)}.` : `${p.peticion.texto}.`;
+    if (lista.length > 1) this.nota(`Pedidos: va solo "${p.peticion.texto}"; ${lista.length - 1} más se quedan en su habitación.`);
+    await this.decir(p.mensaje ? `${antes}${p.mensaje}` : `${antes}${pedido} Si hoy no puedes, no pasa nada: lo dejamos para después.`, { pide: p.peticion, camara: p.camara, botones });
   }
 
   /** Alerta para el resumen (sin repetir). Si trae fuente, debe ser citable. */
   async alerta(a: AlertaNueva & { camara?: string | null }): Promise<void> {
     const clave = `${a.tipo}:${a.titulo}`;
     if (this.avisos.has(clave)) return;
+    // Una sola alerta de marca parecida (punto 9 de CF): la cuenta la hormiguita de Marca, que es la que busca el
+    // nombre. Si otra la ve (un perfil o una ficha con un nombre parecido), queda en su hallazgo, no como alerta.
+    if (a.tipo === 'marca_parecida' && (this.ctx.hormiga !== 'marca' || [...this.avisos].some((k) => k.startsWith('marca_parecida:')))) {
+      this.nota(`Marca parecida vista aquí ("${a.titulo}"): ${this.ctx.hormiga !== 'marca' ? 'la alerta la da la hormiguita de Marca' : 'ya hay una alerta de marca parecida'}.`);
+      return;
+    }
     if (a.fuenteUrl && !this.citable(a.fuenteUrl)) throw new Error(`La alerta cita ${a.fuenteUrl}, que no se leyó en esta revisión. Usa una fuente leída o quita la dirección.`);
     this.avisos.add(clave);
     await this.ctx.crearAlerta({ tipo: a.tipo, titulo: a.titulo, texto: a.texto, fuenteUrl: a.fuenteUrl ?? null, camara: a.camara ?? null }).catch(() => undefined);
@@ -442,7 +471,7 @@ export function herramientasRevision(r: Revision): HerramientaIA[] {
     },
     {
       nombre: 'crear_alerta',
-      descripcion: 'Alerta de riesgo para el resumen: marca parecida, usuario o dominio ocupado, cuenta que parece ajena, reseñas sin responder o datos distintos entre plataformas.',
+      descripcion: 'Alerta de riesgo para el resumen: marca parecida (solo la hormiguita de Marca, una sola), usuario o dominio ocupado, cuenta que parece ajena, reseñas sin responder o datos distintos entre plataformas.',
       entrada: z.object({
         tipo: z.enum(['marca_parecida', 'usuario_ocupado', 'dominio_ocupado', 'cuenta_ajena', 'resena_sin_responder', 'datos_distintos']),
         titulo: z.string().min(4),

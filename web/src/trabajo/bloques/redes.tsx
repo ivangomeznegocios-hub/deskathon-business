@@ -2,11 +2,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { BotonCopiar } from '../../ui/Copiar';
 import { IconoAtras, IconoSiguiente } from '../../ui/iconos';
-import { Imagen } from '../../ui/Imagen';
+import { ImagenAmpliable } from './EnGrande';
 import { prefiereQuieto } from '../../ui/medida';
 import { IconoRed, redDeNombre } from '../../ui/Redes';
 import { BotonGuardar, TituloBloque, type B } from './basicos';
 import { textoDeGuion } from './texto';
+import { anuncioDeGoogle } from '../reglas-ficha';
 
 /* ───────────── Publicaciones en tira (la semana 1, compacta) ───────────── */
 
@@ -55,7 +56,7 @@ function MiniPublicacion({ p, i, total }: { p: B<'publicaciones'>['publicaciones
     <li className="tira__item" aria-label={`${i + 1} de ${total}: ${p.dia}`}>
       <article className="mini-pub">
         <div className={`mini-pub__imagen ${p.imagenUrl ? '' : 'mini-pub__imagen--vacia'}`}>
-          {p.imagenUrl ? <Imagen src={p.imagenUrl} alt={`Imagen de la publicación del ${p.dia.toLowerCase()}`} /> : <span aria-hidden="true">{red ? <IconoRed red={red} tamano={40} /> : null}</span>}
+          {p.imagenUrl ? <ImagenAmpliable src={p.imagenUrl} alt={`Imagen de la publicación del ${p.dia.toLowerCase()}`} /> : <span aria-hidden="true">{red ? <IconoRed red={red} tamano={40} /> : null}</span>}
         </div>
         <p className="mini-pub__cuando">
           {red && <IconoRed red={red} tamano={16} />}
@@ -133,7 +134,7 @@ export function BloquePublicacionesCarrusel({ b }: { b: B<'publicaciones'> }) {
                 </header>
                 {p.imagenUrl && (
                   <div className={`publicacion__imagen publicacion__imagen--${p.formato ?? 'cuadrado'}`}>
-                    <Imagen src={p.imagenUrl} alt={`Imagen de la publicación del ${p.dia.toLowerCase()}`} />
+                    <ImagenAmpliable src={p.imagenUrl} alt={`Imagen de la publicación del ${p.dia.toLowerCase()}`} />
                   </div>
                 )}
                 <p className="publicacion__texto">{p.texto}</p>
@@ -244,30 +245,48 @@ export function BloqueGuion({ b }: { b: B<'guion'> }) {
 
 export function BloqueAnuncio({ b, negocio }: { b: B<'anuncio'>; negocio?: string | null }) {
   const nombre = negocio?.trim() || 'Tu negocio';
+  // A4 · En Google el anuncio se ve como un resultado de búsqueda (CF 01:36): "Patrocinado", titular azul y texto
+  // gris, sin imagen. Los de Facebook e Instagram siguen como publicación.
+  const deGoogle = anuncioDeGoogle(b.plataforma);
   return (
     <section className="bloque bloque-anuncio">
       <h4 className="bloque__titulo">Así se vería en {b.plataforma}</h4>
-      <article className="anuncio" aria-label={`Vista del anuncio en ${b.plataforma}`}>
-        <header className="anuncio__cabeza">
-          <span className="anuncio__avatar" aria-hidden="true">
-            {Array.from(nombre)[0]?.toUpperCase()}
+      {deGoogle ? (
+        <article className="anuncio anuncio--google" aria-label={`Vista del anuncio en ${b.plataforma}`}>
+          <span className="anuncio-g__patrocinado">Patrocinado</span>
+          <span className="anuncio-g__quien">
+            <span className="anuncio-g__icono" aria-hidden="true">
+              {Array.from(nombre)[0]?.toUpperCase()}
+            </span>
+            <span className="anuncio-g__nombre">{nombre}</span>
           </span>
-          <span className="anuncio__quien">
-            <strong>{nombre}</strong>
-            <span>Publicidad</span>
-          </span>
-        </header>
-        <p className="anuncio__texto">{b.texto}</p>
-        {b.imagenUrl && (
-          <div className="anuncio__imagen">
-            <Imagen src={b.imagenUrl} alt={`Imagen del anuncio: ${b.titular}`} />
+          <strong className="anuncio-g__titular">{b.titular}</strong>
+          <p className="anuncio-g__texto">{b.texto}</p>
+          {b.boton && <span className="anuncio-g__liga">{b.boton}</span>}
+        </article>
+      ) : (
+        <article className="anuncio" aria-label={`Vista del anuncio en ${b.plataforma}`}>
+          <header className="anuncio__cabeza">
+            <span className="anuncio__avatar" aria-hidden="true">
+              {Array.from(nombre)[0]?.toUpperCase()}
+            </span>
+            <span className="anuncio__quien">
+              <strong>{nombre}</strong>
+              <span>Publicidad</span>
+            </span>
+          </header>
+          <p className="anuncio__texto">{b.texto}</p>
+          {b.imagenUrl && (
+            <div className="anuncio__imagen">
+              <ImagenAmpliable src={b.imagenUrl} alt={`Imagen del anuncio: ${b.titular}`} />
+            </div>
+          )}
+          <div className="anuncio__pie">
+            <strong className="anuncio__titular">{b.titular}</strong>
+            {b.boton && <span className="anuncio__boton">{b.boton}</span>}
           </div>
-        )}
-        <div className="anuncio__pie">
-          <strong className="anuncio__titular">{b.titular}</strong>
-          {b.boton && <span className="anuncio__boton">{b.boton}</span>}
-        </div>
-      </article>
+        </article>
+      )}
       {(b.publico || b.presupuesto) && (
         <dl className="anuncio__datos">
           {b.publico && (
@@ -286,7 +305,7 @@ export function BloqueAnuncio({ b, negocio }: { b: B<'anuncio'>; negocio?: strin
       )}
       <div className="bloque__acciones">
         <BotonCopiar texto={`${b.titular}\n\n${b.texto}`} etiqueta="Copiar textos" descripcion="Copiar el titular y el texto del anuncio" />
-        {b.imagenUrl && <BotonGuardar url={b.imagenUrl} nombre="anuncio" etiqueta="Guardar imagen" descripcion="Guardar la imagen del anuncio" />}
+        {b.imagenUrl && !deGoogle && <BotonGuardar url={b.imagenUrl} nombre="anuncio" etiqueta="Guardar imagen" descripcion="Guardar la imagen del anuncio" />}
       </div>
     </section>
   );

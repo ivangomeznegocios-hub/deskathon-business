@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MensajeVisible } from '../../../shared/contrato';
-import { bloqueActual, esperaRespuesta } from './hilo';
+import { bloqueActual, esBotonDespues, esperaRespuesta, seContestaEscribiendo } from './hilo';
 
 let n = 0;
 function m(autor: MensajeVisible['autor'], texto: string, extra: Partial<MensajeVisible> = {}): MensajeVisible {
@@ -30,5 +30,20 @@ describe('la tarjeta de ahora (sin aspecto de chat)', () => {
     expect(esperaRespuesta(m('hormiga', 'Ya quedó tu logo.'))).toBe(false);
     expect(esperaRespuesta(m('dueno', 'Sí', { botones: [{ valor: 'si', texto: 'Sí' }] }))).toBe(false);
     expect(esperaRespuesta(null)).toBe(false);
+  });
+});
+
+describe('preguntas que se contestan escribiendo', () => {
+  it('reconoce la salida amable', () => {
+    expect(esBotonDespues({ valor: 'despues', texto: 'Después' })).toBe(true);
+    expect(esBotonDespues({ valor: 'x', texto: 'Lo vemos luego' })).toBe(true);
+    expect(esBotonDespues({ valor: 'si', texto: 'Sí, ya tengo' })).toBe(false);
+  });
+
+  it('una pregunta con solo "Después" se contesta escribiendo (o dictando)', () => {
+    expect(seContestaEscribiendo(m('hormiga', '¿A qué número de WhatsApp te escriben?', { botones: [{ valor: 'despues', texto: 'Después' }] }))).toBe(true);
+    expect(seContestaEscribiendo(m('hormiga', '¿Tienes logo?', { botones: [{ valor: 'si', texto: 'Sí' }, { valor: 'despues', texto: 'Después' }] }))).toBe(false);
+    expect(seContestaEscribiendo(m('hormiga', 'Mándame una captura', { pide: { tipo: 'captura', texto: 'Una captura' }, botones: [{ valor: 'despues', texto: 'Después' }] }))).toBe(false);
+    expect(seContestaEscribiendo(m('hormiga', '¿Cómo se llama?'))).toBe(false);
   });
 });

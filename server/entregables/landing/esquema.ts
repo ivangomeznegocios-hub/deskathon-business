@@ -168,6 +168,55 @@ export interface FotoLanding {
   archivoId: string;
   url: string;
   alt: string;
+  /** Medidas reales si se pudieron leer (para declararlas en la página y que no brinque al cargar). */
+  ancho?: number;
+  alto?: number;
+  /** Si es una copia ligera (1280 px) de una foto pesada del dueño: el id de la original (para no repetirla al rehacer). */
+  deArchivo?: string;
+  /**
+   * La revisión con vista vio texto encima (una promoción, un letrero) o una foto que no luce a todo lo ancho: va en la
+   * galería, no de portada ni de fondo.
+   */
+  soloGaleria?: boolean;
+  /** Dónde está lo principal de la foto, de 0 (izquierda) a 100 (derecha): para no cortarlo al recortar en celular. */
+  foco?: number;
+}
+
+/**
+ * Cómo prefiere el dueño su página (bloque `opciones` "¿Cómo la prefieres?" + acción `elegir`):
+ *   fotos          → sus fotos y, donde falten, fotos de uso libre de ambiente (con su crédito al pie).
+ *   ilustraciones  → dibujos propios con los colores de su marca.
+ *   colores        → solo sus colores y letras.
+ */
+export const ESTILOS_IMAGENES = ['fotos', 'ilustraciones', 'colores'] as const;
+export type EstiloImagenes = (typeof ESTILOS_IMAGENES)[number];
+
+/** De dónde salió una foto de uso libre: se guarda para el crédito al pie de la página. */
+export interface CreditoImagen {
+  /** Título del archivo en el catálogo ("Wedding cake with roses"). */
+  titulo: string;
+  autor: string;
+  licencia: string;
+  licenciaUrl: string | null;
+  /** Página del archivo en el catálogo (para "ver la fuente"). */
+  fuenteUrl: string;
+  catalogo: string;
+}
+
+/**
+ * Imagen de ambiente (portada y fondos de sección). Nunca se presenta como producto o trabajo del negocio:
+ * una foto ajena va solo de ambiente y la página dice al pie "Imágenes ilustrativas" con sus créditos.
+ */
+export interface ImagenAmbiente {
+  /** Ruta propia "/f/<id>/<nombre>": la foto se copió a nuestros archivos (nada enlazado de otro sitio). */
+  url: string;
+  ancho: number;
+  alto: number;
+  alt: string;
+  origen: 'libre';
+  credito: CreditoImagen;
+  /** Dónde está lo principal de la foto, de 0 (izquierda) a 100 (derecha). */
+  foco?: number;
 }
 
 export interface ResenaLanding {
@@ -270,7 +319,23 @@ export interface ContenidoLanding {
   imagenCompartir?: string | null;
   /** Se armó sin IA (la IA falló o se acabó el tiempo): solo con datos confirmados. Opcional. */
   armadoSinIA?: boolean;
+  /**
+   * Estilo con que se dibujó (D5). Ausente en las páginas de antes: se dibujan como "colores" (o con su foto si
+   * traen fotos del negocio).
+   */
+  estiloImagenes?: EstiloImagenes;
+  /** true si el estilo lo eligió el dueño (se respeta al rehacer); si no, al rehacer se vuelve a usar lo mejor que haya. */
+  estiloElegido?: boolean;
+  /** Fotos de uso libre de ambiente (portada y fondos de sección), con su crédito. Ausente = ninguna. */
+  ambiente?: ImagenAmbiente[];
   generadoEn: string;
+}
+
+/** ¿Parece un contenido de landing guardado (de cualquier versión)? */
+export function esContenidoLanding(x: unknown): x is ContenidoLanding {
+  if (!x || typeof x !== 'object') return false;
+  const o = x as Record<string, unknown>;
+  return Boolean(o.seo && o.heroe && o.queHacemos && o.cotizador && o.contacto && o.avisoPrivacidad);
 }
 
 /* ═══════════════════════════ Liga única (P1) ═══════════════════════════ */
@@ -298,6 +363,13 @@ export interface ContenidoLigaUnica {
   ciudad: string | null;
   enlaces: EnlaceLigaUnica[];
   notaPie: string | null;
+  /**
+   * Estilo de las imágenes (D5), el mismo que eligió para su página. Ausente (ligas de antes): portada ilustrada con
+   * sus colores.
+   */
+  estiloImagenes?: EstiloImagenes;
+  /** Foto de portada (la misma de su página). `credito` solo si es una foto de uso libre (va al pie). */
+  portada?: { url: string; alt: string; ancho: number | null; alto: number | null; credito: CreditoImagen | null; foco?: number } | null;
   generadoEn: string;
 }
 
@@ -326,6 +398,8 @@ export interface SugerenciaDominio {
 
 export interface ContenidoDominios {
   versionEsquema: 1;
+  /** El dominio que el dueño dijo que ya es suyo (`perfil.notas.dominio_propio`): no se sugiere otro. */
+  propio?: string | null;
   sugerencias: SugerenciaDominio[];
   todosEvaluados: SugerenciaDominio[];
   consejoRegistro: string;

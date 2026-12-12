@@ -116,7 +116,56 @@ function etiquetaEstadoDominio(estado: EstadoDominio['estado']): string {
   return 'No se pudo confirmar ahora';
 }
 
+/** El dominio que el dueño dijo que ya es suyo ("Ya es mío"), limpio. null si no hay o no parece un dominio. */
+export function dominioPropioDe(nota: unknown): string | null {
+  if (typeof nota !== 'string') return null;
+  const limpio = nota
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/[/?#].*$/, '');
+  return limpio.length <= 100 && /^[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9-]{1,63})+$/.test(limpio) && !/\.\./.test(limpio) ? limpio : null;
+}
+
+/** Ya tiene dominio: no se le sugiere otro; se le dice cómo cuidarlo. */
+async function conDominioPropio(ctx: ContextoConstruccion, dominio: string, slug: string): Promise<ResultadoConstruccion> {
+  await ctx.avance('Anotando tu dominio…', 0.5);
+  const contenido: ContenidoDominios = {
+    versionEsquema: 1,
+    propio: dominio,
+    sugerencias: [],
+    todosEvaluados: [],
+    consejoRegistro: 'Ya tienes tu dominio: que esté a tu nombre y renuévalo a tiempo.',
+    generadoEn: new Date().toISOString(),
+  };
+  const vista: BloqueVista[] = [
+    { tipo: 'campos', titulo: 'Tu dominio', campos: [{ etiqueta: 'Dominio', valor: dominio, copiable: true }] },
+    { tipo: 'aviso', tono: 'bien', texto: `${dominio} ya es tuyo: no necesitas otro. Muy pronto vas a poder conectarlo a tu página desde aquí.` },
+    {
+      tipo: 'pasos',
+      titulo: 'Cuídalo',
+      pasos: [
+        { titulo: 'Que esté a tu nombre y con tu correo', detalle: 'Entra a donde lo compraste y revisa que el titular seas tú, no un tercero.' },
+        { titulo: 'Renuévalo antes de que venza', detalle: 'Si vence, alguien más lo puede comprar. Activa la renovación automática o ponte un recordatorio.' },
+        { titulo: 'Guarda tu usuario y contraseña', detalle: 'En un lugar seguro, para que nunca dependas de alguien más para moverlo.' },
+      ],
+    },
+  ];
+  let miniatura: ArchivoRef | null = null;
+  const imagen = await generarMiniaturaDominios([dominio], kitParaPagina(ctx.kit, `${ctx.negocio.giro ?? ''} ${ctx.negocio.frase ?? ''}`), true, true).catch(() => null);
+  if (imagen) {
+    miniatura = await ctx.archivos.guardar({ nombre: `miniatura-dominio-${slug}.${imagen.mime === 'image/jpeg' ? 'jpg' : 'png'}`, mime: imagen.mime, bytes: imagen.bytes, origen: 'generado' });
+  }
+  await ctx.avance('Tu dominio quedó anotado', 1);
+  return { titulo: 'Tu dominio', contenido, vista, archivos: [], miniatura, salidas: { descargar: false, conectar: 'pronto' } };
+}
+
 export const construirDominios: Constructora = async (ctx: ContextoConstruccion): Promise<ResultadoConstruccion> => {
+  // Si ya dijo que un dominio es suyo ("Ya es mío"), ese es "Tu dominio": no se le sugieren otros.
+  const propio = dominioPropioDe(ctx.negocio.perfil?.notas?.dominio_propio);
+  if (propio) return conDominioPropio(ctx, propio, slugSeguro(ctx.negocio.slug || ctx.negocio.nombre || propio, 'mi-negocio'));
+
   await ctx.avance('Pensando nombres de dominio…', 0.2);
 
   // Sin nombre confirmado (H-26) no se propone "tunegocio.mx": las ideas salen de lo que vende.
@@ -240,37 +289,7 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     generadoEn: new Date().toISOString(),
   };
 
-  const fechaLegible = new Date().toLocaleDateString('es-MX', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-
-  const textoArchivo = [
-    `DOMINIOS SUGERIDOS PARA ${nombre.toUpperCase()}`,
-    `Consultado el ${fechaLegible}`,
-    '',
-    ...sugerencias.map(
-      (s, i) => `${i + 1}. ${s.dominio} — ${etiquetaEstadoDominio(s.estado)}\n   ${s.razon}`,
-    ),
-    '',
-    ocupados.length > 0
-      ? `Ya ocupados en esta consulta: ${ocupados.map((o) => o.dominio).join(', ')}`
-      : '',
-    '',
-    `Consejo: ${contenido.consejoRegistro}`,
-    'Nota: La disponibilidad final siempre se confirma al momento de registrar el dominio.',
-  ]
-    .filter((l) => l !== undefined)
-    .join('\n');
-
-  const archivoResumen = await ctx.archivos.guardar({
-    nombre: `dominios-${slug}.txt`,
-    mime: 'text/plain; charset=utf-8',
-    bytes: new TextEncoder().encode(textoArchivo),
-    origen: 'generado',
-  });
-
+  // Nada se descarga como nota (lo pidió el dueño): todo va en la ficha, con el dominio para copiar.
   const nSug = sugerencias.length;
   const vista: BloqueVista[] = [];
   if (sinNombre) {
@@ -342,9 +361,9 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     titulo: 'Dominios para tu negocio',
     contenido,
     vista,
-    archivos: [archivoResumen],
+    archivos: [],
     miniatura,
-    salidas: { descargar: true, conectar: 'no' },
+    salidas: { descargar: false, conectar: 'no' },
     // Sin insistir: si ya se le preguntó en esta plática, no se repite al rehacerlos.
     preguntas: sinPreguntasRepetidas(
       ocupados.length > 0

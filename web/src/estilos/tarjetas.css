@@ -27,6 +27,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden; /* A4 · el paso nuevo entra deslizándose sin asomar una barra de lado */
   overscroll-behavior: contain;
   scroll-behavior: auto;
 }
@@ -119,7 +120,8 @@
 /* H-11 · En celular el regreso es solo la flecha (el nombre de la hormiguita ya va arriba del título; el
    botón conserva "Volver a …" para lectores de pantalla) y las insignias del encabezado pueden partirse en dos
    renglones en vez de salirse de la pantalla. */
-.app--celular .cabeza__atras {
+.app--celular .cabeza__atras,
+.cabeza__atras--solo {
   justify-content: center;
   padding: 0;
 }

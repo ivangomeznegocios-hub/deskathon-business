@@ -39,11 +39,15 @@
   transform: scale(0.97);
 }
 /* En el celular: botón redondo abajo a la derecha (no tapa las habitaciones de arriba de cada túnel); el
-   nombre va para lectores de pantalla y la burbujita dice que ahí se pregunta. */
+   nombre va para lectores de pantalla y la burbujita dice que ahí se pregunta. En computadora, con el panel
+   abierto, también se hace redondo (el hormiguero queda más angosto y no debe taparlo). */
 .app--celular .pregunta-gerenta {
   top: auto;
   right: 12px;
   bottom: 12px;
+}
+.app--celular .pregunta-gerenta,
+.app--con-panel .pregunta-gerenta {
   justify-content: center;
   width: 56px;
   height: 56px;
@@ -52,7 +56,8 @@
   border-radius: 50%;
   border-width: 2px;
 }
-.app--celular .pregunta-gerenta__texto {
+.app--celular .pregunta-gerenta__texto,
+.app--con-panel .pregunta-gerenta__texto {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -60,7 +65,8 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.app--celular .pregunta-gerenta:not(.pregunta-gerenta--espera) .pregunta-gerenta__retrato::after {
+.app--celular .pregunta-gerenta:not(.pregunta-gerenta--espera) .pregunta-gerenta__retrato::after,
+.app--con-panel .pregunta-gerenta:not(.pregunta-gerenta--espera) .pregunta-gerenta__retrato::after {
   content: '…';
   position: absolute;
   top: -12px;
@@ -987,4 +993,137 @@
 .camara--necesita {
   border-color: #fbbf24;
   background: #fffbeb;
+}
+
+/* ═══════════════ Ayuda de un toque (Gerenta) ═══════════════ */
+
+.sugerencias {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sugerencias__titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.sugerencias__lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sugerencias__chip {
+  text-align: left;
+  line-height: 1.25;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.tarjeta-hormiga__ir {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tarjeta-hormiga__ir .boton {
+  padding-left: 8px;
+  border-color: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 40%, var(--borde));
+  background: color-mix(in srgb, var(--color-hormiga, var(--gerenta)) 9%, white);
+}
+/* Mientras busca al negocio: las redes se encienden una por una (sabe dónde está buscando). */
+.personaje__busca {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 4px;
+}
+.personaje__red {
+  display: inline-flex;
+  opacity: 0.25;
+  filter: grayscale(1);
+  animation: busca-red 2.7s ease-in-out infinite;
+}
+@keyframes busca-red {
+  0%,
+  100% {
+    opacity: 0.25;
+    filter: grayscale(1);
+    transform: none;
+  }
+  12%,
+  30% {
+    opacity: 1;
+    filter: none;
+    transform: translateY(-3px) scale(1.12);
+  }
+  45% {
+    opacity: 0.6;
+    filter: none;
+    transform: none;
+  }
+}
+/* ═══════════════ "Lo que te espera ahora" (Gerenta) ═══════════════ */
+
+.te-esperan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.te-esperan__titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.te-esperan__lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.te-esperan__fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 12px 6px 6px;
+  border: 1.5px solid color-mix(in srgb, var(--color-hormiga) 35%, var(--borde));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-hormiga) 7%, white);
+  color: var(--texto);
+  text-align: left;
+  transition:
+    background-color var(--transicion),
+    transform 160ms ease;
+}
+.te-esperan__fila:hover {
+  background: color-mix(in srgb, var(--color-hormiga) 14%, white);
+}
+.te-esperan__fila:active {
+  transform: scale(0.99);
+}
+.te-esperan__fila--te_necesita {
+  border-color: #fbbf24;
+  background: #fffbeb;
+}
+.te-esperan__texto {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.te-esperan__ir {
+  flex: none;
+  font-weight: 800;
+  font-size: 15px;
+  color: color-mix(in srgb, var(--color-hormiga) 60%, black);
+}.te-esperan__detalle {
+  display: block;
+  margin-top: 2px;
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--texto-2);
 }

@@ -41,8 +41,8 @@ export function Trabajo({ amplio, objetivo }: { amplio: boolean; objetivo: Objet
   let contenido;
   let que;
   if (objetivo.resumen) [contenido, que] = [<Resumen amplio={amplio} />, 'tu resumen'];
-  else if (camara) [contenido, que] = [<Ficha camara={camara} amplio={amplio} />, 'esta ficha'];
-  else if (objetivo.hormiga && esRama(objetivo.hormiga)) [contenido, que] = [<EspacioHormiga clave={objetivo.hormiga} amplio={amplio} />, 'este espacio'];
+  else if (camara) [contenido, que] = [<Ficha key={camara.id} camara={camara} amplio={amplio} />, 'esta ficha'];
+  else if (objetivo.hormiga && esRama(objetivo.hormiga)) [contenido, que] = [<EspacioHormiga key={objetivo.hormiga} clave={objetivo.hormiga} amplio={amplio} />, 'este espacio'];
   else [contenido, que] = [<EspacioGerenta amplio={amplio} />, 'la plática'];
 
   // Si algo de este espacio falla al dibujarse, solo aquí sale el aviso (el hormiguero y el dock siguen).

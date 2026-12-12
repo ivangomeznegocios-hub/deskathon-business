@@ -253,10 +253,16 @@ export function crearMemoria(): Memoria {
   memoria.orquesta = {
     async activarHormigas(negocioId, decisiones, o) {
       registrar('activarHormigas', negocioId, decisiones, o);
-      if (!o?.temprano) memoria.decisiones = decisiones;
-      // Como la orquesta: la presentación de cada una que entra es el primer mensaje de su hilo (acuerdo B).
+      const temprano = !!o?.temprano || o?.cerrarApertura === false;
+      if (!temprano) memoria.decisiones = decisiones;
+      // Como la orquesta: cada una que entra queda activada y se presenta (acuerdo B). En un llamado temprano solo se
+      // presenta si la Gerenta mandó su presentación; si no, al cierre (con la que llegue o una de respaldo).
       for (const d of decisiones) {
-        if (!d.activar || estado(negocioId).mensajes.some((m) => m.hilo === d.hormiga && m.autor === 'hormiga')) continue;
+        if (!d.activar) continue;
+        const h = estado(negocioId).hormigas.find((x) => x.clave === d.hormiga);
+        if (h && !h.activada) emitir(negocioId, { tipo: 'hormiga.llamada', datos: { ...h, activada: true, estado: 'trabajando', motivo: d.motivo } });
+        if (temprano && !d.presentacion?.texto?.trim()) continue;
+        if (estado(negocioId).mensajes.some((m) => m.hilo === d.hormiga && m.presentacion)) continue;
         const mensaje: MensajeVisible = {
           id: nuevoId('men-'),
           hilo: d.hormiga,
@@ -265,14 +271,14 @@ export function crearMemoria(): Memoria {
           botones: (d.presentacion?.botones ?? []).slice(0, 4),
           tarjetas: [],
           adjuntos: [],
-          pide: null,
+          pide: d.presentacion?.pide ?? null,
           camaraId: null,
           creadoEn: ahora(),
           presentacion: true,
         };
         emitir(negocioId, { tipo: 'mensaje.guardado', datos: mensaje });
       }
-      if (!o?.temprano) emitir(negocioId, { tipo: 'negocio.actualizado', datos: { ...estado(negocioId).negocio, etapa: 'llamado' } });
+      if (!temprano) emitir(negocioId, { tipo: 'negocio.actualizado', datos: { ...estado(negocioId).negocio, etapa: 'llamado' } });
     },
     async activarAMano(negocioId, hormiga) {
       registrar('activarAMano', negocioId, hormiga);

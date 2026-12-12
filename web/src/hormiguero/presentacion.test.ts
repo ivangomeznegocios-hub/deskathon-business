@@ -57,9 +57,12 @@ describe('presentación de una en una', () => {
     P.presentada(e, 'marca');
     expect(P.presentandoAhora(e)).toBe('redes');
     expect(P.leerPresentacion().final).toBe(false);
+    expect(P.leerPresentacion().fum).toEqual({});
     P.presentada(e, 'redes');
     expect(P.presentandoAhora(e)).toBeNull();
     expect(P.leerPresentacion().final).toBe(true);
+    // Al terminar la última se desbloquea todo: ¡fum! en cada túnel.
+    expect(Object.keys(P.leerPresentacion().fum).sort()).toEqual(['marca', 'redes']);
     // Al volver a abrir el mismo negocio, ya no se presenta.
     P.olvidarPresentacion();
     P.sincronizarPresentacion(e);

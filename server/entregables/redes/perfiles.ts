@@ -17,6 +17,7 @@ import {
   unirListaEs,
   urlPrincipalNegocio,
 } from './comun';
+import { estiloDeImagenes, ilustracionDelGiro } from './estilo';
 import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca } from './imagenes';
 import { categoriaGoogleSugerida, datosBase, invitacionCorta, normalizar, ofertaBreve, telefonoDelDueno, yaDiceConQuien } from './negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
@@ -235,9 +236,13 @@ ${REGLAS_COMUNES_F}`;
 
   await ctx.avance('Diseñando tu foto de perfil y portada…', 0.55);
 
+  // La portada respeta el estilo que el dueño ya eligió en otra solución (§5); sin elegir, su foto si hay.
   const fotosReales = await cargarFotosReales(ctx, 1);
-  const fotoPortada = fotosReales[0]?.bytes ?? null;
-  const mimePortada = fotosReales[0]?.mime;
+  const preferido = estiloDeImagenes(ctx, fotosReales.length > 0);
+  const usar = preferido.elegido ? preferido.estilo : fotosReales.length ? 'fotos' : 'colores';
+  const fondoPortada = usar === 'fotos' ? (fotosReales[0] ?? null) : usar === 'ilustraciones' ? await ilustracionDelGiro(ctx, 0) : null;
+  const fotoPortada = fondoPortada?.bytes ?? null;
+  const mimePortada = fondoPortada?.mime;
   const usoAmbientacion = false;
 
   const fotoPerfilExistente = ctx.kit.logo.iconoId || ctx.kit.logo.colorId;
@@ -312,16 +317,8 @@ ${REGLAS_COMUNES_F}`;
     crearMiniaturaMarca(ctx, 'miniatura-perfiles.png', 'Perfiles listos', `${perfilesSaneados.length} redes al día`),
   ]);
 
+  // Lo visual primero (vuelta del dueño): su foto y su portada arriba; los avisos, abajo.
   const vista: BloqueVista[] = [];
-  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
-  if (!fotoPortada) {
-    vista.push({
-      tipo: 'aviso',
-      tono: 'info',
-      texto: 'La portada la armé con tus colores. Si me pasas una foto de tu trabajo o de tu lugar, la pongo de fondo.',
-    });
-  }
-
   vista.push({
     tipo: 'galeria',
     titulo: 'Tu foto de perfil y tu portada',
@@ -330,6 +327,15 @@ ${REGLAS_COMUNES_F}`;
       { url: portadaArch.url, alt: `Portada de ${nombre}`, pie: 'Portada horizontal (Facebook / LinkedIn)', fondo: 'claro' },
     ],
   });
+  if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  // Si eligió "Solo mis colores" a propósito, no se le insiste con fotos.
+  if (!fotoPortada && !(preferido.elegido && usar === 'colores')) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: 'La portada la armé con tus colores. Si me pasas una foto de tu trabajo o de tu lugar, la pongo de fondo.',
+    });
+  }
 
   for (const p of perfilesSaneados) {
     vista.push({

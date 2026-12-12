@@ -64,7 +64,8 @@ const cache = new Map<string, { hasta: number; promesa: Promise<ResultadoActor<u
 export async function correrActor<T = Record<string, unknown>>(
   actor: string,
   entrada: Record<string, unknown>,
-  o: { tiempoMs?: number; maxItems?: number } = {},
+  /** `memoriaMb`: menos memoria para una lectura secundaria (deja lugar a las demás que corren al mismo tiempo). */
+  o: { tiempoMs?: number; maxItems?: number; memoriaMb?: number } = {},
 ): Promise<ResultadoActor<T>> {
   const token = process.env.APIFY_TOKEN?.trim();
   if (!token) return { ok: false, motivo: 'Sin APIFY_TOKEN.', ms: 0 };
@@ -82,7 +83,7 @@ export async function correrActor<T = Record<string, unknown>>(
     let cobro = TOPE_COBRO_USD[actor];
     for (let intento = 1; ; intento++) {
       const tiempoMs = total - (Date.now() - inicio);
-      const res = await unaCorrida<T>(actor, entrada, token, tiempoMs, o.maxItems, cobro);
+      const res = await unaCorrida<T>(actor, entrada, token, tiempoMs, o.maxItems, cobro, o.memoriaMb);
       const quedan = total - (Date.now() - inicio);
       // Si el actor pide un tope de cobro mayor (hasta US$1), se repite una vez con ese tope.
       if (!res.ok && res.minimoUsd && res.minimoUsd <= 1 && cobro !== res.minimoUsd && quedan > 20_000) {
@@ -166,9 +167,10 @@ async function unaCorrida<T>(
   tiempoMs: number,
   maxItems: number | undefined,
   cobroUsd?: number,
+  memoriaMb?: number,
 ): Promise<({ ok: true; items: T[] } | { ok: false; motivo: string }) & { ocupado?: boolean; minimoUsd?: number }> {
   const segundos = Math.max(10, Math.floor(tiempoMs / 1000) - 8);
-  const params = new URLSearchParams({ timeout: String(segundos), memory: String(MEMORIA[actor] ?? 1024), format: 'json', clean: '1' });
+  const params = new URLSearchParams({ timeout: String(segundos), memory: String(memoriaMb ?? MEMORIA[actor] ?? 1024), format: 'json', clean: '1' });
   if (maxItems) params.set('maxItems', String(maxItems));
   if (cobroUsd) params.set('maxTotalChargeUsd', String(cobroUsd));
   const r = await traer(`https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?${params}`, {
@@ -628,7 +630,7 @@ export async function leerFichaGoogle(entrada: EntradaFicha, o: { tiempoMs?: num
 /** Como `leerFichaGoogle`, pero si se busca por nombre devuelve hasta `cuantas` candidatas (para confirmar cuál es). */
 export async function buscarFichas(
   entrada: EntradaFicha,
-  o: { tiempoMs?: number; resenas?: number; cuantas?: number } = {},
+  o: { tiempoMs?: number; resenas?: number; cuantas?: number; memoriaMb?: number } = {},
 ): Promise<{ fichas: LecturaFichaAmplia[]; motivo: string | null }> {
   if (!hayApify()) return { fichas: [], motivo: 'Hoy no tengo con qué leer Google Maps por mi cuenta.' };
   const e = typeof entrada === 'string' ? (/^https?:\/\//i.test(entrada.trim()) ? { url: entrada.trim() } : { nombre: entrada.trim() }) : entrada;
@@ -658,11 +660,46 @@ export async function buscarFichas(
       : // Sin countryCode: con él, si hay menos fichas que las pedidas, el lector barre todo el país (90 búsquedas)
         // hasta pasarse de tiempo (H-36, 11 dic 2026). La ciudad ya va en la búsqueda.
         { ...base, searchStringsArray: [busqueda], maxCrawledPlacesPerSearch: cuantas },
-    { tiempoMs: o.tiempoMs ?? 85_000, maxItems: cuantas },
+    { tiempoMs: o.tiempoMs ?? 85_000, maxItems: cuantas, memoriaMb: o.memoriaMb },
   );
   if (!r.ok) return { fichas: [], motivo: r.motivo };
   const fichas = r.items.map((i) => mapearFicha(i, busqueda)).filter((f): f is LecturaFichaAmplia => !!f);
   return { fichas, motivo: fichas.length ? null : busqueda ? `No encontré una ficha en Google Maps al buscar "${busqueda}".` : 'Google Maps no dejó leer la ficha.' };
+}
+
+/**
+ * Varias búsquedas en Google Maps en UNA sola corrida del lector (la cuenta tiene un tope de corridas al mismo tiempo),
+ * p. ej. los negocios que el dueño nombró como su competencia. Sin reseñas. Cada ficha guarda en `busqueda` la búsqueda
+ * de la que salió (si el lector la dice).
+ */
+export async function buscarVariasFichas(
+  busquedas: string[],
+  o: { porBusqueda?: number; tiempoMs?: number; memoriaMb?: number } = {},
+): Promise<{ fichas: LecturaFichaAmplia[]; motivo: string | null }> {
+  const lista = [...new Set(busquedas.map((b) => b.trim()).filter(Boolean))].slice(0, 5);
+  if (!lista.length) return { fichas: [], motivo: 'No tengo nombres que buscar.' };
+  if (!hayApify()) return { fichas: [], motivo: 'Hoy no tengo con qué leer Google Maps por mi cuenta.' };
+  const porBusqueda = Math.max(1, Math.min(5, o.porBusqueda ?? 3));
+  const r = await correrActor<Record<string, any>>(
+    ACTORES.googleMaps,
+    {
+      language: 'es',
+      maxReviews: 0,
+      reviewsSort: 'newest',
+      scrapeReviewsPersonalData: false,
+      maxImages: 0,
+      scrapePlaceDetailPage: true,
+      maxQuestions: 0,
+      includeWebResults: false,
+      // Sin countryCode (ver buscarFichas): la ciudad ya va en cada búsqueda.
+      searchStringsArray: lista,
+      maxCrawledPlacesPerSearch: porBusqueda,
+    },
+    { tiempoMs: o.tiempoMs ?? 85_000, maxItems: lista.length * porBusqueda, memoriaMb: o.memoriaMb },
+  );
+  if (!r.ok) return { fichas: [], motivo: r.motivo };
+  const fichas = r.items.map((i) => mapearFicha(i, typeof i?.searchString === 'string' ? i.searchString : null)).filter((f): f is LecturaFichaAmplia => !!f);
+  return { fichas, motivo: fichas.length ? null : 'No encontré esos negocios en Google Maps.' };
 }
 
 /** El teléfono de una liga de WhatsApp (wa.me/52…, api.whatsapp.com/send?phone=…), a 10 dígitos. */

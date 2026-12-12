@@ -11,6 +11,7 @@
  *   y el llamado temprano: revisan durante la apertura, construyen hasta el cierre, y lo que cambió se revisa otra vez.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CATALOGO, CATALOGO_AL_TERMINAR, PREGUNTA_PERSONALIZADO, noEsEncargo } from '../shared/catalogo';
 import type { Camara, ClaveRama, EstadoNegocio, Evento, Hormiga, Tarea } from '../shared/contrato';
 import * as D from '../shared/ejemplo';
 import { aplicarEvento, estadoVacio, normalizarEstado, presentacionDe, tareasDe } from '../shared/reductor';
@@ -144,6 +145,20 @@ describe('reglas · avance del equipo (acuerdo E)', () => {
   });
 });
 
+describe('catálogo y demostración', () => {
+  it('toda habitación del catálogo tiene revisión de ejemplo (si no, la demostración del navegador se cae)', () => {
+    for (const e of CATALOGO) expect(D.REVISION_DEMO[e.clave], e.clave).toBeTruthy();
+    // Y toda solución tiene título, rama y una constructora de respaldo para la demostración.
+    for (const e of [...CATALOGO, ...CATALOGO_AL_TERMINAR]) if (e.solucion) expect(D.entregableDemo(e.solucion).titulo).toBeTruthy();
+  });
+
+  it('el trabajo personalizado no entra al abrir el túnel', () => {
+    expect(CATALOGO.some((e) => e.alTerminar)).toBe(false);
+    expect(CATALOGO_AL_TERMINAR.map((e) => e.hormiga).sort()).toEqual(['infraestructura', 'marca', 'publicidad', 'redes', 'visibilidad']);
+    expect(CATALOGO_AL_TERMINAR.every((e) => e.peso === 0 && e.solucion === 'encargo')).toBe(true);
+  });
+});
+
 describe('reductor · fotos guardadas antes de la vuelta del dueño', () => {
   it('una foto sin `tareas` se completa y recibe tareas nuevas', () => {
     const vieja = estadoVacio(D.NEGOCIO_DEMO) as Partial<EstadoNegocio>;
@@ -233,6 +248,120 @@ describe('servidor · tareas del dueño (acuerdo D)', () => {
 
     expect((await pedir(`/api/negocios/${id}/tareas/${tiktok.id}`, { estado: 'quien-sabe' })).estado).toBe(400);
     expect((await pedir(`/api/negocios/${id}/tareas/tar-no-existe`, { estado: 'hecha' })).estado).toBe(404);
+
+    // Una tarea que pide un dato: lo que escribe queda dicho en la plática de su hormiguita (de ahí lo leen las soluciones).
+    const [precios] = await N.guardarTareas(id, 'marca.colores', [{ clave: 'precios', titulo: 'Pásanos tus precios', pide: 'texto' }]).then((ts) => ts.filter((t) => t.pide === 'texto'));
+    expect((await pedir(`/api/negocios/${id}/tareas/${precios.id}`, { estado: 'hecha', respuesta: 'Pastel de 3 pisos: $1,800' })).estado).toBe(200);
+    const camaraColores = (await foto(id)).camaras.find((c) => c.clave === 'marca.colores')!;
+    expect((await foto(id)).mensajes.filter((m) => m.hilo === 'marca' && m.autor === 'dueno').slice(-1)[0]).toMatchObject({ texto: 'Pásanos tus precios: Pastel de 3 pisos: $1,800', camaraId: camaraColores.id });
+    await sinTrabajo(id);
+  });
+});
+
+describe('servidor · trabajo personalizado (encargo)', () => {
+  it('al terminar su túnel se abre "Trabajo personalizado"; lo que pide se construye ahí, con su propia solución', async () => {
+    const id = await negocioConMarca(['marca.nombre', 'marca.manual'], { 'marca.manual': { estado: 'listo' } });
+    // Una tarea que dejó para después: se le recuerda una vez, al terminar lo básico.
+    const [usaManual] = await N.guardarTareas(id, 'marca.manual', [{ clave: 'imprimir', titulo: 'Imprime tu manual y pégalo en tu taller' }]);
+    await N.cambiarTarea(id, usaManual.id, { estado: 'despues' });
+    // Durante la apertura no aparece.
+    expect((await foto(id)).camaras.some((c) => c.clave === 'marca.personalizado')).toBe(false);
+    await N.mutar(id, (m) => {
+      m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
+      m.recalcular();
+    });
+    let e = await foto(id);
+    const sala = e.camaras.find((c) => c.clave === 'marca.personalizado')!;
+    expect(sala).toMatchObject({ hormiga: 'marca', titulo: 'Trabajo personalizado', estado: 'semaforo', semaforo: null });
+    const [recordatorio, pregunta] = e.mensajes.filter((m) => m.hilo === 'marca').slice(-2);
+    expect(recordatorio).toMatchObject({ autor: 'hormiga', botones: [], texto: expect.stringContaining('«Imprime tu manual y pégalo en tu taller»') });
+    expect(pregunta).toMatchObject({ autor: 'hormiga', camaraId: sala.id, texto: expect.stringContaining('¿En qué me pongo a trabajar ahora?') });
+    // Solo una vez.
+    await N.mutar(id, (m) => m.recalcular());
+    expect((await foto(id)).mensajes.filter((m) => m.texto.includes('Te recuerdo'))).toHaveLength(1);
+    // Esperar lo que le pidan no detiene a nadie ni mueve la calificación.
+    expect(e.hormigas.find((h) => h.clave === 'marca')?.estado).toBe('termino');
+    expect(avanceEquipo(e).porHormiga.marca).toBe(100);
+
+    // "Gracias" no es un encargo; un pedido sí (escrito sin habitación, contestando su pregunta).
+    await pedir(`/api/negocios/${id}/mensajes`, { hilo: 'marca', texto: 'Gracias' });
+    await sinTrabajo(id);
+    expect((await foto(id)).entregables.some((x) => x.tipo === 'encargo')).toBe(false);
+    await N.nucleo.decir(id, 'marca', { texto: PREGUNTA_PERSONALIZADO.marca, camaraId: sala.id });
+    await pedir(`/api/negocios/${id}/mensajes`, { hilo: 'marca', texto: 'Hazme un volante para el 10 de mayo' });
+    e = await hasta(id, (x) => x.entregables.some((s) => s.tipo === 'encargo' && s.estado === 'listo'));
+    const encargo = e.entregables.find((s) => s.tipo === 'encargo')!;
+    expect(encargo).toMatchObject({ camaraId: sala.id, hormiga: 'marca', version: 1 });
+    expect(encargo.versiones[0].comentarioDueno).toBe('Hazme un volante para el 10 de mayo');
+    expect(e.camaras.find((c) => c.id === sala.id)).toMatchObject({ estado: 'esperando_visto_bueno', entregableId: encargo.id });
+
+    // Me gusta → listo; otro pedido (ahora desde la habitación) es una versión nueva del mismo encargo.
+    await pedir(`/api/negocios/${id}/entregables/${encargo.id}/accion`, { accion: 'me_gusta' });
+    expect((await foto(id)).camaras.find((c) => c.id === sala.id)?.estado).toBe('listo');
+    await pedir(`/api/negocios/${id}/mensajes`, { hilo: 'marca', texto: 'Ahora una tarjeta de presentación', camaraId: sala.id });
+    e = await hasta(id, (x) => x.entregables.find((s) => s.id === encargo.id)?.version === 2 && x.entregables.find((s) => s.id === encargo.id)?.estado === 'listo');
+    expect(e.entregables.filter((s) => s.tipo === 'encargo')).toHaveLength(1);
+    await sinTrabajo(id);
+  }, 40_000);
+
+  it('qué cuenta como encargo', () => {
+    for (const t of ['Gracias', 'no', 'Nada por ahora', 'Después', 'Sí', 'ok', '¿Qué me recomiendas?', 'No sé, lo vemos después', 'Hola', 'Buenas tardes']) expect(noEsEncargo(t)).toBe(true);
+    for (const t of ['Hazme un volante', 'Un volante para el 10 de mayo', 'No, quiero una tarjeta', '¿Me haces un menú?', 'Textos para mis historias', 'Oye, hazme un volante']) expect(noEsEncargo(t)).toBe(false);
+  });
+});
+
+describe('servidor · negocios guardados antes del catálogo nuevo', () => {
+  it('"Hazlo de nuevo" sigue funcionando en los anuncios de antes (cuando `publicidad.anuncios` tenía solución)', async () => {
+    const { id } = await N.crearNegocio({ frase: 'Vendo pasteles para bodas, se llama Dulce Lupita' });
+    await N.mutar(id, (m) => {
+      m.ponerHormiga('publicidad', { activada: true, motivo: 'Prueba', estado: 'trabajando', progreso: 0, etiqueta: null, orden: 0 }, 'hormiga.llamada');
+      const camara = { ...D.camarasDemo('publicidad')[0], estado: 'esperando_visto_bueno' as const, semaforo: 'rojo' as const, porque: 'Sin anuncios.', entregableId: 'ent-viejo' };
+      m.emitir('tunel.creado', { hormiga: 'publicidad', camaras: [camara] });
+      m.emitir('entregable.listo', { ...D.entregableDemo('anuncios'), id: 'ent-viejo', camaraId: camara.id, hormiga: 'publicidad' });
+      m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
+      m.recalcular();
+    });
+    expect((await pedir(`/api/negocios/${id}/entregables/ent-viejo/accion`, { accion: 'hazlo_de_nuevo', comentario: 'Más corto' })).estado).toBe(200);
+    const e = await hasta(id, (x) => x.entregables.find((s) => s.id === 'ent-viejo')?.version === 2 && x.entregables.find((s) => s.id === 'ent-viejo')?.estado === 'listo');
+    expect(e.entregables.find((s) => s.id === 'ent-viejo')?.tipo).toBe('anuncios');
+    await sinTrabajo(id);
+  });
+});
+
+describe('servidor · tarea que completa su solución', () => {
+  it('con `rehacer`, el dato que da el dueño rehace la solución de esa habitación', async () => {
+    const id = await negocioConMarca(['marca.colores'], { 'marca.colores': { estado: 'listo', entregableId: 'ent-paleta' } });
+    await N.mutar(id, (m) => {
+      m.emitir('entregable.listo', { ...D.entregableDemo('paleta'), estado: 'aprobado', camaraId: m.camara('marca.colores')!.id });
+      m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
+      m.recalcular();
+    });
+    const [colores] = await N.guardarTareas(id, 'marca.colores', [{ clave: 'color_favorito', titulo: 'Dime tu color favorito', pide: 'texto', rehacer: true }]);
+    expect(colores.rehacer).toBe(true);
+    expect((await pedir(`/api/negocios/${id}/tareas/${colores.id}`, { estado: 'hecha', respuesta: 'Verde menta' })).estado).toBe(200);
+    const e = await hasta(id, (x) => x.entregables.find((s) => s.id === 'ent-paleta')?.version === 2 && x.entregables.find((s) => s.id === 'ent-paleta')?.estado === 'listo');
+    expect(e.entregables.find((s) => s.id === 'ent-paleta')?.versiones.slice(-1)[0].comentarioDueno).toContain('Verde menta');
+    expect(e.camaras.find((c) => c.clave === 'marca.colores')?.estado).toBe('esperando_visto_bueno');
+    expect(e.mensajes.filter((m) => m.hilo === 'marca' && m.autor === 'hormiga').slice(-1)[0].texto).toMatch(/poniendo en tu solución/);
+    await sinTrabajo(id);
+  });
+});
+
+describe('servidor · opciones de estilo', () => {
+  it('el estilo de imágenes que escoge en una solución queda como su preferencia para las demás', async () => {
+    const id = await negocioConMarca(['marca.colores'], { 'marca.colores': { estado: 'esperando_visto_bueno', entregableId: 'ent-paleta' } });
+    await N.mutar(id, (m) => {
+      m.emitir('entregable.listo', { ...D.entregableDemo('paleta'), camaraId: m.camara('marca.colores')!.id });
+      m.emitir('negocio.actualizado', { ...m.estado.negocio, etapa: 'trabajando' });
+      m.recalcular();
+    });
+    expect((await pedir(`/api/negocios/${id}/entregables/ent-paleta/accion`, { accion: 'elegir', opcion: 'estilo_colores' })).estado).toBe(200);
+    expect((await N.leerFila(id))?.perfil.notas?.estilo_imagenes).toBe('colores');
+    // Una opción que no es de estilo (p. ej. cuál de los tres logos) no la toca.
+    await sinTrabajo(id);
+    expect((await pedir(`/api/negocios/${id}/entregables/ent-paleta/accion`, { accion: 'elegir', opcion: 'b' })).estado).toBe(200);
+    expect((await N.leerFila(id))?.perfil.notas?.estilo_imagenes).toBe('colores');
+    await sinTrabajo(id);
   });
 });
 
@@ -270,6 +399,27 @@ describe('servidor · lista con "Continuar" (acuerdo A)', () => {
     expect((await foto(id)).mensajes.slice(-1)[0]).toMatchObject({ autor: 'dueno', texto: 'Continuar', boton: 'identidad_continuar' });
     await sinTrabajo(id);
   });
+
+  it('la lista completa con su "Continuar" en una sola llamada', async () => {
+    const { id } = await N.crearNegocio({ frase: 'Vendo pasteles para bodas, se llama Dulce Lupita' });
+    const ig = await N.nucleo.proponerActivo(id, { tipo: 'instagram', url: 'https://www.instagram.com/dulcelupita.demo/', origen: 'encontrado' });
+    const fb = await N.nucleo.proponerActivo(id, { tipo: 'facebook', url: 'https://www.facebook.com/dulcelupita.demo', origen: 'encontrado' });
+    const maps = await N.nucleo.proponerActivo(id, { tipo: 'google_maps', url: 'https://maps.google.com/?cid=000000000000demo', origen: 'encontrado' });
+    await N.nucleo.decir(id, 'gerenta', {
+      texto: 'Mira lo que encontré.',
+      tarjetas: [ig, fb, maps].map((a) => ({ activoId: a.id, tipo: a.tipo, titulo: a.url, url: a.url, descripcion: null, imagenUrl: null, estado: 'pendiente' as const })),
+    });
+    // Marca Instagram, rechaza Facebook a propósito y no toca Maps.
+    const r = await pedir<{ mensaje: { boton?: string; texto: string } }>(`/api/negocios/${id}/lista`, {
+      respuestas: [{ activoId: ig.id, confirmado: 'si' }, { activoId: fb.id, confirmado: 'no' }, { activoId: 'nada', confirmado: 'si' }, { activoId: maps.id, confirmado: 'quizas' }],
+    });
+    expect(r.estado).toBe(200);
+    expect(r.dato.mensaje).toMatchObject({ texto: 'Continuar', boton: 'identidad_continuar' });
+    const e = await foto(id);
+    expect(e.activos.map((a) => [a.tipo, a.confirmado])).toEqual([['instagram', 'si'], ['facebook', 'no'], ['google_maps', 'pendiente']]);
+    expect(e.mensajes.filter((m) => m.tarjetas.length).slice(-1)[0].tarjetas.map((t) => t.estado)).toEqual(['si', 'no', 'pendiente']);
+    await sinTrabajo(id);
+  });
 });
 
 describe('servidor · llamado temprano y presentaciones', () => {
@@ -292,10 +442,11 @@ describe('servidor · llamado temprano y presentaciones', () => {
     expect(e.mensajes.filter((m) => m.hilo === 'redes')[0].id).toBe(presentacion?.id);
     expect(e.camaras.filter((c) => c.hormiga === 'redes').length).toBeGreaterThan(3);
 
-    // Revisa todo, pero no construye nada mientras la Gerenta sigue en la apertura.
+    // Revisa todo, pero no construye nada mientras la Gerenta sigue en la apertura (ni congela el "Antes").
     e = await hasta(id, (x) => x.camaras.every((c) => c.estado === 'semaforo'));
     await sinTrabajo(id);
     expect((await foto(id)).entregables).toHaveLength(0);
+    expect((await foto(id)).puntaje.antes).toBeNull();
     expect(e.hormigas.find((h) => h.clave === 'redes')?.estado).toBe('te_necesita'); // su pregunta de presentación
 
     // Llega un dato tarde (confirma su Instagram) y se cierra la apertura.
@@ -313,6 +464,11 @@ describe('servidor · llamado temprano y presentaciones', () => {
     const primeraObra = dato.eventos.findIndex((ev) => ev.tipo === 'entregable.guardado');
     const ultimaRevision = dato.eventos.map((ev) => ev.tipo === 'camara.estado' && (ev.datos as Camara).estado === 'revisando').lastIndexOf(true);
     expect(primeraObra).toBeGreaterThan(ultimaRevision);
+    // El "Antes" se congeló una sola vez, después de la segunda vuelta, con lo nuevo.
+    const congelado = dato.eventos.findIndex((ev) => ev.tipo === 'puntaje.actualizado' && (ev.datos as EstadoNegocio['puntaje']).antes != null);
+    expect(congelado).toBeGreaterThan(ultimaRevision);
+    expect(dato.eventos.slice(congelado).some((ev) => ev.tipo === 'puntaje.actualizado' && (ev.datos as EstadoNegocio['puntaje']).antes == null)).toBe(false);
+    expect(e.puntaje.antes).not.toBeNull();
     // El dueño activa a mano a otra: se presenta con la de respaldo (sin pregunta).
     expect((await pedir(`/api/negocios/${id}/hormigas/marca/activar`, {})).estado).toBe(200);
     expect(presentacionDe(await foto(id), 'marca')).toMatchObject({ presentacion: true, botones: [], texto: expect.stringContaining('Soy Marca') });
@@ -334,8 +490,16 @@ describe('servidor · llamado temprano y presentaciones', () => {
     e = await foto(id);
     expect(e.hormigas.filter((h) => h.activada && h.clave !== 'gerenta').map((h) => [h.clave, h.orden])).toEqual([['marca', 1], ['infraestructura', 0]]);
     expect(e.hormigas.find((h) => h.clave === 'infraestructura')?.motivo).toBe('Tu página.');
-    // Cierre: las dos se presentan (de respaldo, porque aquí no hay plática cargada), marcadas.
+    // Cierre: las dos se presentan (de respaldo, porque aquí no hay plática cargada), marcadas, y ANTES de que la
+    // etapa salga de la plática (la interfaz presenta en cuanto eso pasa).
+    const antesDelCierre = (await foto(id)).ultimoEvento;
     await O.orquesta.cerrarApertura!(id);
+    const { dato: tras } = await pedir<{ eventos: Evento[] }>(`/api/negocios/${id}/eventos?desde=${antesDelCierre}`);
+    const llamado = tras.eventos.findIndex((ev) => ev.tipo === 'negocio.actualizado' && (ev.datos as EstadoNegocio['negocio']).etapa === 'llamado');
+    const presentaciones = tras.eventos.map((ev, i) => (ev.tipo === 'mensaje.guardado' && (ev.datos as { presentacion?: boolean }).presentacion ? i : -1)).filter((i) => i >= 0);
+    expect(llamado).toBeGreaterThanOrEqual(0);
+    expect(presentaciones).toHaveLength(2);
+    expect(presentaciones.every((i) => i < llamado)).toBe(true);
     e = await foto(id);
     for (const clave of ['marca', 'infraestructura'] as const) expect(presentacionDe(e, clave)).toMatchObject({ presentacion: true });
     const hiloInfra = e.mensajes.filter((m) => m.hilo === 'infraestructura');

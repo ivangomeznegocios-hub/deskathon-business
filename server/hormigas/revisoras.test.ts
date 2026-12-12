@@ -2,15 +2,17 @@
  * Pruebas de las revisoras con el arnés: IA simulada, sin Apify y sin red (dominios y usuarios simulados).
  * Carril C.  npx vitest run server/hormigas
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Activo, ClaveRama } from '../../shared/contrato';
 import { crearArnes, LECTURAS_DEMO } from '../arnes';
 import { obtenerIA } from '../ia';
 import { USO_CERO, type IA } from '../ia/tipos';
 import type { Lecturas } from '../tipos';
 import { REVISORAS } from '.';
-import { correrRevisora } from './comun';
+import { correrRevisora, Revision } from './comun';
 import { invitaAComprar, redesSugeridas } from './redes';
+import { buscarFichas, type LecturaFichaAmplia } from '../herramientas/apify';
+import type { CompetenciaLeida } from '../herramientas/competencia';
 import { analizarHtml } from '../herramientas/pagina';
 import { mismaDireccion } from './visibilidad';
 
@@ -33,6 +35,12 @@ vi.mock('../herramientas/usuario', async (original) => {
 vi.mock('../herramientas/red', async (original) => {
   const real = await original<typeof import('../herramientas/red')>();
   return { ...real, traer: vi.fn(real.traer) };
+});
+
+// Solo para "Tu competencia": las búsquedas de Google Maps se pueden simular por prueba (por defecto, la real sin token).
+vi.mock('../herramientas/apify', async (original) => {
+  const real = await original<typeof import('../herramientas/apify')>();
+  return { ...real, buscarFichas: vi.fn(real.buscarFichas) };
 });
 
 beforeEach(() => {
@@ -154,6 +162,19 @@ describe('redes', () => {
     const r = await correr('redes', { lecturas: l });
     expect(r.cierres.get('redes.frecuencia')?.semaforo).toBe('verde');
     comprobarReglas(r);
+  });
+
+  it('una sola alerta de marca parecida: solo la da Marca, y una vez por revisión', async () => {
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas() });
+    const vis = arnes.contextoRevision('visibilidad');
+    await new Revision(vis.ctx).alerta({ tipo: 'marca_parecida', titulo: 'Hay una pastelería con un nombre parecido', texto: 'Otra ficha con un nombre parecido.' });
+    expect(vis.alertas).toHaveLength(0);
+    const marca = arnes.contextoRevision('marca');
+    const r = new Revision(marca.ctx);
+    await r.alerta({ tipo: 'marca_parecida', titulo: 'Existe una marca con tu nombre', texto: 'Hay una marca registrada parecida.' });
+    await r.alerta({ tipo: 'marca_parecida', titulo: 'Otra marca parecida', texto: 'Lo mismo con otras palabras.' });
+    expect(marca.alertas.map((a) => a.tipo)).toEqual(['marca_parecida']);
   });
 
   it('punto 15: las publicaciones que citan Contenido y Frecuencia llevan su miniatura guardada con nosotros', async () => {
@@ -383,6 +404,92 @@ describe('infraestructura', () => {
     } finally {
       vi.mocked(revisarDominio).mockImplementation(async (dominio: string) => ({ dominio, estado: 'parece_libre' as const, fuenteUrl: null, consultadoEn: new Date().toISOString(), como: 'dns' as const }));
     }
+  });
+
+  it('si el dueño dijo "Ya es mío" del dominio ocupado: es su dominio, sin alerta de "ya tiene dueño"', async () => {
+    const { revisarDominio } = await import('../herramientas/dominio');
+    vi.mocked(revisarDominio).mockImplementation(async (dominio: string) => ({ dominio, estado: 'ocupado' as const, fuenteUrl: null, consultadoEn: new Date().toISOString(), como: 'dns' as const }));
+    try {
+      const arnes = crearArnes({ carpeta: 'C/pruebas' });
+      const r = await correr('infraestructura', { negocio: { perfil: { ...arnes.negocio.perfil, notas: { dominio_propio: 'dulcelupita.com' } } } });
+      expect(r.alertas.some((x) => x.tipo === 'dominio_ocupado')).toBe(false);
+      expect(r.cierres.get('infra.dominio')?.semaforo).toBe('verde');
+      const h = r.hallazgos.find((x) => x.camaraId === 'cam-infra.dominio')!;
+      expect(h.resumen).toMatch(/Tienes dominio propio: dulcelupita\.com/);
+      expect(h.evidencias.some((e) => e.tipo === 'dato_del_dueno' && /dulcelupita\.com es tuyo/.test(e.cita ?? ''))).toBe(true);
+      comprobarReglas(r);
+    } finally {
+      vi.mocked(revisarDominio).mockImplementation(async (dominio: string) => ({ dominio, estado: 'parece_libre' as const, fuenteUrl: null, consultadoEn: new Date().toISOString(), como: 'dns' as const }));
+    }
+  });
+});
+
+describe('una sola petición en la plática (punto 7)', () => {
+  it('con varias cosas que pedir, el mensaje lleva solo una (la de botones primero); las demás se quedan en su habitación', async () => {
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas() });
+    const v = arnes.contextoRevision('visibilidad');
+    const r = new Revision(v.ctx);
+    await r.pedir('visibilidad.ficha', { tipo: 'captura', texto: 'Mándame una captura de tu ficha' }, 'No pude abrir tu ficha.');
+    await r.pedir('visibilidad.google', { tipo: 'captura', texto: 'Busca en Google "pastelería en Puebla" y mándame una captura' }, 'No pude buscar.');
+    await r.guardar({ camara: 'visibilidad.datos', resumen: 'Vi dos teléfonos.', semaforo: 'amarillo', evidencias: [{ tipo: 'medicion', fuente: 'Revisión', cita: 'Dos teléfonos distintos.' }] });
+    await r.preguntar('visibilidad.datos', { semaforo: 'amarillo', porque: 'Vi dos teléfonos.', necesita: { tipo: 'dato', texto: '¿Son tuyos los dos teléfonos?' }, mensaje: 'Vi dos teléfonos. ¿Los dos son tuyos?', botones: [{ valor: 'telefonos_ambos', texto: 'Sí, los dos son míos' }] });
+    await r.enviarPedidos();
+    expect(v.mensajes).toEqual(['Vi dos teléfonos. ¿Los dos son tuyos?']);
+    // Las otras dos siguen pidiendo lo suyo en su habitación.
+    expect(v.cierres.get('visibilidad.ficha')?.necesita?.texto).toBe('Mándame una captura de tu ficha');
+    expect(v.cierres.get('visibilidad.google')?.necesita?.tipo).toBe('captura');
+  });
+
+  it('si su presentación dejó una pregunta con botones sin contestar, la revisión no suma otra', async () => {
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas() });
+    const ahora = new Date().toISOString();
+    const hilo = [{ id: 'p', hilo: 'visibilidad' as const, autor: 'hormiga' as const, texto: 'Soy Visibilidad… ¿Ya tienes ficha en Google?', botones: [{ valor: 'si', texto: 'Sí' }, { valor: 'despues', texto: 'Después' }], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: ahora, presentacion: true }];
+    const v = arnes.contextoRevision('visibilidad', { hilo });
+    const r = new Revision(v.ctx);
+    await r.guardar({ camara: 'visibilidad.datos', resumen: 'Vi dos teléfonos.', semaforo: 'amarillo', evidencias: [{ tipo: 'medicion', fuente: 'Revisión', cita: 'Dos teléfonos distintos.' }] });
+    await r.preguntar('visibilidad.datos', { semaforo: 'amarillo', porque: 'Vi dos teléfonos.', necesita: { tipo: 'dato', texto: '¿Son tuyos los dos teléfonos?' }, mensaje: 'Vi dos teléfonos. ¿Los dos son tuyos?', botones: [{ valor: 'telefonos_ambos', texto: 'Sí, los dos son míos' }] });
+    await r.enviarPedidos();
+    expect(v.mensajes).toEqual([]);
+    expect(v.cierres.get('visibilidad.datos')?.necesita?.texto).toBe('¿Son tuyos los dos teléfonos?');
+  });
+
+  it('en la apertura (llamado temprano) no se le escribe nada: lo que pide se queda en su habitación', async () => {
+    for (const rama of ['marca', 'publicidad', 'visibilidad'] as ClaveRama[]) {
+      const r = await correr(rama, { negocio: { etapa: 'platica' } });
+      expect(r.mensajes, rama).toEqual([]);
+      expect([...r.cierres.values()].some((c) => c.necesita), rama).toBe(true);
+    }
+  });
+
+  it('lo que ya se le pidió (y dejó para después) no se le vuelve a pedir en la segunda revisión', async () => {
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas() });
+    const ahora = new Date().toISOString();
+    const pide = { tipo: 'captura' as const, texto: 'Mándame una captura de tu ficha' };
+    const hilo = [
+      { id: 'm1', hilo: 'visibilidad' as const, autor: 'hormiga' as const, texto: 'Mándame una captura de tu ficha.', botones: [], tarjetas: [], adjuntos: [], pide, camaraId: null, creadoEn: ahora },
+      { id: 'm2', hilo: 'visibilidad' as const, autor: 'dueno' as const, texto: 'Después', botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: ahora },
+    ];
+    const v = arnes.contextoRevision('visibilidad', { hilo });
+    const r = new Revision(v.ctx);
+    await r.pedir('visibilidad.ficha', pide, 'No pude abrir tu ficha.');
+    await r.enviarPedidos();
+    expect(v.mensajes).toEqual([]);
+    expect(v.cierres.get('visibilidad.ficha')?.necesita?.texto).toBe('Mándame una captura de tu ficha');
+    // Una petición nueva sin botones también espera en su habitación (una a la vez en su plática)…
+    const r2 = new Revision(v.ctx);
+    await r2.pedir('visibilidad.google', { tipo: 'captura', texto: 'Busca en Google "pastelería en Puebla" y mándame una captura' }, 'No pude buscar.');
+    await r2.enviarPedidos();
+    expect(v.mensajes).toEqual([]);
+    expect(v.cierres.get('visibilidad.google')?.necesita?.tipo).toBe('captura');
+    // …pero una pregunta nueva con botones (se contesta de un toque) sí sale.
+    const r3 = new Revision(v.ctx);
+    await r3.guardar({ camara: 'visibilidad.datos', resumen: 'Vi dos teléfonos.', semaforo: 'amarillo', evidencias: [{ tipo: 'medicion', fuente: 'Revisión', cita: 'Dos teléfonos distintos.' }] });
+    await r3.preguntar('visibilidad.datos', { semaforo: 'amarillo', porque: 'Vi dos teléfonos.', necesita: { tipo: 'dato', texto: '¿Son tuyos los dos teléfonos?' }, mensaje: 'Vi dos teléfonos. ¿Los dos son tuyos?', botones: [{ valor: 'telefonos_ambos', texto: 'Sí, los dos son míos' }] });
+    await r3.enviarPedidos();
+    expect(v.mensajes).toEqual(['Vi dos teléfonos. ¿Los dos son tuyos?']);
   });
 });
 
@@ -685,5 +792,181 @@ describe('lo que el dueño ya dijo que no tiene (H-43)', () => {
     expect(r.cierres.get('marca.plantillas')?.necesita?.tipo).toBe('captura');
     expect(r.cierres.get('marca.colores')?.necesita?.texto).toMatch(/captura de tu perfil/);
     comprobarReglas(r);
+  });
+});
+
+describe('publicidad en tres habitaciones (punto 24)', () => {
+  async function correrTres(o: { lecturas?: Lecturas; negocio?: Record<string, unknown> } = {}) {
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: o.lecturas ?? lecturasFrescas(), negocio: o.negocio as never });
+    const r = arnes.contextoRevision('publicidad');
+    const base = r.ctx.camaras[0];
+    r.ctx.camaras.push(
+      { ...base, id: 'cam-publicidad.meta', clave: 'publicidad.meta', titulo: 'Anuncios en Facebook e Instagram', orden: 1 },
+      { ...base, id: 'cam-publicidad.google', clave: 'publicidad.google', titulo: 'Anuncios en Google', orden: 2 },
+    );
+    await REVISORAS.publicidad!(r.ctx);
+    return r;
+  }
+
+  it('sin saber nada: una sola pregunta para las tres y las otras dos en gris esperándola', async () => {
+    const r = await correrTres();
+    expect(r.sinCerrar()).toEqual([]);
+    expect(r.cierres.get('publicidad.anuncios')?.necesita?.tipo).toBe('dato');
+    expect(r.cierres.get('publicidad.meta')?.semaforo).toBe('gris');
+    expect(r.cierres.get('publicidad.meta')?.necesita ?? null).toBeNull();
+    expect(r.cierres.get('publicidad.google')?.semaforo).toBe('gris');
+    expect(r.mensajes.length).toBe(1);
+  });
+
+  it('con su página de Facebook leída: Meta con evidencia y Google pregunta una sola vez', async () => {
+    const l = lecturasFrescas();
+    l.facebook = { ...l.facebook!, anunciaHoy: false, idBibliotecaAnuncios: '1539556789622457' } as never;
+    const r = await correrTres({ lecturas: l });
+    expect(r.cierres.get('publicidad.meta')?.semaforo).toBe('rojo');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.meta')!;
+    expect(h.resumen).toMatch(/no te anuncias en Facebook ni en Instagram/);
+    expect(h.evidencias[0].tipo).toBe('medicion');
+    expect(r.cierres.get('publicidad.google')?.semaforo).toBe('gris');
+    expect(r.cierres.get('publicidad.google')?.necesita?.tipo).toBe('dato');
+    expect(r.mensajes.length).toBe(1);
+  });
+
+  it('si el dueño dijo que no se anuncia: las dos con su respuesta como evidencia', async () => {
+    const r = await correrTres({ negocio: { perfil: { atiendeEnZona: true, notas: { anuncios: 'No' } } } });
+    for (const c of ['publicidad.meta', 'publicidad.google']) {
+      const h = r.hallazgos.find((x) => x.camaraId === `cam-${c}`)!;
+      expect(h.evidencias[0].tipo).toBe('dato_del_dueno');
+      expect(['rojo', 'amarillo']).toContain(r.cierres.get(c)?.semaforo);
+    }
+    expect(r.hallazgos.find((x) => x.camaraId === 'cam-publicidad.google')!.resumen).toMatch(/no te anuncias en Google/);
+    expect(r.mensajes.length).toBe(0);
+  });
+});
+
+describe('que tu página salga en Google (visibilidad.seo)', () => {
+  const URL_SITIO = 'https://dulcelupita.example.mx/';
+  async function correrSeo(html: string | null) {
+    silencio();
+    const l = lecturasFrescas();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: l });
+    if (html) {
+      const a = analizarHtml(html, URL_SITIO);
+      l.sitio = { ...sitioQueEnlaza(URL_SITIO, []), titulo: a.titulo, descripcion: a.descripcion, h1: a.h1, imagenPrincipal: a.imagenPrincipal, plataforma: a.plataforma } as never;
+      arnes.activos.push({ id: 'act-sitio', tipo: 'sitio', url: URL_SITIO, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null });
+    }
+    const r = arnes.contextoRevision('visibilidad');
+    // Ya está en el catálogo (K, 01:06); si alguna vez no, se agrega aquí.
+    if (!r.ctx.camaras.some((c) => c.clave === 'visibilidad.seo')) r.ctx.camaras.push({ ...r.ctx.camaras[0], id: 'cam-visibilidad.seo', clave: 'visibilidad.seo', titulo: 'Que tu página salga en Google', orden: 9 });
+    await REVISORAS.visibilidad!(r.ctx);
+    return { ...r, arnes };
+  }
+
+  it('página con título "Inicio" y sin descripción: rojo con su calificación y la cita de lo que se leyó', async () => {
+    const r = await correrSeo('<html><head><title>Inicio</title></head><body><h1>Bienvenidos</h1></body></html>');
+    expect(r.cierres.get('visibilidad.seo')?.semaforo).toBe('rojo');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-visibilidad.seo')!;
+    expect(h.resumen).toMatch(/Tu título dice "Inicio": no dice quién eres ni qué vendes\. Calificación: \d+ de 100\./);
+    expect(h.evidencias[0]).toMatchObject({ tipo: 'enlace', url: URL_SITIO });
+    expect(h.evidencias[0].cita).toMatch(/Título: "Inicio"; sin descripción/);
+    comprobarReglas(r);
+  });
+
+  it('página que dice qué vende, dónde y con foto: verde', async () => {
+    const r = await correrSeo(
+      '<html><head><title>Pasteles de boda en Puebla | Dulce Lupita</title><meta name="description" content="Pasteles de boda y de eventos hechos a la medida en Puebla. Cotiza el tuyo por WhatsApp."><meta property="og:image" content="https://dulcelupita.example.mx/p.jpg"></head><body><h1>Pasteles de boda en Puebla</h1></body></html>',
+    );
+    expect(r.cierres.get('visibilidad.seo')?.semaforo).toBe('verde');
+    comprobarReglas(r);
+  });
+
+  it('una liga de Linktree no se califica como página: gris, sin pedirle cambiar su título', async () => {
+    const r = await correrSeo('<html><head><title>@dulcelupita | Linktree</title></head><body><h1>Dulce Lupita</h1><a href="https://linktr.ee/dulcelupita">x</a></body></html>');
+    expect(r.cierres.get('visibilidad.seo')).toMatchObject({ semaforo: 'gris', necesita: null });
+    expect(r.cierres.get('visibilidad.seo')?.porque).toMatch(/liga de Linktree/);
+  });
+
+  it('sin página propia: gris, sin pedirle nada', async () => {
+    const r = await correrSeo(null);
+    expect(r.cierres.get('visibilidad.seo')).toMatchObject({ semaforo: 'gris', necesita: null });
+    expect(r.cierres.get('visibilidad.seo')?.porque).toMatch(/Todavía no tengo una página tuya/);
+  });
+});
+
+describe('tu competencia (visibilidad.competencia)', () => {
+  let real: typeof buscarFichas;
+  beforeAll(async () => {
+    real = (await vi.importActual<typeof import('../herramientas/apify')>('../herramientas/apify')).buscarFichas;
+  });
+  afterEach(() => {
+    vi.mocked(buscarFichas).mockImplementation(real);
+  });
+
+  const ficha = (nombre: string, o: Partial<LecturaFichaAmplia> = {}): LecturaFichaAmplia =>
+    ({
+      url: `https://www.google.com/maps/place/${encodeURIComponent(nombre)}`, placeId: `id-${nombre}`, nombre, categoria: 'Pastelería', direccion: 'Calle 5 #10, Centro, 72000 Puebla, Pue., México',
+      telefono: '222 555 0000', horario: ['lunes: 9–19'], descripcion: null, sitioWeb: null, calificacion: 4.7, totalResenas: 300, fotos: 80, resenas: [], comoSeLeyo: 'lector',
+      leidoEn: new Date().toISOString(), categorias: [], cerradoPermanente: false, cerradoTemporal: false, sinReclamar: false, cid: null, imagenUrl: null, distribucion: null,
+      busqueda: 'pastelería Puebla', ciudad: 'Puebla', estado: 'Puebla', codigoPostal: '72000', ...o,
+    }) as LecturaFichaAmplia;
+
+  async function correrCompetencia(fichas: LecturaFichaAmplia[], negocio?: Record<string, unknown>) {
+    vi.mocked(buscarFichas).mockClear();
+    vi.mocked(buscarFichas).mockImplementation(async (entrada, o) => (o?.cuantas === 6 ? { fichas, motivo: null } : real(entrada, o)));
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas(), negocio: { giro: 'Pastelería', ...negocio } as never });
+    const r = arnes.contextoRevision('visibilidad');
+    if (!r.ctx.camaras.some((c) => c.clave === 'visibilidad.competencia')) r.ctx.camaras.push({ ...r.ctx.camaras[0], id: 'cam-visibilidad.competencia', clave: 'visibilidad.competencia', titulo: 'Tu competencia', orden: 10 });
+    await REVISORAS.visibilidad!(r.ctx);
+    return { ...r, arnes };
+  }
+
+  it('busca su giro en su ciudad, se quita a sí mismo y a los de otro estado, y compara con la misma regla', async () => {
+    const r = await correrCompetencia([
+      ficha('Pastelería La Esperanza', { sitioWeb: 'https://laesperanza.example.mx' }),
+      // Su propia ficha (mismo teléfono) y una sucursal con su nombre: no son competencia.
+      ficha('Dulce Lupita Pastelería', { telefono: '222 765 4321' }),
+      ficha('Dulce Lupita Angelópolis', { telefono: '222 111 2222' }),
+      ficha('Pastelería Lejana', { direccion: 'Av. Reforma 1, Monterrey, N.L., México', estado: 'Nuevo León', ciudad: 'Monterrey' }),
+      ficha('Dulces Momentos', { calificacion: 4.5, totalResenas: 96, fotos: 38 }),
+      ficha('Pasteles Doña Mary', { calificacion: 4.8, totalResenas: 41, fotos: 12, horario: null }),
+    ]);
+    expect(vi.mocked(buscarFichas)).toHaveBeenCalledWith({ nombre: 'pastelería Puebla' }, expect.objectContaining({ cuantas: 6 }));
+    const c = r.arnes.lecturas.competencia as CompetenciaLeida;
+    expect(c.competidores.map((x) => x.nombre)).toEqual(['Pastelería La Esperanza', 'Dulces Momentos', 'Pasteles Doña Mary']);
+    expect(c.tu.puntos).toBe(34);
+    expect(r.cierres.get('visibilidad.competencia')?.semaforo).toBe('rojo');
+    const h = r.hallazgos.find((x) => x.camaraId === 'cam-visibilidad.competencia')!;
+    expect(h.resumen).toMatch(/^Pastelería La Esperanza te gana en Google: saca 100 de 100 y tú 34\. Más reseñas en Google \(300 contra tus 23\)\./);
+    expect(h.evidencias[0]).toMatchObject({ tipo: 'medicion', fuente: 'Búsqueda en Google Maps' });
+    expect(h.evidencias[0].cita).toMatch(/salieron Pastelería La Esperanza \(4\.7 ★, 300 reseñas\)/);
+    comprobarReglas(r);
+  });
+
+  it('la segunda revisión (llamado temprano y cierre) reusa la búsqueda de hace un rato: una lectura menos', async () => {
+    const r = await correrCompetencia([ficha('Pastelería La Esperanza'), ficha('Dulces Momentos', { calificacion: 4.5, totalResenas: 96, fotos: 38 })]);
+    expect(r.cierres.get('visibilidad.competencia')?.semaforo).toBeDefined();
+    vi.mocked(buscarFichas).mockClear();
+    const otra = r.arnes.contextoRevision('visibilidad');
+    if (!otra.ctx.camaras.some((c) => c.clave === 'visibilidad.competencia')) otra.ctx.camaras.push({ ...otra.ctx.camaras[0], id: 'cam-visibilidad.competencia', clave: 'visibilidad.competencia', titulo: 'Tu competencia', orden: 10 });
+    await REVISORAS.visibilidad!(otra.ctx);
+    expect(vi.mocked(buscarFichas)).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cuantas: 6 }));
+    const h = otra.hallazgos.find((x) => x.camaraId === 'cam-visibilidad.competencia')!;
+    expect(h.resumen).toMatch(/Pastelería La Esperanza te gana en Google/);
+  });
+
+  it('si vende en línea no busca en el mapa: gris, sin pedirle nada', async () => {
+    const r = await correrCompetencia([ficha('Pastelería La Esperanza')], { tipo: 'en_linea', perfil: { atiendeEnZona: false } });
+    expect(vi.mocked(buscarFichas)).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cuantas: 6 }));
+    expect(r.cierres.get('visibilidad.competencia')).toMatchObject({ semaforo: 'gris', necesita: null });
+  });
+
+  it('sin con qué buscar en Google Maps: gris honesto', async () => {
+    silencio();
+    const arnes = crearArnes({ carpeta: 'C/pruebas', lecturas: lecturasFrescas(), negocio: { giro: 'Pastelería' } as never });
+    const r = arnes.contextoRevision('visibilidad');
+    if (!r.ctx.camaras.some((c) => c.clave === 'visibilidad.competencia')) r.ctx.camaras.push({ ...r.ctx.camaras[0], id: 'cam-visibilidad.competencia', clave: 'visibilidad.competencia', titulo: 'Tu competencia', orden: 10 });
+    await REVISORAS.visibilidad!(r.ctx);
+    expect(r.cierres.get('visibilidad.competencia')).toMatchObject({ semaforo: 'gris', porque: 'Hoy no pude buscar a tu competencia en Google Maps.' });
   });
 });

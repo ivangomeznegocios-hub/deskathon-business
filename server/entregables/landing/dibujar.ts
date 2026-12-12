@@ -17,6 +17,9 @@ import type { FilaNegocio, KitMarca } from '../../tipos';
 import { contenidoAInformes } from './cotizador';
 import type { ContenidoLanding, IconoBloque, VarianteLanding } from './esquema';
 import { estiloDe, icono, iconoDeRed, kitParaPagina, paletaPagina, type FormaEstilo, type NombreIcono } from './estilo';
+import { giroDe } from '../../render/giros';
+import { iconoSvg } from '../../render/iconos';
+import { estiloDeContenido, fotosParaProductos, ilustracionSvg, repartirImagenes } from './imagenes';
 import {
   asegurarContraste,
   escaparAtributo,
@@ -78,13 +81,25 @@ export function esDeInformes(giro: string | null | undefined, campos: { etiqueta
   return campos.some((c) => /aprender|estudiar|\bcarrera\b|licenciatura|\bnivel escolar\b|inscrib/i.test(`${c.etiqueta} ${c.etiquetaCorta ?? ''}`));
 }
 
-/** Cómo habla la página de su cotizador: de pedidos (comida), de informes (escuelas) o de cotizaciones. */
+/**
+ * Consultorios, clínicas, estéticas y barberías: ahí no se "cotiza", se agenda una cita (dentista, médico, psicóloga,
+ * nutrióloga, fisioterapia, veterinaria, estética, barbería, uñas, spa…). Lo que arregla equipos no cuenta.
+ */
+export function esDeCitas(giro: string | null | undefined): boolean {
+  const g = (giro ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/celular|comput|laptop|tablet|consola|\bbici|\bautos?\b|carros?\b|electrodomest/.test(g)) return false;
+  return /dental|dentist|odontolog|ortodonc|\bmedic[oa]s?\b|\bmedicina\b|doctor|consultorio|\bclinica\b|psicolog|terapia|terapeut|nutriolog|nutricion|fisioterap|quiropract|veterinari|estetic|barber|peluquer|salon de belleza|\bunas\b|\bspa\b|masaje|podolog|optica|optometr|dermatolog|ginecolog|pediatr|tatuaj/.test(g);
+}
+
+/** Cómo habla la página de su cotizador: de pedidos (comida), de informes (escuelas), de citas o de cotizaciones. */
 export function modoCotizador(
   contenido: Pick<ContenidoLanding, 'heroe' | 'cotizador'>,
   giro: string | null | undefined,
-): 'pedido' | 'informes' | 'cotizar' {
+): 'pedido' | 'informes' | 'cita' | 'cotizar' {
   if (/\bpedido\b/i.test(`${contenido.heroe.ctaPrincipal} ${contenido.cotizador.titulo}`) && !/cotiza/i.test(contenido.heroe.ctaPrincipal)) return 'pedido';
   if (esDeInformes(giro, contenido.cotizador.campos)) return 'informes';
+  if (/\bcitas?\b/i.test(`${contenido.heroe.ctaPrincipal} ${contenido.cotizador.titulo}`) && !/cotiza/i.test(contenido.heroe.ctaPrincipal)) return 'cita';
+  if (esDeCitas(giro)) return 'cita';
   return 'cotizar';
 }
 
@@ -301,6 +316,12 @@ export function dibujarLanding(
   const fotos = ocultas.has('galeria')
     ? []
     : contenido.fotos.map((f) => ({ ...f, src: propia(f.url) })).filter((f): f is typeof f & { src: string } => Boolean(f.src));
+  // Fotos de uso libre (solo de ambiente, con su crédito al pie) e ilustraciones propias, según el estilo elegido.
+  const ambiente = (contenido.ambiente ?? [])
+    .filter((a) => a && a.origen === 'libre' && a.credito && validarUrl(a.credito.fuenteUrl))
+    .map((a) => ({ ...a, src: propia(a.url) }))
+    .filter((a): a is typeof a & { src: string } => Boolean(a.src));
+  const imagenes = repartirImagenes(estiloDeContenido(contenido), fotos, ambiente);
   const mostrarCotizador = contenido.cotizador.activo && !ocultas.has('cotizador') && contenido.cotizador.campos.length > 0;
   const mostrarResenas = !ocultas.has('resenas') && contenido.resenas.items.length > 0;
   const mostrarFaq = contenido.preguntasFrecuentes.mostrar && !ocultas.has('preguntas') && contenido.preguntasFrecuentes.items.length > 0;
@@ -315,7 +336,9 @@ export function dibujarLanding(
   const modo = modoCotizador(contenido, negocio.giro);
   const hablaDePedido = modo === 'pedido';
   const hablaDeInformes = modo === 'informes';
-  const verboCotizar = hablaDePedido ? 'Pedir' : hablaDeInformes ? 'Informes' : 'Cotizar';
+  // Consultorios, estéticas y barberías: se agenda una cita (no se cotiza).
+  const hablaDeCita = modo === 'cita';
+  const verboCotizar = hablaDePedido ? 'Pedir' : hablaDeInformes ? 'Informes' : hablaDeCita ? 'Agendar' : 'Cotizar';
   const navItems: { href: string; texto: string }[] = [
     ...(mostrarOferta ? [{ href: '#servicios', texto: tituloOferta }] : [{ href: '#que-hacemos', texto: 'Nosotros' }]),
     ...(mostrarCotizador ? [{ href: '#cotizador', texto: verboCotizar }] : []),
@@ -328,10 +351,13 @@ export function dibujarLanding(
   const ctaHref = mostrarCotizador ? '#cotizador' : urlWaGeneral ?? telefonoHref ?? '#contacto';
   const ctaEsWa = !mostrarCotizador && Boolean(urlWaGeneral);
   const ctaExterno = /^https:/.test(ctaHref);
+  const ctaDiceCotiza = !contenido.heroe.ctaPrincipal || /cotiza/i.test(contenido.heroe.ctaPrincipal);
   const textoCta =
-    hablaDeInformes && mostrarCotizador && (!contenido.heroe.ctaPrincipal || /cotiza/i.test(contenido.heroe.ctaPrincipal))
+    hablaDeInformes && mostrarCotizador && ctaDiceCotiza
       ? 'Pide informes'
-      : contenido.heroe.ctaPrincipal || (mostrarCotizador ? 'Pide tu cotización' : 'Escríbenos');
+      : hablaDeCita && mostrarCotizador && ctaDiceCotiza
+        ? 'Agenda tu cita'
+        : contenido.heroe.ctaPrincipal || (mostrarCotizador ? 'Pide tu cotización' : 'Escríbenos');
   const ctaSecundario = mostrarCotizador && urlWaGeneral
     ? { href: urlWaGeneral, texto: contenido.heroe.ctaSecundario || 'Escribir por WhatsApp', wa: true }
     : null;
@@ -384,8 +410,16 @@ export function dibujarLanding(
   </header>`;
 
   /* ── Visual del héroe ── */
-  const fotoHeroe = fotos[0] ?? null;
   const productosVisual = contenido.oferta.items.slice(0, 3);
+  // Portada con foto (del negocio o de ambiente), ilustrada con los colores de la marca, o solo con sus colores.
+  const portada = imagenes.portada;
+  const modoHeroe: 'foto' | 'ilustrado' | 'colores' = portada ? 'foto' : imagenes.ilustrada ? 'ilustrado' : 'colores';
+  // El giro que dio el dueño manda; su frase y lo que vende solo si el giro no dice nada.
+  const giroTexto = [negocio.giro, negocio.frase, negocio.perfil?.queVende];
+  const coloresArte = { fondo: c.tinte, primario: c.marca, secundario: c.profundo, acento: c.acento };
+  const medidasAtrib = (x: { ancho: number | null; alto: number | null }) => (x.ancho && x.alto ? ` width="${Math.round(x.ancho)}" height="${Math.round(x.alto)}"` : '');
+  // Lo principal de la foto no se corta al recortarla (en celular se ve solo una parte de lo ancho).
+  const focoAtrib = (x: { foco?: number }) => (typeof x.foco === 'number' && x.foco !== 50 ? ` style="object-position:${Math.max(0, Math.min(100, Math.round(x.foco)))}% 50%"` : '');
   let visual: FormaEstilo['visual'] = forma.visual;
   if (visual === 'productos' && productosVisual.length < 2) visual = 'arco';
   if (visual === 'lista' && !mostrarCotizador) visual = 'arco';
@@ -397,8 +431,13 @@ export function dibujarLanding(
       : `<span class="sello-monograma" aria-hidden="true">${escaparHtml(iniciales)}</span>`;
 
   let visualHtml = '';
-  if (fotoHeroe) {
-    visualHtml = `<figure class="visual-foto ${forma.estilo === 'calido' ? 'visual-foto--arco' : ''}"><img src="${escaparAtributo(fotoHeroe.src)}" alt="${escaparAtributo(fotoHeroe.alt)}" width="640" height="720" fetchpriority="high"></figure>`;
+  if (modoHeroe === 'foto') {
+    visualHtml = '';
+  } else if (modoHeroe === 'ilustrado') {
+    visualHtml = `<div class="visual-ilustracion">
+          ${ilustracionSvg(giroTexto, coloresArte, forma.estilo === 'calido' ? 2 : 0, 960, 840)}
+          <span class="vi-sello">${selloHtml}</span>
+        </div>`;
   } else if (visual === 'arco') {
     const lema = kit.eslogan?.trim() || null;
     visualHtml = `<div class="visual-arco">
@@ -432,15 +471,25 @@ export function dibujarLanding(
   } else {
     const camposVisual = contenido.cotizador.campos.slice(0, 4);
     visualHtml = `<div class="visual-lista">
-          <p class="vl-titulo">${icono('chispa', 18)}${hablaDePedido ? 'Para tu pedido solo necesitamos' : hablaDeInformes ? 'Para darte informes solo necesitamos' : 'Para cotizarte solo necesitamos'}</p>
+          <p class="vl-titulo">${icono('chispa', 18)}${hablaDePedido ? 'Para tu pedido solo necesitamos' : hablaDeInformes ? 'Para darte informes solo necesitamos' : hablaDeCita ? 'Para agendar tu cita solo necesitamos' : 'Para cotizarte solo necesitamos'}</p>
           <ol class="vl-pasos">
             ${camposVisual.map((campo, i) => `<li><span class="vl-num">${i + 1}</span><span>${escaparHtml(etiquetaCortaDe(campo))}</span></li>`).join('')}
           </ol>
-          <a class="vl-enlace" href="#cotizador">${hablaDePedido ? 'Empezar mi pedido' : hablaDeInformes ? 'Pedir informes' : 'Empezar mi cotización'} ${icono('flecha', 18)}</a>
+          <a class="vl-enlace" href="#cotizador">${hablaDePedido ? 'Empezar mi pedido' : hablaDeInformes ? 'Pedir informes' : hablaDeCita ? 'Agendar mi cita' : 'Empezar mi cotización'} ${icono('flecha', 18)}</a>
         </div>`;
   }
 
-  const heroeHtml = `<section id="inicio" class="heroe heroe--${forma.heroe}">
+  const fondoPortada = portada
+    ? `<img class="heroe-fondo" src="${escaparAtributo(portada.src)}" alt="${escaparAtributo(portada.alt)}"${medidasAtrib(portada)}${focoAtrib(portada)} fetchpriority="high" decoding="async">
+      <span class="heroe-velo" aria-hidden="true"></span>`
+    : '';
+  // Un título largo baja de tamaño para que ninguna palabra se parta ("acompañamient-o").
+  const largoTitular = contenido.heroe.titular.trim().length;
+  const claseTitular = largoTitular > 70 ? ' heroe--titulo-muy-largo' : largoTitular > 42 ? ' heroe--titulo-largo' : '';
+  // Empresas e industria: en computadora, texto sobre su color profundo y la foto a la derecha con un corte en diagonal.
+  const fotoDividida = modoHeroe === 'foto' && (forma.estilo === 'empresa' || forma.estilo === 'industrial');
+  const heroeHtml = `<section id="inicio" class="heroe ${modoHeroe === 'foto' ? 'heroe--foto' : `heroe--${forma.heroe}`}${fotoDividida ? ' heroe--dividido' : ''}${modoHeroe === 'ilustrado' ? ' heroe--ilustrado' : ''}${claseTitular}">
+      ${fondoPortada}
       <div class="contenedor heroe-malla">
         <div class="heroe-texto">
           ${etiquetaHeroe ? `<p class="ceja ceja--heroe">${escaparHtml(etiquetaHeroe)}</p>` : ''}
@@ -456,42 +505,95 @@ export function dibujarLanding(
           </div>
           ${pruebas.length > 0 ? `<div class="pruebas">${pruebas.join('')}</div>` : ''}
         </div>
-        <div class="heroe-visual">${visualHtml}</div>
+        ${visualHtml ? `<div class="heroe-visual">${visualHtml}</div>` : ''}
       </div>
-    </section>`;
+    </section>
+    ${
+      borrador && imagenes.ambienteUsado.length > 0
+        ? `<div class="contenedor"><p class="nota-dueno nota-dueno--fotos"><strong>Solo tú ves esta nota:</strong> las fotos son de muestra, de un banco de imágenes libre (su crédito va al pie). No son de tu negocio: mándame las tuyas en el chat y las pongo en su lugar.</p></div>`
+        : ''
+    }`;
 
   /* ── Qué hacemos (introducción + razones) ── */
   const puntos = contenido.queHacemos.puntos.slice(0, 4);
-  const queHacemosHtml = `<section id="que-hacemos" class="seccion">
-      <div class="contenedor dos-columnas">
-        <div class="encabezado-sec">
-          <p class="ceja">Nosotros</p>
-          <h2>${escaparHtml(contenido.queHacemos.titulo)}</h2>
-          <p class="intro">${escaparHtml(contenido.queHacemos.introduccion)}</p>
-        </div>
-        ${
-          puntos.length > 0
-            ? `<ul class="razones">
+  const razonesHtml =
+    puntos.length > 0
+      ? `<ul class="razones">
           ${puntos
             .map(
-              (p) => `<li class="razon">
+              (p) => `<li class="razon revelar">
               <span class="razon-icono">${icono(ICONO_PUNTO[p.icono] ?? 'chispa', 22)}</span>
               <span><strong>${escaparHtml(p.titulo)}</strong><span>${escaparHtml(p.descripcion)}</span></span>
             </li>`,
             )
             .join('')}
         </ul>`
-            : ''
-        }
+      : '';
+  // Con imagen, "Nosotros" va en dos columnas con su foto (o ilustración) del lado contrario al texto de la portada.
+  const figuraNosotros = imagenes.nosotros
+    ? `<figure class="nosotros-figura revelar"><img src="${escaparAtributo(imagenes.nosotros.src)}" alt="${escaparAtributo(imagenes.nosotros.alt)}"${medidasAtrib(imagenes.nosotros)}${focoAtrib(imagenes.nosotros)} loading="lazy" decoding="async"></figure>`
+    : imagenes.ilustrada
+      ? `<figure class="nosotros-figura nosotros-figura--ilustrada revelar" aria-hidden="true">${ilustracionSvg(giroTexto, coloresArte, forma.estilo === 'calido' ? 0 : 2, 800, 880)}</figure>`
+      : '';
+  const queHacemosHtml = figuraNosotros
+    ? `<section id="que-hacemos" class="seccion seccion--nosotros">
+      <div class="contenedor nosotros">
+        ${figuraNosotros}
+        <div class="nosotros-texto">
+          <div class="encabezado-sec revelar">
+            <p class="ceja">Nosotros</p>
+            <h2>${escaparHtml(contenido.queHacemos.titulo)}</h2>
+            <p class="intro">${escaparHtml(contenido.queHacemos.introduccion)}</p>
+          </div>
+          ${razonesHtml}
+        </div>
+      </div>
+    </section>`
+    : `<section id="que-hacemos" class="seccion">
+      <div class="contenedor dos-columnas">
+        <div class="encabezado-sec revelar">
+          <p class="ceja">Nosotros</p>
+          <h2>${escaparHtml(contenido.queHacemos.titulo)}</h2>
+          <p class="intro">${escaparHtml(contenido.queHacemos.introduccion)}</p>
+        </div>
+        ${razonesHtml}
       </div>
     </section>`;
 
   /* ── Productos o servicios ── */
-  const botonItem = hablaDePedido ? 'Lo quiero' : hablaDeInformes ? 'Pedir informes' : 'Cotizar esto';
+  const botonItem = hablaDePedido ? 'Lo quiero' : hablaDeInformes ? 'Pedir informes' : hablaDeCita ? 'Agendar' : 'Cotizar esto';
+  // Solo fotos del negocio que nombran ese producto (nunca una de ambiente): así la tarjeta enseña lo que vende.
+  const fotosItems = forma.oferta === 'renglones' ? [] : fotosParaProductos(contenido.oferta.items.map((i) => i.nombre), fotos);
+  const fotoItemHtml = (i: number) => {
+    const f = fotosItems[i];
+    return f
+      ? `<div class="item-foto"><img src="${escaparAtributo(f.src)}" alt="${escaparAtributo(f.alt)}"${medidasAtrib({ ancho: f.ancho ?? null, alto: f.alto ?? null })} loading="lazy" decoding="async"></div>`
+      : '';
+  };
+  // Sin foto suya, cada tarjeta lleva un ícono de su giro (dibujado aquí, con sus colores): más carácter que una letra.
+  const iconosGiro = giroDe(...giroTexto).iconos;
+  const iconoItem = (i: number, lado: number, clase: string) => {
+    const nombre = iconosGiro[i % iconosGiro.length];
+    return `<span class="${clase}" aria-hidden="true"><svg viewBox="0 0 120 120" width="${lado}" height="${lado}" focusable="false">${iconoSvg(nombre, { a: c.marcaTexto, b: c.acento })}</svg></span>`;
+  };
+  // Tapiz muy tenue con los íconos de su giro para el fondo del cotizador (un SVG propio, sin recursos de otros sitios).
+  const patronGiro = (() => {
+    const lugares = [
+      [18, 22, -12],
+      [150, 52, 10],
+      [78, 152, -6],
+    ];
+    const piezas = iconosGiro
+      .slice(0, 3)
+      .map((n, i) => `<g transform="translate(${lugares[i][0]} ${lugares[i][1]}) rotate(${lugares[i][2]} 32 32) scale(0.55)">${iconoSvg(n, { a: c.marca, b: c.marca, mono: c.marca })}</g>`)
+      .join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260" viewBox="0 0 260 260"><g opacity="0.06">${piezas}</g></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  })();
   const ofertaHtml = mostrarOferta
     ? `<section id="servicios" class="seccion seccion--tinte">
       <div class="contenedor">
-        <div class="encabezado-sec">
+        <div class="encabezado-sec revelar">
           <p class="ceja">${escaparHtml(tituloOferta)}</p>
           <h2>${escaparHtml(contenido.oferta.titulo)}</h2>
           ${contenido.oferta.subtitulo ? `<p class="intro">${escaparHtml(contenido.oferta.subtitulo)}</p>` : ''}
@@ -499,10 +601,11 @@ export function dibujarLanding(
         <div class="oferta oferta--${forma.oferta} ${contenido.oferta.items.length === 1 ? 'oferta--uno' : ''}">
           ${contenido.oferta.items
             .map(
-              (item, i) => `<article class="item">
-              ${forma.oferta === 'catalogo' ? `<div class="item-portada item-portada--${(i % 3) + 1}" aria-hidden="true"><span>${escaparHtml(inicialesDe(item.nombre).slice(0, 1))}</span></div>` : ''}
+              (item, i) => `<article class="item revelar${fotosItems[i] ? ' item--foto' : ''}">
+              ${fotosItems[i] ? fotoItemHtml(i) : forma.oferta === 'catalogo' ? `<div class="item-portada item-portada--${(i % 3) + 1}" aria-hidden="true">${iconoItem(i, 72, 'item-portada-icono')}</div>` : ''}
               ${forma.oferta === 'renglones' ? `<span class="item-num" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>` : ''}
               <div class="item-cuerpo">
+                ${!fotosItems[i] && forma.oferta === 'tarjetas' ? iconoItem(i, 30, 'item-icono') : ''}
                 <div class="item-top">
                   <h3>${escaparHtml(item.nombre)}</h3>
                   ${item.etiqueta ? `<span class="item-etiqueta">${escaparHtml(item.etiqueta)}</span>` : ''}
@@ -525,11 +628,12 @@ export function dibujarLanding(
     </section>`
     : '';
 
-  /* ── Galería (solo fotos reales) ── */
-  const galeriaHtml = fotos.length > 1 || (fotos.length === 1 && !fotoHeroe)
+  /* ── Galería (solo fotos reales del negocio) ── */
+  // Con portada de foto, las primeras ya se ven arriba: la galería sale cuando hay de sobra para lucirla.
+  const galeriaHtml = (imagenes.portada?.delNegocio ? fotos.length >= 3 : fotos.length >= 1)
     ? `<section id="galeria" class="seccion">
       <div class="contenedor">
-        <div class="encabezado-sec">
+        <div class="encabezado-sec revelar">
           <p class="ceja">Galería</p>
           <h2>Nuestro trabajo</h2>
         </div>
@@ -572,13 +676,20 @@ export function dibujarLanding(
   const saludo =
     hablaDeInformes && (!prefijo || /cotiza/i.test(prefijo))
       ? `Hola, ${nombreNegocio}. Me gustaría pedir informes:`
-      : prefijo || `Hola, ${nombreNegocio}. Me gustaría cotizar:`;
-  const tituloCotizador = hablaDeInformes && /cotiza/i.test(contenido.cotizador.titulo) ? 'Pide informes en un minuto' : contenido.cotizador.titulo;
+      : hablaDeCita && (!prefijo || /cotiza/i.test(prefijo))
+        ? `Hola, ${nombreNegocio}. Me gustaría agendar una cita:`
+        : prefijo || `Hola, ${nombreNegocio}. Me gustaría cotizar:`;
+  const tituloCotizador =
+    hablaDeInformes && /cotiza/i.test(contenido.cotizador.titulo)
+      ? 'Pide informes en un minuto'
+      : hablaDeCita && /cotiza/i.test(contenido.cotizador.titulo)
+        ? 'Agenda tu cita en un minuto'
+        : contenido.cotizador.titulo;
   const datosCotizador = {
     canal,
     /** Dirección base ya validada a la que se agrega el mensaje (solo WhatsApp o correo confirmados). */
     destino: canal === 'whatsapp' && whatsappNumero ? validarUrl(urlWhatsapp(whatsappNumero)) : canal === 'correo' ? correoHref : null,
-    asunto: `${hablaDePedido ? 'Pedido' : hablaDeInformes ? 'Informes' : 'Cotización'} desde la página de ${nombreNegocio}`,
+    asunto: `${hablaDePedido ? 'Pedido' : hablaDeInformes ? 'Informes' : hablaDeCita ? 'Cita' : 'Cotización'} desde la página de ${nombreNegocio}`,
     saludo,
     mostrarEstimado: Boolean(contenido.cotizador.mostrarEstimado),
     campos: contenido.cotizador.campos.map((campo) => ({
@@ -625,14 +736,14 @@ export function dibujarLanding(
       t: 'Envía',
       d: canal === 'whatsapp' ? 'Sale por WhatsApp, ya escrito.' : canal === 'correo' ? 'Sale por correo, ya escrito.' : 'Copia tu mensaje listo.',
     },
-    { t: 'Recibe', d: hablaDePedido ? 'Te confirmamos tu pedido.' : hablaDeInformes ? 'Te mandamos la información.' : 'Te contestamos con tu cotización.' },
+    { t: 'Recibe', d: hablaDePedido ? 'Te confirmamos tu pedido.' : hablaDeInformes ? 'Te mandamos la información.' : hablaDeCita ? 'Te confirmamos día y hora.' : 'Te contestamos con tu cotización.' },
   ];
 
   const cotizadorHtml = mostrarCotizador
     ? `<section id="cotizador" class="seccion seccion--cotizador">
       <div class="contenedor">
-        <div class="encabezado-sec encabezado-sec--centro">
-          <p class="ceja">${hablaDePedido ? 'Tu pedido' : hablaDeInformes ? 'Informes' : 'Cotizador'}</p>
+        <div class="encabezado-sec encabezado-sec--centro revelar">
+          <p class="ceja">${hablaDePedido ? 'Tu pedido' : hablaDeInformes ? 'Informes' : hablaDeCita ? 'Tu cita' : 'Cotizador'}</p>
           <h2>${escaparHtml(tituloCotizador)}</h2>
           <p class="intro">${escaparHtml(contenido.cotizador.subtitulo)}</p>
         </div>
@@ -647,7 +758,7 @@ export function dibujarLanding(
             : ''
         }
         <div class="cotizador">
-          <form class="cotizador-campos" action="#" onsubmit="return false" aria-label="Opciones para tu cotización">
+          <form class="cotizador-campos" action="#" onsubmit="return false" aria-label="${hablaDePedido ? 'Opciones para tu pedido' : hablaDeInformes ? 'Opciones para pedir informes' : hablaDeCita ? 'Opciones para tu cita' : 'Opciones para tu cotización'}">
             ${camposHtml}
           </form>
           <aside class="cotizador-resumen" aria-label="Tu mensaje">
@@ -678,7 +789,7 @@ export function dibujarLanding(
   const resenasHtml = mostrarResenas
     ? `<section id="resenas" class="seccion">
       <div class="contenedor">
-        <div class="encabezado-sec">
+        <div class="encabezado-sec revelar">
           <p class="ceja">Opiniones reales</p>
           <h2>Lo que dicen nuestros clientes</h2>
         </div>
@@ -698,7 +809,7 @@ export function dibujarLanding(
               const n = r.estrellas != null ? Math.max(0, Math.min(5, Math.round(r.estrellas))) : null;
               const fuente = validarUrl(r.fuenteUrl ?? contenido.resenas.fuenteUrl);
               const cuando = fechaResena(r.fecha);
-              return `<figure class="resena">
+              return `<figure class="resena revelar">
               ${n != null ? `<span class="estrellas" aria-label="${n} de 5 estrellas">${icono('estrella_llena', 16).repeat(n)}</span>` : ''}
               <blockquote>${escaparHtml(r.texto)}</blockquote>
               <figcaption><strong>${escaparHtml(r.autor)}</strong><span>${fuente ? `<a href="${escaparAtributo(fuente)}" target="_blank" rel="noopener noreferrer">Google Maps</a>` : 'Google Maps'}${cuando ? ` · ${escaparHtml(cuando)}` : ''}</span></figcaption>
@@ -714,7 +825,7 @@ export function dibujarLanding(
   const faqHtml = mostrarFaq
     ? `<section id="preguntas" class="seccion seccion--tinte">
       <div class="contenedor dos-columnas dos-columnas--faq">
-        <div class="encabezado-sec">
+        <div class="encabezado-sec revelar">
           <p class="ceja">Dudas comunes</p>
           <h2>${escaparHtml(contenido.preguntasFrecuentes.titulo)}</h2>
         </div>
@@ -786,9 +897,16 @@ export function dibujarLanding(
   ].filter(Boolean);
 
   const hayDatosContacto = filasContacto.length > 0 || redes.length > 0 || mostrarMapa;
+  // El cierre lleva de fondo la tercera foto (o una ilustración oscura de la marca), con un velo para leer bien.
+  const fondoCierre = imagenes.cierre
+    ? `<img class="cierre-fondo" src="${escaparAtributo(imagenes.cierre.src)}" alt=""${medidasAtrib(imagenes.cierre)}${focoAtrib(imagenes.cierre)} loading="lazy" decoding="async"><span class="cierre-velo" aria-hidden="true"></span>`
+    : imagenes.ilustrada
+      ? `<span class="cierre-arte" aria-hidden="true">${ilustracionSvg(giroTexto, coloresArte, 3, 1200, 520)}</span><span class="cierre-velo" aria-hidden="true"></span>`
+      : '';
   const contactoHtml = `<section id="contacto" class="seccion seccion--contacto">
       <div class="contenedor">
-        <div class="cierre">
+        <div class="cierre revelar${fondoCierre ? ' cierre--imagen' : ''}">
+          ${fondoCierre}
           <div>
             <h2>${escaparHtml(contenido.contacto.titulo)}</h2>
             <p>${escaparHtml(contenido.contacto.textoInvitacion)}</p>
@@ -836,6 +954,20 @@ export function dibujarLanding(
     const m = /^(\d+\.\s+[^:.]{3,70}):\s+(.+)$/s.exec(p);
     return m ? `<p><strong>${escaparHtml(m[1])}.</strong> ${escaparHtml(m[2])}</p>` : `<p>${escaparHtml(p)}</p>`;
   };
+  // Fotos ajenas: "Imágenes ilustrativas" con el crédito de cada una (autor, licencia y enlace a su fuente).
+  const creditosHtml =
+    imagenes.ambienteUsado.length > 0
+      ? `<p class="pie-creditos"><strong>Imágenes ilustrativas.</strong> ${imagenes.ambienteUsado
+          .map((a) => {
+            const fuente = validarUrl(a.credito.fuenteUrl);
+            const licencia = validarUrl(a.credito.licenciaUrl);
+            const titulo = `«${escaparHtml(a.credito.titulo)}»`;
+            return `<span class="credito">${fuente ? `<a href="${escaparAtributo(fuente)}" target="_blank" rel="noopener noreferrer">${titulo}</a>` : titulo}, de ${escaparHtml(a.credito.autor)} · ${
+              licencia ? `<a href="${escaparAtributo(licencia)}" target="_blank" rel="noopener noreferrer license">${escaparHtml(a.credito.licencia)}</a>` : escaparHtml(a.credito.licencia)
+            } · ${escaparHtml(a.credito.catalogo)}</span>`;
+          })
+          .join('<span aria-hidden="true"> · </span>')}</p>`
+      : '';
   const pieHtml = `<footer class="pie">
     <div class="contenedor">
       <div class="pie-fila">
@@ -845,6 +977,7 @@ export function dibujarLanding(
         </div>
         <p class="pie-credito">Hecho con DeskANT · Punto Empresarios Club</p>
       </div>
+      ${creditosHtml}
       <details class="privacidad" id="aviso-privacidad">
         <summary>${escaparHtml(tituloPrivacidad)}</summary>
         <div class="privacidad-cuerpo">
@@ -1002,10 +1135,65 @@ ${
 .vl-num{width:28px;height:28px;flex-shrink:0;border-radius:50%;background:var(--boton);color:var(--sobre-boton);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800}
 .vl-enlace{display:inline-flex;align-items:center;gap:6px;font-weight:700;text-decoration:none;min-height:44px}
 
-/* Foto real en el héroe */
-.visual-foto{margin:0;border-radius:var(--r);overflow:hidden;box-shadow:0 24px 48px ${hexARgba(c.texto, 0.18)};max-width:460px;margin:0 auto}
-.visual-foto img{width:100%;aspect-ratio:4/4.4;object-fit:cover;background:var(--tinte);color:transparent}
-.visual-foto--arco{border-radius:999px 999px var(--r) var(--r)}
+/* Portada con foto (del negocio o de ambiente): la foto a todo lo ancho y un velo del color profundo de la marca */
+.heroe--foto{background:${c.profundo};color:#FFFFFF;display:flex;align-items:flex-end;min-height:min(680px, 84svh);padding:120px 0 40px;isolation:isolate}
+.heroe-fondo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;background:${c.profundo};color:transparent}
+.heroe-velo{position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg, ${hexARgba(c.profundo, 0.1)} 0%, ${hexARgba(c.profundo, 0.45)} 38%, ${hexARgba(c.profundo, 0.9)} 72%, ${hexARgba(c.profundo, 0.96)} 100%)}
+.heroe--foto .heroe-malla{width:100%;grid-template-columns:minmax(0,1fr)}
+.heroe--foto .heroe-texto{max-width:700px}
+.heroe--titulo-largo h1{font-size:clamp(30px, 8vw, 50px)}
+.heroe--titulo-muy-largo h1{font-size:clamp(27px, 7vw, 44px)}
+.heroe--foto h1{color:#FFFFFF;text-shadow:0 2px 24px ${hexARgba('#000000', 0.25)}}
+.heroe--foto .heroe-sub{color:${hexARgba('#FFFFFF', 0.9)}}
+.heroe--foto .ceja--heroe{color:#FFFFFF;background:${hexARgba('#000000', 0.22)};border-color:${hexARgba('#FFFFFF', 0.4)};backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.heroe--foto .ceja--heroe::before{background:${c.acentoSobreProfundo}}
+.heroe--foto .btn-heroe{background:${c.botonSobreProfundo};color:${c.textoBotonSobreProfundo};box-shadow:0 12px 28px ${hexARgba('#000000', 0.3)}}
+.heroe--foto .btn-heroe-sec{color:#FFFFFF;border-color:${hexARgba('#FFFFFF', 0.55)};background:${hexARgba('#000000', 0.18)}}
+.heroe--foto .prueba{color:${hexARgba('#FFFFFF', 0.86)}}
+.heroe--foto .prueba strong{color:#FFFFFF}
+.heroe--foto .prueba svg{color:${c.acentoSobreProfundo}}
+.nota-dueno--fotos{margin:16px auto 0;max-width:980px}
+
+/* Portada ilustrada: dibujo propio con los colores de la marca */
+.visual-ilustracion{position:relative;max-width:520px;margin:0 auto}
+.visual-ilustracion .ilustracion{display:block;width:100%;height:auto;aspect-ratio:8/7;border-radius:${forma.estilo === 'calido' ? `999px 999px var(--r) var(--r)` : 'var(--r)'};box-shadow:0 28px 56px ${hexARgba(c.marca, 0.2)};background:${c.tinte}}
+.vi-sello{position:absolute;left:-6px;bottom:-14px;width:84px;height:84px;border-radius:50%;background:var(--boton);color:var(--sobre-boton);display:flex;align-items:center;justify-content:center;border:4px solid var(--fondo);box-shadow:0 10px 24px ${hexARgba(c.texto, 0.18)};overflow:hidden}
+.vi-sello .sello-monograma{font-size:30px}
+.heroe--ilustrado .heroe-malla{gap:40px}
+
+/* Nosotros con foto o ilustración */
+.nosotros{display:grid;gap:28px;align-items:center}
+.nosotros-figura{margin:0;border-radius:var(--r);overflow:hidden;background:var(--tinte);box-shadow:0 22px 48px ${hexARgba(c.texto, 0.14)};position:relative}
+.nosotros-figura img,.nosotros-figura .ilustracion{display:block;width:100%;height:auto;aspect-ratio:16/11;object-fit:cover;color:transparent}
+.nosotros-figura::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px ${hexARgba('#000000', 0.08)};pointer-events:none}
+.nosotros-texto{display:grid;gap:22px}
+.nosotros-texto .encabezado-sec{margin-bottom:0}
+
+/* Ícono del giro en las tarjetas sin foto */
+.item-icono{width:52px;height:52px;flex-shrink:0;border-radius:${Math.max(10, forma.radio - 6)}px;background:var(--tinte);display:inline-flex;align-items:center;justify-content:center}
+.item-portada-icono{display:inline-flex;align-items:center;justify-content:center;width:104px;height:104px;border-radius:50%;background:${hexARgba('#FFFFFF', 0.75)};box-shadow:0 10px 24px ${hexARgba(c.texto, 0.08)}}
+.oferta--catalogo .item-portada{height:150px;background:linear-gradient(135deg, ${c.tinte}, ${c.tinteAcento})}
+.oferta--catalogo .item-portada--2{background:linear-gradient(135deg, ${c.tinteAcento}, ${c.fondo})}
+.oferta--catalogo .item-portada--3{background:linear-gradient(135deg, ${c.fondo}, ${c.tinte})}
+
+/* Tarjetas con la foto del negocio */
+.item-foto{aspect-ratio:4/3;overflow:hidden;background:var(--tinte)}
+.item-foto img{width:100%;height:100%;object-fit:cover;color:transparent;transition:transform .4s ease}
+.oferta--tarjetas .item--foto .item-cuerpo{border-top:0}
+
+/* Cierre con imagen de fondo */
+.cierre--imagen{isolation:isolate;background:${c.profundo}}
+.cierre--imagen::after{display:none}
+.cierre.cierre--imagen > .cierre-fondo,.cierre.cierre--imagen > .cierre-arte{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;color:transparent}
+.cierre-arte .ilustracion{width:100%;height:100%;display:block}
+.cierre.cierre--imagen > .cierre-velo{position:absolute;inset:0;z-index:0;background:linear-gradient(100deg, ${hexARgba(c.profundo, 0.9)} 0%, ${hexARgba(c.profundo, 0.74)} 50%, ${hexARgba(c.profundo, 0.42)} 100%)}
+.cierre--imagen > div{position:relative;z-index:1}
+
+/* Créditos de las fotos de ambiente */
+.pie-creditos{margin-top:16px;font-size:12.5px;line-height:1.6;color:${c.sobreProfundoSuave}}
+.pie-creditos strong{color:#FFFFFF}
+.pie-creditos a{color:${c.sobreProfundoSuave};text-decoration:underline;text-underline-offset:2px}
+.credito{display:inline}
 
 /* Secciones */
 .seccion{padding:56px 0}
@@ -1053,7 +1241,7 @@ ${
 .galeria img{width:100%;aspect-ratio:1/1;object-fit:cover;color:transparent}
 
 /* Cotizador */
-.seccion--cotizador{background:linear-gradient(180deg, var(--fondo) 0%, var(--tinte) 100%)}
+.seccion--cotizador{background:${patronGiro} 0 0/260px 260px,linear-gradient(180deg, var(--fondo) 0%, var(--tinte) 100%)}
 .pasos{list-style:none;margin:0 auto 24px;padding:0;display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:10px;max-width:980px}
 .pasos li{display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.4;color:var(--suave)}
 .pasos strong{display:block;color:var(--texto);font-size:14.5px}
@@ -1174,6 +1362,21 @@ ${
   .marca{flex:0 1 auto;margin-right:auto}
   .heroe{padding:80px 0 88px}
   .heroe-malla{grid-template-columns:minmax(0,1.12fr) minmax(0,0.88fr);gap:56px}
+  .heroe--foto{padding:120px 0 96px;min-height:min(760px, 88vh);align-items:center}
+  .heroe-velo{background:linear-gradient(90deg, ${hexARgba(c.profundo, 0.95)} 0%, ${hexARgba(c.profundo, 0.88)} 42%, ${hexARgba(c.profundo, 0.55)} 62%, ${hexARgba(c.profundo, 0.12)} 100%)}
+  .heroe--foto:not(.heroe--dividido) .heroe-texto{max-width:620px}
+  .heroe--foto .heroe-sub{text-shadow:0 1px 12px ${hexARgba('#000000', 0.35)}}
+  .heroe--foto .heroe-malla{grid-template-columns:minmax(0,1fr)}
+  .heroe--foto h1{font-size:clamp(44px, 5.2vw, 68px)}
+  .heroe--dividido .heroe-fondo{left:44%;width:56%;clip-path:polygon(9% 0,100% 0,100% 100%,0 100%)}
+  .heroe--dividido .heroe-velo{background:radial-gradient(55% 80% at 18% 30%, ${hexARgba(c.marca, 0.38)} 0%, transparent 70%)}
+  .heroe--dividido .heroe-texto{max-width:560px}
+  .heroe--foto.heroe--titulo-largo h1,.heroe--titulo-largo h1{font-size:clamp(38px, 4.3vw, 56px)}
+  .heroe--foto.heroe--titulo-muy-largo h1,.heroe--titulo-muy-largo h1{font-size:clamp(34px, 3.7vw, 48px)}
+  .nosotros{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:64px}
+  .nosotros-figura img,.nosotros-figura .ilustracion{aspect-ratio:1/1}
+  .cierre--imagen{min-height:300px;padding:56px 52px}
+  .vi-sello{width:100px;height:100px;left:-18px;bottom:-18px}
   .visual-arco{max-width:340px;padding:18px}
   .arco{padding:54px 24px 30px}
   .arco-sello{width:104px;height:104px}
@@ -1206,9 +1409,21 @@ ${
   .contenedor{padding:0 16px}
   .encabezado-cta{padding:0 14px}
 }
+/* Movimiento discreto: la portada entra y las secciones aparecen al bajar (solo con JavaScript; sin él, todo se ve). */
+@keyframes entrar{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.heroe-texto > *{animation:entrar .7s cubic-bezier(.2,.7,.2,1) both}
+.heroe-texto > :nth-child(2){animation-delay:.06s}
+.heroe-texto > :nth-child(3){animation-delay:.12s}
+.heroe-texto > :nth-child(4){animation-delay:.18s}
+.heroe-texto > :nth-child(5){animation-delay:.24s}
+.js .revelar{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s cubic-bezier(.2,.7,.2,1)}
+.js .revelar.visible{opacity:1;transform:none}
+@media print{.js .revelar{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){
   html{scroll-behavior:auto}
   *{transition:none!important}
+  .heroe-texto > *{animation:none}
+  .js .revelar{opacity:1;transform:none}
 }
 `.trim();
 
@@ -1216,6 +1431,11 @@ ${
   const script = `
 (function(){
   var d = document;
+  var rev = d.querySelectorAll('.revelar');
+  if ('IntersectionObserver' in window) {
+    var vio = new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { e.target.classList.add('visible'); vio.unobserve(e.target); } }); }, { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+    rev.forEach(function(el){ vio.observe(el); });
+  } else rev.forEach(function(el){ el.classList.add('visible'); });
   var barra = d.getElementById('barra-movil');
   var acciones = d.getElementById('heroe-acciones');
   if (barra && acciones && 'IntersectionObserver' in window) {
@@ -1342,7 +1562,7 @@ ${
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escaparHtml(`${hablaDePedido ? 'Haz tu pedido' : hablaDeInformes ? 'Pide informes' : 'Cotiza'} · ${nombreNegocio}`)}</title>
+  <title>${escaparHtml(`${hablaDePedido ? 'Haz tu pedido' : hablaDeInformes ? 'Pide informes' : hablaDeCita ? 'Agenda tu cita' : 'Cotiza'} · ${nombreNegocio}`)}</title>
   <meta name="robots" content="noindex">
   <style>${css}
 body.solo-cotizador{background:transparent}
@@ -1381,7 +1601,9 @@ body.solo-cotizador{background:transparent}
   <meta name="twitter:description" content="${escaparAtributo(contenido.seo.descripcion)}">
   <meta name="theme-color" content="${c.boton}">
   <link rel="icon" href="${escaparAtributo(faviconDe(iniciales, c.boton, c.sobreBoton))}">
+  ${portada ? `<link rel="preload" as="image" href="${escaparAtributo(portada.src)}" fetchpriority="high">` : ''}
   ${scriptsSchema}
+  <script>document.documentElement.className += ' js';</script>
   <style>${css}</style>
 </head>
 <body class="estilo-${forma.estilo}">

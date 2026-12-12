@@ -17,6 +17,7 @@ import {
   esContextoSinNombre,
   nombreNegocio,
   nombreRed,
+  pedidoDelDueno,
   redesActivasConfirmadas,
   redesElegidasDelNegocio,
   slugLimpio,
@@ -84,7 +85,8 @@ export function usuariosDistintos(actuales: UsuarioActual[]): boolean {
 function eleccionDe(ctx: ContextoConstruccion): string | null {
   const opcion = ctx.opcionElegida?.trim();
   if (opcion === OPCION_DEJAR || opcion === OPCION_UNIFICAR) return opcion;
-  if (/unific|mismo usuario|igual(es|ar)|cambi/i.test(ctx.instruccion ?? '')) return OPCION_UNIFICAR;
+  // Solo lo que pidió el dueño: el "cambia…" de la ronda de correcciones de la Inspectora no es su elección.
+  if (/unific|mismo usuario|igual(es|ar)|cambi/i.test(pedidoDelDueno(ctx.instruccion) ?? '')) return OPCION_UNIFICAR;
   const antes = (ctx.anterior?.contenido as { eleccion?: string } | null | undefined)?.eleccion;
   return antes === OPCION_DEJAR || antes === OPCION_UNIFICAR ? antes : null;
 }
