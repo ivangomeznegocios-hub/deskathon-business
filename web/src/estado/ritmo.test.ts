@@ -27,15 +27,19 @@ describe('esperaSiguiente', () => {
   });
 
   it('oculto y quieto: la escalera, pero nunca más seguido que 30 s (60 s pasado el cuarto de hora)', () => {
-    expect(espera({ visible: false })).toBe(30_000);
-    expect(espera({ visible: false, msDesdeNovedad: 2 * MIN })).toBe(30_000);
+    // Con novedades en los últimos 3 min sigue cada 8 s aunque no se vea nada vivo: esa pregunta empuja la fila del servidor.
+    expect(espera({ visible: false })).toBe(8000);
+    expect(espera({ visible: false, msDesdeNovedad: 3 * MIN - 1 })).toBe(8000);
+    expect(espera({ visible: false, msDesdeNovedad: 3 * MIN })).toBe(30_000);
+    expect(espera({ visible: false, msDesdeNovedad: 5 * MIN })).toBe(30_000);
     expect(espera({ visible: false, msDesdeNovedad: 10 * MIN })).toBe(30_000);
     expect(espera({ visible: false, msDesdeNovedad: 15 * MIN })).toBe(60_000);
     expect(espera({ visible: false, msDesdeNovedad: 29 * MIN })).toBe(60_000);
     // «Vivo» sin una sola novedad en 5 minutos ya cuenta como quieto.
     expect(espera({ visible: false, vivo: true, msDesdeNovedad: 6 * MIN })).toBe(30_000);
     // Con fallos, igual o más despacio.
-    expect(espera({ visible: false, fallos: 50 })).toBe(30_000);
+    expect(espera({ visible: false, fallos: 50, msDesdeNovedad: 5 * MIN })).toBe(30_000);
+    expect(espera({ visible: false, fallos: 50 })).toBe(10_000);
   });
 
   it('oculto y quieto más de 30 minutos: ahora sí en pausa', () => {
@@ -47,7 +51,7 @@ describe('esperaSiguiente', () => {
     expect(espera({ visible: true, msDesdeNovedad: 24 * 60 * MIN })).toBe(60_000);
   });
 
-  it('oculto, una hora sin tocar nada: unas 50 preguntas y luego en pausa (nunca congelada los primeros 30 min)', () => {
+  it('oculto, una hora sin tocar nada: unas 60 preguntas y luego en pausa (nunca congelada los primeros 30 min)', () => {
     let t = 0;
     let preguntas = 0;
     for (;;) {
@@ -57,8 +61,8 @@ describe('esperaSiguiente', () => {
       preguntas++;
     }
     expect(t).toBeGreaterThan(OCULTO_PAUSA_MS);
-    expect(preguntas).toBeGreaterThan(40);
-    expect(preguntas).toBeLessThan(50);
+    expect(preguntas).toBeGreaterThan(55);
+    expect(preguntas).toBeLessThan(70);
   });
 
   it('algo vivo: rápido como hoy; sin novedades un minuto, cada 3 s', () => {

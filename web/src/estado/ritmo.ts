@@ -8,8 +8,8 @@
  *   - Quieto → cada vez más espaciado: 3 s, 6 s, 15 s, 30 s y, pasado un cuarto de hora, 60 s.
  *   - Oculto: hay navegadores que avisan MAL que no se ve (el integrado de Deska y el panel de Deska pueden
  *     decir «oculto» mientras el dueño mira a las hormiguitas), así que oculto NUNCA congela de golpe:
- *       · con algo vivo → cada 8 s (la red de seguridad de siempre);
- *       · quieto → la misma escalera, pero nunca más seguido que cada 30 s (60 s pasado el cuarto de hora);
+ *       · con algo vivo, o con novedades en los últimos 3 min → cada 8 s (la red de seguridad de siempre);
+ *       · quieto más de 3 min → la misma escalera, pero nunca más seguido que cada 30 s (60 s pasado el cuarto de hora);
  *       · quieto desde hace más de 30 min → ahora sí en pausa (una pestaña olvidada no pregunta para siempre).
  *     Al volver a verse o al tocar la pantalla se pone al día de inmediato con la foto completa.
  *   - Con fallos → más despacio (hasta 10 s) y, al reconectar, foto completa.
@@ -36,6 +36,8 @@ export const FOTO_SIMULADO_MS = 20_000;
 
 /** Oculto con algo vivo: la red de seguridad (por si el navegador dice «oculto» y sí se ve). */
 export const OCULTO_VIVO_MS = 8000;
+/** Oculto y con novedades hace menos de este rato: también cada 8 s, aunque no se vea nada vivo (entre un trabajo y el siguiente puede no haber nada «vivo», y es esta pregunta la que empuja la fila del servidor si se atoró). */
+export const OCULTO_RECIENTE_MS = 3 * 60_000;
 /** Oculto y quieto: nunca más seguido que esto. */
 export const OCULTO_MINIMO_MS = 30_000;
 /** Oculto y quieto más de este rato: en pausa hasta que se vea o se toque. */
@@ -70,7 +72,7 @@ export function esperaSiguiente(e: EntradaRitmo): number | null {
   const vivo = e.vivo && quieto < VIVO_MAXIMO_MS;
   let espera: number;
   if (!e.visible) {
-    if (vivo) espera = OCULTO_VIVO_MS;
+    if (vivo || quieto < OCULTO_RECIENTE_MS) espera = OCULTO_VIVO_MS;
     else if (quieto > OCULTO_PAUSA_MS) return null;
     else espera = Math.max(OCULTO_MINIMO_MS, escalon(quieto));
   } else if (vivo) espera = quieto < VIVO_SIN_NOVEDAD_MS ? RAPIDO_MS : 3000;

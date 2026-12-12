@@ -308,11 +308,19 @@ export async function correrUno(negocioId: string): Promise<boolean> {
 /* ───────────── Vigilante ───────────── */
 
 const ultimaVigilancia = new Map<string, number>();
-/** Una fila con algo listo para arrancar y quieta este tiempo perdió su llamada interna: el vigilante la empuja. */
-const REDESPACHO_MS = Math.max(3000, Number(process.env.REDESPACHO_MS ?? 10_000));
+/**
+ * Una fila con algo listo para arrancar y quieta este tiempo perdió su llamada interna: el vigilante la empuja.
+ * En Vercel eso pasa seguido y no es una falla nuestra: su protección contra llamadas en cadena contesta 508 a
+ * la cuarta llamada seguida del servidor a sí mismo (sondeo → trabajo → trabajo → trabajo → 508; visto en el
+ * registro el sábado 12 de diciembre). El sondeo de la interfaz empieza una cadena nueva, así que es quien
+ * rescata; por eso la espera es corta (antes 10 s de fila quieta y una vigilancia cada 8 s: cada relevo perdido
+ * costaba de 10 a 18 s).
+ */
+const REDESPACHO_MS = Math.max(1500, Number(process.env.REDESPACHO_MS ?? 2500));
+const VIGILAR_CADA_MS = Math.max(1000, Number(process.env.VIGILAR_CADA_MS ?? 2000));
 
 /** Rescata trabajos que se quedaron a medias y empuja lo pendiente. Barato: se puede llamar en cada sondeo. */
-export async function vigilar(negocioId: string, cadaMs = 8000): Promise<void> {
+export async function vigilar(negocioId: string, cadaMs = VIGILAR_CADA_MS): Promise<void> {
   const ahora = Date.now();
   if (ahora - (ultimaVigilancia.get(negocioId) ?? 0) < cadaMs) return;
   ultimaVigilancia.set(negocioId, ahora);

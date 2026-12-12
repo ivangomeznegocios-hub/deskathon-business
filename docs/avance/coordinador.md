@@ -1,5 +1,52 @@
 # Coordinador · avance
-Actualizado: sábado 09:01
+Actualizado: sábado 11:05
+
+## Sábado 10:58 · los relevos entre trabajos ya no se quedan esperando
+- **Qué pasaba (visto en el registro de Vercel):** cada trabajo arranca al siguiente con una llamada del servidor
+  a sí mismo. Vercel protege contra llamadas en cadena y contesta **508** a la cuarta seguida (sondeo → trabajo →
+  trabajo → trabajo → 508). Ese relevo se perdía y lo rescataba el sondeo de la interfaz, pero tarde: 10 s de fila
+  quieta más una vigilancia cada 8 s. Medido en dos negocios: relevos de 12 a 24 s, alrededor de un minuto perdido
+  por recorrido. Con la pestaña cerrada, la fila esperaba hasta que el dueño volviera a abrir su liga. Ya pasaba en
+  la cuenta anterior; no lo causó la mudanza.
+- **Arreglo** (`server/trabajos/index.ts`): la fila quieta con algo listo se empuja a los 2.5 s (`REDESPACHO_MS`) y
+  se vigila cada 2 s (`VIGILAR_CADA_MS`). No se toca la protección de Vercel: el rescate lo sigue haciendo el
+  sondeo, que empieza una cadena nueva. En la interfaz (`web/src/estado/ritmo.ts`), con la pantalla oculta se
+  sigue preguntando cada 8 s mientras hubo novedades en los últimos 3 minutos (entre un trabajo y el siguiente
+  puede no haber nada «vivo» y es esa pregunta la que empuja la fila).
+- **Medido en lo publicado** con un negocio inventado y la IA de verdad: los relevos lentos bajaron a ~4 s cada
+  uno (antes 12 a 24 s). Guion: `tmp/coordinador/relevos.cjs`.
+- **Sigue igual:** si el dueño cierra la pestaña a media construcción, lo pendiente espera a que vuelva a abrir su
+  liga (no hay tarea programada que lo empuje). Al abrirla, sigue sola.
+
+## Sábado 10:46 · vuelta de cierre publicada en la dirección nueva
+- **Integrado y subido** (`bf75a80`): los carriles AH, AH2, L, D6, F6, E4, A6 y B4 (ver sus bitácoras). Antes de
+  subir: `tsc` del proyecto completo sin errores, `npx vitest run` completo (72 archivos, 857 pruebas) en verde y dos
+  recorridos en local sobre la copia congelada (`scripts/local/preparar.mjs` + `probar.mjs`): con IA de práctica
+  (22 habitaciones, 18 soluciones) y con IA de verdad (26 habitaciones, 22 soluciones listas, ninguna falla).
+- **Publicado a las 10:46** en `https://hormigia.vercel.app`. Después: salud en verde (IA real, Postgres, 26
+  constructoras, nada sin cargar) y las dos direcciones abren sin iniciar sesión.
+- **Panel HormigIA 1.0.2**: compilado con `VITE_API=https://hormigia.vercel.app` (ya no depende de la dirección
+  anterior), validado, y probado en la vista previa con el marco aislado y la CSP de Deska abriendo el negocio
+  ficticio: 46 llamadas al servidor, todas 200; «Mostrarla aquí» pone la página incrustada sin tapar el dock y se
+  quita al desplazar. Sin probar: dentro de la app de Deska de verdad (solo el dueño puede cargarlo y enviarlo).
+
+## Sábado 10:06 · DeskANT se mudó a otra cuenta de Vercel
+- **Por qué:** la cuenta original casi agotaba su cómputo gratuito de 30 días y, si se acaba, Vercel pausa la
+  cuenta entera. El dueño abrió una cuenta nueva para que los jueces no dependan de ese límite.
+- **Dónde vive ahora:** `https://hormigia.vercel.app` (proyecto `hormigia`), con la misma base de datos y las
+  mismas llaves. La dirección anterior, `https://deskant.vercel.app`, quedó con una publicación **sin funciones**
+  que reenvía todo a la nueva (una sola regla en su `config.json`): las ligas ya compartidas siguen sirviendo y no
+  gasta cómputo de la cuenta original.
+- **Comprobado al mudar:** salud, interfaz, un negocio que ya existía, la página publicada de ejemplo, archivos,
+  permisos entre sitios (CORS) y dos trabajos reales (rehacer textos: 25 s directo y 47 s por la dirección
+  anterior). En la base, ningún trabajo a medias.
+- **Cómo se publica desde ahora** (solo el coordinador): `npm run build:vercel`; copiar `.vercel/output` a
+  `tmp/coordinador/vercel-nueva/app/.vercel/output`; `npx --yes vercel@48 deploy --prebuilt --prod --yes
+  --global-config tmp/coordinador/vercel-nueva/config --cwd tmp/coordinador/vercel-nueva/app`. La sesión de esa
+  cuenta vive en `tmp/coordinador/vercel-nueva/config` (fuera de git). Al proyecto anterior ya no se le publican
+  funciones.
+- **Si la cuenta original se pausara**, la dirección anterior dejaría de reenviar: por eso el README, el panel y lo
+  que se entrega usan ya la dirección nueva.
 
 ## Sábado 09:00 · la página cambia de estilo cuando el dueño lo pide (publicado 09:00)
 - Al rehacer la página, "más oscura", "más elegante", "más sencilla", "más cálida" o "industrial" ya cambian de verdad el fondo y la composición (`estiloPedidoPorElDueno`, `paletaOscura` y `formaDeEstilo` en `server/entregables/landing/estilo.ts`). Lo pedido se guarda en el contenido (`tema`, `estilo`) y se conserva en las siguientes versiones.
