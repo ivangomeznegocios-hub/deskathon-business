@@ -131,7 +131,7 @@ export const construirPerfilesRedes: Constructora = async (ctx) => {
 Tu tarea: dejar listos para copiar y pegar los perfiles de estas redes: ${redes.join(', ')}.
 
 Datos ya limpios que debes respetar:
-- Nombre: ${base.nombre}
+- Nombre: ${base.tieneNombre ? base.nombre : `todavía no tiene nombre; mientras, en el nombre visible usa «${base.nombre}» tal cual (es lo que vende) y en las biografías no lo presentes como marca ni inventes otro`}
 - Qué ofrece: ${base.oferta}${base.ciudad ? `\n- Ciudad: ${base.ciudad}` : ''}
 - Cómo contactar: ${base.contacto.llamada}${enlaceWhatsapp(ctx) ? '' : ' (no tiene WhatsApp: no lo menciones)'}
 

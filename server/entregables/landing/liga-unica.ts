@@ -25,7 +25,7 @@ import {
   urlWhatsapp,
   validarUrl,
 } from './seguridad';
-import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto, usuarioDeEnlace } from './textos';
+import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, queVendeComoNombre, tituloCorto, usuarioDeEnlace } from './textos';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -66,7 +66,7 @@ export function dibujarLigaUnica(
   opciones: OpcionesDibujoLiga = {},
 ): string {
   const borrador = Boolean(opciones.borrador) && !opciones.autocontenido;
-  const nombre = (contenido.nombre || negocio.nombre || kitOriginal.nombre || 'Tu negocio').trim();
+  const nombre = (negocio.nombre || contenido.nombre || (kitOriginal.nombre !== 'Tu negocio' ? kitOriginal.nombre : '') || 'Mi negocio').trim();
   const iniciales = inicialesDe(nombre);
   const kit = kitParaPagina(kitOriginal, `${negocio.giro ?? ''} ${negocio.frase ?? ''}`);
   const c = paletaPagina(kit);
@@ -199,14 +199,26 @@ footer{padding:18px 20px 26px;text-align:center;font-size:12.5px;color:${c.texto
 export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion): Promise<ResultadoConstruccion> => {
   await ctx.avance('Juntando todos tus enlaces…', 0.25);
 
-  const nombre = (ctx.negocio.nombre || ctx.kit.nombre || 'Tu negocio').trim();
+  const landingPrevia = ctx.otros.find((o) => o.tipo === 'landing');
+  // Sin nombre confirmado (H-26): el mismo nombre provisional que la página, o lo que vende; nunca "Tu negocio".
+  const kitNombre = ctx.kit.nombre && ctx.kit.nombre.trim() !== 'Tu negocio' ? ctx.kit.nombre : null;
+  const nombreLanding = (landingPrevia?.contenido as { nombre?: string } | null | undefined)?.nombre ?? null;
+  const fraseLimpia = limpiarFrase(ctx.negocio.perfil.queVende || ctx.negocio.frase || '') || ctx.negocio.giro || '';
+  const nombreConfirmado = (ctx.negocio.nombre || kitNombre || '').trim();
+  const nombre = nombreConfirmado || (nombreLanding || tituloCorto(queVendeComoNombre(fraseLimpia), 40) || 'Mi negocio').trim();
+  const nombreProvisional = !nombreConfirmado;
   const slug = slugSeguro(ctx.negocio.slug || nombre, 'mi-negocio');
   const whatsapp = normalizarWhatsapp(ctx.negocio.whatsapp || ctx.lecturas.sitio?.whatsapp || null);
-  const landingPrevia = ctx.otros.find((o) => o.tipo === 'landing');
   const urlLanding = landingPrevia?.publicadoUrl || (landingPrevia ? `/s/${slug}` : null);
   const ciudad = limpiarCiudad(ctx.negocio.ciudad);
   const queVende = limpiarFrase(ctx.negocio.perfil.queVende || ctx.negocio.frase || '', nombre) || ctx.negocio.giro || '';
-  const queVendeTexto = queVende ? capitalizar(tituloCorto(aNosotros(queVende), 90)) : `Enlaces oficiales de ${nombre}`;
+  const queVendeCorto = queVende ? capitalizar(tituloCorto(aNosotros(queVende), 90)) : '';
+  const queVendeTexto =
+    queVendeCorto && queVendeCorto.toLowerCase() !== nombre.toLowerCase()
+      ? queVendeCorto
+      : ciudad
+        ? `Enlaces oficiales · ${ciudad}`
+        : 'Enlaces oficiales';
 
   const simulado: LigaUnicaIA = {
     subtitulo: queVendeTexto,
@@ -369,6 +381,13 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
       texto: `Reúne ${n === 1 ? 'tu enlace confirmado' : `tus ${n} enlaces confirmados`} en un solo lugar, para ponerlo en la biografía de tus redes. Nada se publica sin tu confirmación.`,
     },
   ];
+  if (nombreProvisional) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: `Tu negocio todavía no tiene nombre, así que tu liga dice «${nombre}». En cuanto me digas cómo se llama, la ajusto.`,
+    });
+  }
   const avisoComentario = avisoDelComentario(ctx.instruccion, textosReescritos);
   if (avisoComentario) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoComentario });
   if (archivoQr) {

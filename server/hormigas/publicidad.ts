@@ -5,9 +5,9 @@
  */
 import type { BotonRapido } from '../../shared/contrato';
 import type { Revisora } from '../tipos';
-import { anunciosActivos, bibliotecaAnunciosUrl, type AnunciosLeidos } from '../herramientas/apify';
+import { anunciosActivos, bibliotecaAnunciosUrl, usuarioDeUrl, type AnunciosLeidos, type LecturaPerfilAmplia } from '../herramientas/apify';
 import type { LecturaPaginaAmplia } from '../herramientas/pagina';
-import { conTope } from '../herramientas/red';
+import { conTope, fechaCorta } from '../herramientas/red';
 import { correrRevisora, ev, seguro, type DefinicionRevisora, type Dictamen, type Revision } from './comun';
 import { activosDe, asegurarSitio, esDelHilo } from './lecturas';
 import { redesSugeridas } from './redes';
@@ -79,12 +79,34 @@ async function leer(r: Revision): Promise<void> {
   };
   const [sitio, anuncios] = await Promise.all([pagina, leerAnuncios()]);
   d.sitio = sitio.lectura;
-  d.anuncios = anuncios.lectura;
+  d.anuncios = anuncios.lectura ?? segunSuFacebook(r, d.paginaFacebook);
   d.motivo = anuncios.motivo;
-  if (d.anuncios) {
+  if (d.anuncios?.segun === 'pagina_facebook') {
+    r.leida(d.anuncios.pagina, 'Tu página de Facebook');
+    r.nota(`La biblioteca de anuncios no se pudo revisar (${d.motivo}); su página de Facebook (${d.anuncios.pagina}), leída el ${fechaCorta(d.anuncios.leidoEn)}, dice que no está publicando anuncios.`);
+  } else if (d.anuncios) {
     r.leida(d.anuncios.pagina, 'Biblioteca de anuncios de Meta');
     r.nota(`Biblioteca de anuncios de Meta (${d.anuncios.pagina}): ${d.anuncios.activos} anuncios activos hoy.`);
   } else r.nota(`Anuncios: no se pudo revisar la biblioteca de Meta (${d.motivo}).`);
+}
+
+/**
+ * Si la biblioteca no se pudo revisar, pero ya leímos su página de Facebook y ahí dice claramente que no está
+ * publicando anuncios, eso vale (con su fecha de lectura). Si dice que sí, no se inventa cuántos: se pregunta.
+ */
+function segunSuFacebook(r: Revision, paginaFacebook: string | null): AnunciosLeidos | null {
+  const fb = r.ctx.lecturas.facebook as LecturaPerfilAmplia | undefined;
+  if (!fb || fb.anunciaHoy !== false || !paginaFacebook) return null;
+  const mismo = (u: string) => (usuarioDeUrl('facebook', u) ?? '').toLowerCase();
+  if (!mismo(fb.url) || mismo(fb.url) !== mismo(paginaFacebook)) return null;
+  return {
+    pagina: fb.url,
+    activos: 0,
+    // Sin su identificador, la búsqueda por nombre podría mostrar anuncios de otros: se cita su página.
+    bibliotecaUrl: fb.idBibliotecaAnuncios ? bibliotecaAnunciosUrl(fb.nombre ?? '', fb.idBibliotecaAnuncios) : fb.url,
+    leidoEn: fb.leidoEn,
+    segun: 'pagina_facebook',
+  };
 }
 
 async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
@@ -101,7 +123,10 @@ async function dictaminar(r: Revision): Promise<(Dictamen | null)[]> {
   const detalleSinAnuncios = `${detalleBase}${etiquetas.length ? ` Tu página ya tiene ${lista(etiquetas)}: cuando te anuncies, vas a poder medir lo que te traen.` : ''}`;
   if (d.anuncios) {
     const n = d.anuncios.activos;
-    const evidencia = ev.medicion('Biblioteca de anuncios de Meta', `Revisamos la biblioteca pública de anuncios de Meta para ${d.anuncios.pagina} el ${r.fecha}: ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram.`, d.anuncios.bibliotecaUrl);
+    const evidencia =
+      d.anuncios.segun === 'pagina_facebook'
+        ? ev.medicion('Tu página de Facebook', `Al leer tu página de Facebook (${d.anuncios.pagina}) el ${fechaCorta(d.anuncios.leidoEn)}, decía que no está publicando anuncios.`, d.anuncios.bibliotecaUrl)
+        : ev.medicion('Biblioteca de anuncios de Meta', `Revisamos la biblioteca pública de anuncios de Meta para ${d.anuncios.pagina} el ${r.fecha}: ${n} anuncio${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'} en Facebook e Instagram.`, d.anuncios.bibliotecaUrl);
     if (n > 0) {
       return [
         {

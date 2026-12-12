@@ -10,6 +10,7 @@ import { crearIARealCon, type ClienteIA } from '../ia/real';
 import { iaSimulada } from '../ia/simulador';
 import type { IA, OpcionesJuicio, Veredicto } from '../ia/tipos';
 import type { ContextoConstruccion, EntornoTrabajo, ResultadoConstruccion, Trabajo } from '../tipos';
+import { herramientaDecir } from './comun';
 import { turnoHormiga } from './hormiga';
 import { RUBRICAS, inspeccionar, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
@@ -138,6 +139,18 @@ describe('mini-chat de cada hormiguita', () => {
 });
 
 describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
+  it('B3: una pregunta abierta, sin botones ni petición, también trae "Después"', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    const decir = herramientaDecir({ deps: m, negocioId: id, hilo: 'marca', terminaTurno: false });
+    await decir.ejecutar({ texto: '¿Qué te gustaría cambiar de tu logo?' });
+    expect(m.hilo(id, 'marca').at(-1)?.botones).toEqual([{ valor: 'despues', texto: 'Después' }]);
+    await decir.ejecutar({ texto: 'Listo, ya quedó.' });
+    expect(m.hilo(id, 'marca').at(-1)?.botones).toEqual([]);
+    await decir.ejecutar({ texto: '¿Me mandas una foto de tu letrero?', pide: { tipo: 'foto', texto: 'Foto de tu letrero' } });
+    expect(m.hilo(id, 'marca').at(-1)?.botones).toEqual([]);
+  });
+
   it('sin llave: "¿Tu marca está registrada?" con botón se guarda y esa cámara se revisa de nuevo', async () => {
     const m = crearMemoria();
     const id = m.crear('Vendo pasteles, se llama Dulce Lupita');

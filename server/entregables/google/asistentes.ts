@@ -129,7 +129,7 @@ function construirSimulado(ctx: ContextoConstruccion, d: DatosContacto): DatoAsi
   const incluyeCiudad = Boolean(d.direccion && base.ciudad && d.direccion.toLowerCase().includes(base.ciudad.toLowerCase()));
 
   const resumen = [
-    `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.`,
+    base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.` : `Es un negocio de ${base.oferta}${base.enCiudad}.`,
     productos.length > 0 ? `Entre lo que ofrece están ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : '',
     publico ? `Atiende principalmente a ${minus(publico).replace(/\.+$/, '')}.` : base.esEmpresas ? `Trabaja con ${v.publico}.` : '',
     d.direccion ? `Está en ${d.direccion}${base.ciudad && !incluyeCiudad ? `, ${base.ciudad}` : ''}.` : '',
@@ -141,11 +141,11 @@ function construirSimulado(ctx: ContextoConstruccion, d: DatosContacto): DatoAsi
 
   const preguntas: DatoAsistentes['preguntasFrecuentes'] = [
     {
-      pregunta: `¿Qué hace ${base.nombre}?`,
+      pregunta: base.tieneNombre ? `¿Qué hace ${base.nombre}?` : '¿Qué hacen?',
       respuesta: `${base.ofertaTitulo}${base.enCiudad}.${productos.length > 0 ? ` Entre lo que hacemos: ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : ''}${base.esEmpresas ? ` Trabajamos con ${v.publico}.` : ''}`,
     },
     {
-      pregunta: `¿Dónde está ${base.nombre}?`,
+      pregunta: base.tieneNombre ? `¿Dónde está ${base.nombre}?` : '¿Dónde están?',
       respuesta: d.direccion
         ? `Estamos en ${d.direccion}${base.ciudad && !incluyeCiudad ? `, ${base.ciudad}` : ''}.`
         : base.ciudad

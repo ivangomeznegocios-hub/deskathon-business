@@ -40,12 +40,16 @@ function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
   const hallazgoGoogle = ctx.hallazgos.find((h) => /google|aparec|busc/i.test(h.resumen));
   const estadoGiro = hallazgoGoogle ? truncar(hallazgoGoogle.resumen, 110) : tieneFicha ? 'Por comprobar: con tu ficha completa es más fácil salir.' : 'Hoy es difícil que salgas: todavía no tienes ficha en Google.';
 
-  const lista: DatoBusquedas['busquedas'] = [
-    {
+  const lista: DatoBusquedas['busquedas'] = [];
+  // Sin nombre todavía no hay búsqueda por nombre (H-26): se agrega cuando el dueño lo elija.
+  if (base.tieneNombre) {
+    lista.push({
       busqueda: base.nombre,
       comoEstasHoy: tieneFicha ? 'Tu ficha de Google debería salir primero.' : 'Por comprobar: sin ficha, puede que no salgas ni con tu nombre.',
       queTextoUsar: `Escribe tu nombre siempre igual ("${base.nombre}") en tu ficha, tu página y tus redes.`,
-    },
+    });
+  }
+  lista.push(
     {
       busqueda: `${cat}${en}`,
       comoEstasHoy: estadoGiro,
@@ -61,7 +65,7 @@ function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
       comoEstasHoy: tieneFicha ? 'Por comprobar: depende de tu ficha completa y tus reseñas.' : 'Para salir aquí necesitas tu ficha de Google.',
       queTextoUsar: 'Completa dirección o zona, horario y fotos en tu ficha, y pide reseñas a tus clientes.',
     },
-  ];
+  );
   for (const p of base.productos.slice(0, 3)) {
     lista.push({
       busqueda: `${minus(p)}${en}`,
@@ -90,8 +94,11 @@ function construirSimulado(ctx: ContextoConstruccion): DatoBusquedas {
       'Cuando alguien necesita lo que haces, escribe frases sencillas en Google. Si esas mismas palabras aparecen en tu ficha, tu página y tus perfiles, es más fácil que te encuentren a ti.',
     busquedas: busquedas.slice(0, 8),
     frasesParaCopiar: [
-      { donde: 'Título de tu página', texto: `${base.nombre} · ${base.ofertaTitulo}${en}` },
-      { donde: 'Primer renglón de tu ficha de Google', texto: `${base.nombre} ofrece ${base.oferta}${en}.` },
+      { donde: 'Título de tu página', texto: base.tieneNombre ? `${base.nombre} · ${base.ofertaTitulo}${en}` : `${base.ofertaTitulo}${en}` },
+      {
+        donde: 'Primer renglón de tu ficha de Google',
+        texto: base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${en}.` : `Nos dedicamos a ${base.oferta}${en}.`,
+      },
       { donde: 'Bio de tus redes', texto: `${base.ofertaTitulo}${en}. ${base.contacto.llamada}.` },
     ],
   };
@@ -107,6 +114,7 @@ export const construirBusquedasObjetivo: Constructora = async (ctx) => {
   await ctx.avance('Eligiendo tus búsquedas en Google…', 0.25);
 
   const nombre = nombreNegocio(ctx);
+  const base = datosBase(ctx);
 
   const sistema = `Eres la hormiguita de Visibilidad de DeskANT.
 Tu tarea: proponer entre 5 y 8 búsquedas reales de Google donde le conviene aparecer a este negocio, explicar cómo está hoy según los hallazgos (sin inventar posiciones ni cifras) y qué texto concreto usar y dónde ponerlo.
@@ -144,6 +152,7 @@ ${REGLAS_COMUNES_F}`;
     const busqueda = limpiarTexto(b.busqueda).replace(/^["“]|["”]$/g, '');
     const clave = normalizar(busqueda);
     if (busqueda.length < 3 || busqueda.length > 90 || vistas.has(clave)) continue;
+    if (/\b(tu|mi) negocio\b/.test(clave)) continue;
     if (busquedas.length >= 5 && !ia.dato.busquedas?.includes(b)) break;
     vistas.add(clave);
     busquedas.push({ busqueda, comoEstasHoy: truncar(limpiarTexto(b.comoEstasHoy) || 'Por comprobar.', 140), queTextoUsar: truncar(limpiarTexto(b.queTextoUsar), 220) });
@@ -184,6 +193,13 @@ ${REGLAS_COMUNES_F}`;
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  if (!base.tieneNombre) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: 'Tu negocio todavía no tiene nombre, así que me fui por lo que la gente escribe cuando busca lo que vendes. Cuando le pongas nombre, úsalo siempre igual en todos lados: esa también será una búsqueda tuya.',
+    });
+  }
   vista.push(
     {
       tipo: 'tabla',

@@ -8,6 +8,7 @@ import { revisarDominio, type EstadoDominio } from '../../herramientas/dominio';
 import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
 import { EsquemaDominiosIA, type ContenidoDominios, type SugerenciaDominio } from './esquema';
 import { slugSeguro } from './seguridad';
+import { limpiarCiudad, limpiarFrase, queVendeComoNombre, tituloCorto } from './textos';
 
 function limpiarBaseDominio(texto: string): string {
   return texto
@@ -32,12 +33,12 @@ function palabraCortaGiro(giro: string | null): string {
   return 'mx';
 }
 
-function candidatosBase(ctx: ContextoConstruccion): { dominio: string; razon: string }[] {
-  const nombre = ctx.negocio.nombre || ctx.kit.nombre || 'mi negocio';
+function candidatosBase(ctx: ContextoConstruccion, nombre: string): { dominio: string; razon: string }[] {
   const base = limpiarBaseDominio(nombre) || 'minegocio';
   const conGuion = slugSeguro(nombre, 'mi-negocio');
   const giroCorto = palabraCortaGiro(ctx.negocio.giro || ctx.negocio.frase);
-  const ciudadCorta = ctx.negocio.ciudad ? limpiarBaseDominio(ctx.negocio.ciudad).slice(0, 12) : '';
+  const ciudadLimpia = limpiarCiudad(ctx.negocio.ciudad);
+  const ciudadCorta = ciudadLimpia ? limpiarBaseDominio(ciudadLimpia).slice(0, 12) : '';
 
   const lista: { dominio: string; razon: string }[] = [
     { dominio: `${base}.mx`, razon: 'Corto, fácil de recordar y muy reconocido en México.' },
@@ -59,7 +60,7 @@ function candidatosBase(ctx: ContextoConstruccion): { dominio: string; razon: st
   if (ciudadCorta && !base.includes(ciudadCorta)) {
     lista.push({
       dominio: `${base}${ciudadCorta}.mx`,
-      razon: `Deja claro desde el enlace que atiendes en ${ctx.negocio.ciudad}.`,
+      razon: `Deja claro desde el enlace que atiendes en ${ciudadLimpia}.`,
     });
   }
 
@@ -107,11 +108,23 @@ function etiquetaEstadoDominio(estado: EstadoDominio['estado']): string {
 export const construirDominios: Constructora = async (ctx: ContextoConstruccion): Promise<ResultadoConstruccion> => {
   await ctx.avance('Pensando nombres de dominio…', 0.2);
 
-  const nombre = (ctx.negocio.nombre || ctx.kit.nombre || 'Tu negocio').trim();
+  // Sin nombre confirmado (H-26) no se propone "tunegocio.mx": las ideas salen de lo que vende.
+  const kitNombre = ctx.kit.nombre && ctx.kit.nombre.trim() !== 'Tu negocio' ? ctx.kit.nombre : null;
+  const nombreConfirmado = (ctx.negocio.nombre || kitNombre || '').trim();
+  const sinNombre = !nombreConfirmado;
+  const queVende = queVendeComoNombre(limpiarFrase(ctx.negocio.perfil?.queVende || ctx.negocio.frase || '') || ctx.negocio.giro || '');
+  const nombre = nombreConfirmado || tituloCorto(queVende, 28) || 'mi negocio';
   const slug = slugSeguro(ctx.negocio.slug || nombre, 'mi-negocio');
-  const simuladoCandidatos = candidatosBase(ctx).slice(0, 8);
+  const simuladoCandidatos = candidatosBase(ctx, nombre).slice(0, 8);
+  const simuladoIA = {
+    candidatos: simuladoCandidatos,
+    consejoRegistro:
+      'Regístralo a tu nombre y con tu correo personal para que sea tuyo de verdad. Antes de pagar, revisa que aparezca disponible en el registrador.',
+  };
 
-  const { dato: ia } = await ctx.ia.generarEstructurado({
+  let ia = simuladoIA;
+  try {
+    const r = await ctx.ia.generarEstructurado({
     rol: 'constructora',
     sistema: [
       'Eres la hormiguita de Infraestructura de DeskANT.',
@@ -120,22 +133,23 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     ].join('\n'),
     entrada: JSON.stringify({
       nombre,
+      ...(sinNombre ? { aviso: 'El negocio todavía no tiene nombre: propone dominios con lo que vende y la ciudad.' } : {}),
       giro: ctx.negocio.giro,
-      ciudad: ctx.negocio.ciudad,
+      ciudad: limpiarCiudad(ctx.negocio.ciudad),
       tipo: ctx.negocio.tipo,
       instruccion: ctx.instruccion,
     }),
     esquema: EsquemaDominiosIA,
     esfuerzo: 'low',
     maxTokens: 700,
-    limite: ctx.limite - 25_000,
+    limite: Math.min(ctx.limite - 25_000, Date.now() + 45_000),
     etiqueta: 'construir:dominios',
-    simulado: {
-      candidatos: simuladoCandidatos,
-      consejoRegistro:
-        'Regístralo siempre a tu nombre y con tu correo personal para que sea 100% tuyo. Antes de pagar, verifica que aparezca disponible en el registrador.',
-    },
-  });
+    simulado: simuladoIA,
+    });
+    ia = r.dato;
+  } catch (err) {
+    ctx.bitacora('La IA no propuso dominios; se usan los armados con tus datos', { error: String(err).slice(0, 300) });
+  }
 
   // Mezcla candidatos de la IA con respaldo determinista y valida formato estricto
   const mapaRazones = new Map<string, string>();
@@ -243,10 +257,24 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     origen: 'generado',
   });
 
-  const vista: BloqueVista[] = [
+  const nSug = sugerencias.length;
+  const vista: BloqueVista[] = [];
+  if (sinNombre) {
+    vista.push({
+      tipo: 'aviso',
+      tono: 'info',
+      texto: 'Tu negocio todavía no tiene nombre: estas ideas usan lo que vendes. Lo mejor es elegir primero el nombre y luego el dominio; en cuanto me lo digas, te propongo otros.',
+    });
+  }
+  vista.push(
     {
       tipo: 'tabla',
-      titulo: '3 dominios sugeridos para tu negocio',
+      titulo:
+        nSug === 0
+          ? 'Los que revisé hoy ya están ocupados'
+          : nSug === 1
+            ? 'Un dominio sugerido para tu negocio'
+            : `${nSug} dominios sugeridos para tu negocio`,
       columnas: ['Dominio', 'Estado hoy', 'Por qué conviene'],
       filas:
         sugerencias.length > 0
@@ -257,8 +285,10 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
       tipo: 'aviso',
       tono: todosParecenLibres ? 'info' : 'riesgo',
       texto: todosParecenLibres
-        ? 'Ningún dominio está garantizado como libre hasta que lo registras. Estos 3 parecen libres en la consulta de hoy.'
-        : 'Algunos dominios no se pudieron confirmar en este momento o ya estaban ocupados. Verifica la disponibilidad final antes de comprarlo.',
+        ? `Ningún dominio está garantizado como libre hasta que lo registras. ${nSug === 1 ? 'Este parece libre' : 'Estos parecen libres'} en la consulta de hoy.`
+        : nSug === 0
+          ? 'Todos los que revisé hoy aparecen ocupados. Toca «Hazlo de nuevo» y te propongo otras ideas.'
+          : 'Algunos no se pudieron confirmar en este momento. Revisa que estén libres antes de comprar.',
     },
     {
       tipo: 'pasos',
@@ -279,7 +309,7 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
         },
       ],
     },
-  ];
+  );
 
   await ctx.avance('Listas tus sugerencias de dominio', 1);
 
@@ -294,7 +324,7 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
       ocupados.length > 0
         ? [
             {
-              texto: `Notamos que ${ocupados[0].dominio} ya aparece ocupado. Si ya es tuyo, avísanos para tomarlo en cuenta; si no, te propusimos 3 opciones que parecen libres.`,
+              texto: `Notamos que ${ocupados[0].dominio} ya aparece ocupado. Si ya es tuyo, avísanos para tomarlo en cuenta; si no, revisa las otras opciones de arriba.`,
               botones: [
                 { valor: 'es_mio', texto: 'Ya es mío' },
                 { valor: 'no_es_mio', texto: 'No es mío' },

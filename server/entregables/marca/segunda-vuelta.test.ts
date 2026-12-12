@@ -5,6 +5,7 @@ import { kitNeutro, mezclarKit } from '../../nucleo/kit';
 import { contraste } from '../../render';
 import type { ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import { CONSTRUCTORAS_MARCA } from '.';
+import { partesInstruccion } from './apoyo';
 import type { ConceptoLogo } from './logo';
 
 function arnesBici() {
@@ -82,4 +83,41 @@ describe('Marca · segunda vuelta (E2)', () => {
     expect(rb.archivos.some((a) => a.nombre.includes('opinion'))).toBe(false);
     expect(JSON.stringify(rb.inspeccion)).not.toMatch(/whatsapp/i);
   }, 90_000);
+
+  it('Paleta: la vuelta de corrección no regresa a la marca neutra aunque la revisión lo pida; lo que pide el dueño sí manda', async () => {
+    expect(partesInstruccion('Más alegre\n\nCorrecciones de la revisión de calidad (aplícalas todas):\n- Usa los colores de la marca')).toEqual({
+      delDueno: 'Más alegre',
+      deCalidad: '- Usa los colores de la marca',
+    });
+    expect(partesInstruccion('Quiero azul marino')).toEqual({ delDueno: 'Quiero azul marino', deCalidad: null });
+
+    const { ctx } = arnesBici();
+    const neutra = kitNeutro('Bici Clínica');
+    const primera = await CONSTRUCTORAS_MARCA.paleta!(ctx('paleta', { kit: neutra }));
+    // Una IA que obedece a la revisión y regresa a la marca neutra (lo que pasó en el recorrido real).
+    const color = (hex: string) => ({ nombre: 'Color de la marca', hex, uso: 'Lo pidió la revisión' });
+    const regresa = {
+      primario: color(neutra.colores.primario),
+      secundario: color(neutra.colores.secundario),
+      acento: color(neutra.colores.acento),
+      fondo: color(neutra.colores.fondo),
+      texto: color(neutra.colores.texto),
+      tipografias: { titulos: 'Plus Jakarta Sans', cuerpo: 'Plus Jakarta Sans', muestraTitulo: 'Tu bici, en buenas manos', muestraCuerpo: 'Así se ve tu marca en el celular.' },
+      estiloVisual: 'confiable y cercano',
+      porque: 'Son los colores que ya tiene la marca.',
+    };
+    const base = ctx('paleta', { kit: neutra });
+    const iaQueRegresa = { ...base.ia, generarEstructurado: async () => ({ dato: regresa, uso: { modelo: 'prueba', entrada: 0, salida: 0, cacheLectura: 0, cacheEscritura: 0, busquedas: 0, dolares: 0, ms: 0 } }) } as unknown as ContextoConstruccion['ia'];
+    const anterior = { numero: 1, contenido: primera.contenido, comentarioDueno: null };
+    const correccion = 'Correcciones de la revisión de calidad (aplícalas todas):\n- Usa los colores confirmados de la marca: primario #1F3A5F y letra Plus Jakarta Sans.';
+    const corregida = await CONSTRUCTORAS_MARCA.paleta!({ ...base, ia: iaQueRegresa, anterior, instruccion: correccion });
+    expect(corregida.kit!.colores!.primario).toBe(primera.kit!.colores!.primario);
+    expect(corregida.kit!.tipografias!.titulos).toBe(primera.kit!.tipografias!.titulos);
+    expect(corregida.kit!.tipografias!.titulos).not.toBe(corregida.kit!.tipografias!.cuerpo);
+
+    // Si es el dueño quien lo pide, se respeta (y aun así, dos letras distintas).
+    const delDueno = await CONSTRUCTORAS_MARCA.paleta!({ ...base, ia: iaQueRegresa, anterior, instruccion: 'Quiero el azul marino de antes' });
+    expect(delDueno.kit!.colores!.primario).toBe(neutra.colores.primario);
+    expect(delDueno.kit!.tipografias!.titulos).not.toBe(delDueno.kit!.tipografias!.cuerpo);
+  }, 60_000);
 });

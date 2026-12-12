@@ -23,6 +23,17 @@ export interface FotoReal {
   fuente: 'dueno' | 'publicacion';
 }
 
+/**
+ * Contextos a los que se les puso un nombre provisional (lo que vende) porque el dueño todavía no le pone
+ * nombre a su negocio. Vive aquí para que `negocio.ts` y estas utilidades lo compartan sin ciclos.
+ */
+export const CONTEXTOS_SIN_NOMBRE = new WeakSet<object>();
+
+/** true si este contexto trae un nombre provisional (el negocio todavía no tiene nombre). */
+export function esContextoSinNombre(ctx: ContextoConstruccion): boolean {
+  return CONTEXTOS_SIN_NOMBRE.has(ctx);
+}
+
 export function nombreNegocio(ctx: ContextoConstruccion): string {
   const n = ctx.negocio.nombre?.trim() || ctx.kit.nombre?.trim();
   return n && n.length > 0 ? n : 'Tu negocio';
@@ -229,7 +240,12 @@ export function construirResumenDatos(ctx: ContextoConstruccion, extra?: string)
   const lineas: string[] = [];
 
   lineas.push('=== DATOS CONFIRMADOS DEL NEGOCIO ===');
-  lineas.push(`Nombre: ${nombreNegocio(ctx)}`);
+  const sinNombre = esContextoSinNombre(ctx);
+  lineas.push(
+    sinNombre
+      ? `Nombre: TODAVÍA NO TIENE NOMBRE. No inventes uno y no uses "${nombreNegocio(ctx)}" ni "Tu negocio" como si fuera su nombre: escribe en primera persona del plural ("hacemos", "te atendemos"), sin nombre.`
+      : `Nombre: ${nombreNegocio(ctx)}`,
+  );
   if (negocio.frase) lineas.push(`Descripción del dueño: ${negocio.frase}`);
   if (negocio.giro) lineas.push(`Giro: ${negocio.giro}`);
   if (negocio.tipo) lineas.push(`Cómo atiende: ${negocio.tipo === 'fisico' ? 'local físico o zona' : negocio.tipo === 'en_linea' ? 'solo en línea' : 'mixto (local y en línea)'}`);
@@ -261,7 +277,7 @@ export function construirResumenDatos(ctx: ContextoConstruccion, extra?: string)
   }
 
   lineas.push('\n=== MARCA VIGENTE ===');
-  lineas.push(`Nombre de marca: ${kit.nombre}`);
+  if (!sinNombre) lineas.push(`Nombre de marca: ${kit.nombre}`);
   if (kit.eslogan) lineas.push(`Eslogan: ${kit.eslogan}`);
   lineas.push(`Colores: primario ${kit.colores.primario}, secundario ${kit.colores.secundario}, acento ${kit.colores.acento}`);
   if (kit.voz) {

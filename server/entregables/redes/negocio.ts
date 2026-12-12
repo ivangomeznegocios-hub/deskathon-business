@@ -7,7 +7,7 @@
  * Nada aquí inventa datos: solo reordena lo confirmado y elige palabras según el tipo de negocio.
  */
 import type { Constructora, ContextoConstruccion } from '../../tipos';
-import { enlaceWhatsapp, formatearTelefonoMx, urlPrincipalNegocio } from './comun';
+import { CONTEXTOS_SIN_NOMBRE, enlaceWhatsapp, formatearTelefonoMx, urlPrincipalNegocio } from './comun';
 
 export type Arquetipo = 'comida' | 'belleza' | 'salud' | 'servicio' | 'educacion' | 'a_pedido' | 'tienda' | 'empresas' | 'general';
 
@@ -316,7 +316,7 @@ export function esNombreDeRelleno(n: string | null | undefined): boolean {
 }
 
 /** Contextos a los que les pusimos un nombre provisional (el dueño todavía no tiene nombre). */
-const SIN_NOMBRE = new WeakSet<object>();
+const SIN_NOMBRE = CONTEXTOS_SIN_NOMBRE;
 
 /** El nombre que dio el dueño, o null si todavía no tiene (nunca "Tu negocio"). */
 export function nombreReal(ctx: ContextoConstruccion): string | null {
@@ -372,13 +372,16 @@ export function conNombreProvisional(ctx: ContextoConstruccion): ContextoConstru
  * Envuelve una constructora: si el negocio no tiene nombre, trabaja con el provisional y lo dice con un
  * aviso suave al inicio de la vista. Con nombre, la llama tal cual.
  */
-export function conNombreSeguro(fn: Constructora): Constructora {
+export function conNombreSeguro(fn: Constructora, opciones: { aviso?: boolean } = {}): Constructora {
+  const conAviso = opciones.aviso ?? true;
   return async (ctx) => {
     if (nombreReal(ctx)) return fn(ctx);
     const copia = conNombreProvisional(ctx);
     const res = await fn(copia);
-    const aviso = AVISO_SIN_NOMBRE(copia.negocio.nombre ?? nombreProvisional(ctx));
-    if (!res.vista.some((b) => b.tipo === 'aviso' && b.texto === aviso)) res.vista.unshift({ tipo: 'aviso', tono: 'info', texto: aviso });
+    if (conAviso) {
+      const aviso = AVISO_SIN_NOMBRE(copia.negocio.nombre ?? nombreProvisional(ctx));
+      if (!res.vista.some((b) => b.tipo === 'aviso' && b.texto === aviso)) res.vista.unshift({ tipo: 'aviso', tono: 'info', texto: aviso });
+    }
     return res;
   };
 }

@@ -432,9 +432,11 @@ const RE_TIPO_CABEZA = new RegExp(`^(?:${ESTABLECIMIENTOS})(?![\\p{L}])`, 'iu');
 const PALABRA_MODIFICADORA =
   'mec[aá]nic[oa]|dental|automotriz|el[eé]ctric[oa]|familiar|veterinari[oa]|m[eé]dic[oa]|infantil|canin[oa]|unisex|express|gourmet|artesanal|mexican[oa]|vegan[oa]|naturista|integral|fotogr[aá]fic[oa]|contable|jur[ií]dic[oa]|econ[oó]mica';
 const RE_MODIFICADOR = new RegExp(
-  `^\\s+(?:(?:de|del|para)\\s+[a-záéíóúñü]{2,}(?:\\s+(?!(?:en|de|del|la|las|los|el|y|con|para|por|que)(?![\\p{L}]))[a-záéíóúñü]{2,})?|(?:${PALABRA_MODIFICADORA}))(?![\\p{L}])`,
+  `^\\s+(?:de|del|para)\\s+[a-záéíóúñü]{2,}(?:\\s+(?!(?:en|de|del|la|las|los|el|y|con|para|por|que)(?![\\p{L}]))[a-záéíóúñü]{2,})?(?![\\p{L}])`,
   'u',
 );
+/** "Mecánico", "DENTAL": estas sí, con o sin mayúscula (son palabras que nunca son el nombre). */
+const RE_MODIFICADOR_PALABRA = new RegExp(`^\\s+(?:${PALABRA_MODIFICADORA})(?![\\p{L}])`, 'iu');
 /** El nombre propio, con mayúscula inicial o entre comillas (sin bandera "i": la mayúscula la puso el dueño). */
 const RE_NOMBRE_PROPIO = /^\s+((?:["“«][^"”»\n]{2,40}["”»])|(?:[A-ZÁÉÍÓÚÑ][\p{L}'’.&-]*(?:\s+(?:de|del|la|las|los|el|y|e|[A-ZÁÉÍÓÚÑ0-9][\p{L}\p{N}'’.&-]*))*))/u;
 /** Si el "nombre" empieza con algo que describe al tipo ("Taller Mecánico Hermanos…"), no se sabe dónde acaba el tipo. */
@@ -459,7 +461,7 @@ export function tipoYNombre(texto: string): TipoYNombre | null {
   let tipo = cabeza[0];
   let resto = t.slice(cabeza[0].length);
   for (let i = 0; i < 3; i++) {
-    const mod = RE_MODIFICADOR.exec(resto);
+    const mod = RE_MODIFICADOR.exec(resto) ?? RE_MODIFICADOR_PALABRA.exec(resto);
     if (!mod) break;
     tipo += mod[0];
     resto = resto.slice(mod[0].length);
@@ -573,7 +575,7 @@ const LIMITE = '(?:^|[\\s,.;:¡!¿?"“(])';
 const RE_VERBO = new RegExp(`${LIMITE}(?:(?:yo|nosotros|ya|tambi[eé]n|solo|s[oó]lo|principalmente|nada\\s+m[aá]s)\\s+)?(${[...GIRO_DE_VERBO.keys()].join('|')})\\s+(.+)$`, 'is');
 /** "Tengo una estética", "Somos una agencia de viajes", "Mi negocio es una pastelería", "Me dedico a la fotografía". */
 const RE_SER = new RegExp(
-  `${LIMITE}(?:(?:tengo|tenemos|manejo|manejamos|atiendo|atendemos)\\s+(?:un|una)\\s+|(?:soy|somos)\\s+(?:(?:una?|el|la)\\s+)?|(?:mi|el|nuestro|nuestra)\\s+(?:negocio|emprendimiento|empresa)\\s+es\\s+(?:un|una|de)\\s+|es\\s+(?:un|una)\\s+|(?:me|nos)\\s+dedic(?:o|amos)\\s+a\\s+)(.+)$`,
+  `${LIMITE}(?:(?:tengo|tenemos|manejo|manejamos|atiendo|atendemos)\\s+(?:un|una)\\s+|(?:soy|somos)\\s+(?:(?:una?|el|la)\\s+)?|(?:mi|el|nuestro|nuestra)\\s+(?:negocio|emprendimiento|empresa)\\s+es\\s+(?:un|una|de)\\s+|(?:mi|nuestro)\\s+(?:negocio|negocito|changarro|emprendimiento)\\s+de\\s+|es\\s+(?:un|una)\\s+|(?:me|nos)\\s+dedic(?:o|amos)\\s+a\\s+)(.+)$`,
   'is',
 );
 
@@ -608,14 +610,29 @@ function giroValido(x: string): string | null {
   const palabras = t.split(/\s+/).filter(Boolean);
   if (!palabras.length || palabras.length > 12 || t.length > 100) return null;
   if (!/\p{L}/u.test(t) || traeEnlaceOCorreo(t) || /\d{6,}/.test(t.replace(/\D/g, '')) || textoSospechoso(t)) return null;
-  if (NO_GIRO_INICIO.has(plano(palabras[0])) || GENERICOS.has(plano(t))) return null;
+  if (NO_GIRO_INICIO.has(plano(palabras[0])) || GENERICOS.has(plano(t)) || esRisaORelleno(t)) return null;
+  // "Pasteles Para Bodas" o "PASTELES PARA BODAS" → "Pasteles para bodas": un giro es una descripción, no un nombre.
+  const largas = palabras.filter((p) => /\p{L}{3,}/u.test(p));
+  const todoMayusculas = /\p{Lu}/u.test(t) && !/\p{Ll}/u.test(t);
+  const todoTitulo = largas.length >= 2 && largas.every((p) => /^\p{Lu}/u.test(p));
+  const bonito = todoMayusculas || todoTitulo ? conLugaresBienEscritos(mayusculaInicial(t.toLowerCase())) : t;
   // "xv años" → "XV años".
-  return t.replace(/(^|[\s(])xv(?=[\s),.]|$)/gi, '$1XV');
+  return bonito.replace(/(^|[\s(])xv(?=[\s),.]|$)/gi, '$1XV');
 }
 
-/** Por dónde vende no es parte del giro (sí de lo que vende): "Ropa por Instagram" → "Ropa". */
+/** "Tacos estilo sinaloa" → "Tacos estilo Sinaloa": los lugares conocidos conservan su nombre bien escrito. */
+function conLugaresBienEscritos(t: string): string {
+  const ps = palabrasDe(t);
+  let r = t;
+  for (const h of hallarLugares(ps).sort((a, b) => b.desde - a.desde)) {
+    r = r.slice(0, ps[h.desde].inicio) + h.lugar.nombre + r.slice(ps[h.hasta - 1].fin);
+  }
+  return r;
+}
+
+/** Por dónde vende no es parte del giro (sí de lo que vende): "Ropa por Instagram" → "Ropa". "Por catálogo" sí es giro. */
 const RE_CANAL =
-  /\s+(?:por|en|a\s+trav[eé]s\s+de|v[ií]a|desde)\s+(?:mi\s+|el\s+|la\s+|las\s+|los\s+)?(?:instagram|insta|facebook|face|fb|tik\s?tok|whats\s?app|whats|internet|redes(?:\s+sociales)?|mercado\s*libre|amazon|cat[aá]logo|l[ií]nea|online|p[aá]gina(?:\s+web)?|tienda\s+en\s+l[ií]nea)(?![\p{L}]).*$/iu;
+  /\s+(?:por|en|a\s+trav[eé]s\s+de|v[ií]a|desde)\s+(?:mi\s+|el\s+|la\s+|las\s+|los\s+)?(?:instagram|insta|facebook|face|fb|tik\s?tok|whats\s?app|whats|internet|redes(?:\s+sociales)?|mercado\s*libre|amazon|l[ií]nea|online|p[aá]gina(?:\s+web)?|tienda\s+en\s+l[ií]nea)(?![\p{L}]).*$/iu;
 
 function sinCanal(t: string): string {
   const x = t.replace(RE_CANAL, '').trim();
@@ -723,6 +740,9 @@ export function limpiarGiro(v: string | null | undefined): string | null {
   if (!t) return null;
   const deFrase = /^\s*(?:yo\s+|nosotros\s+)?(\p{L}+)\s+(.+)$/su.exec(t);
   if (deFrase && GIRO_DE_VERBO.has(deFrase[1].toLowerCase())) return giroDeVerbo(deFrase[1], deFrase[2])?.giro ?? null;
+  // "Florería Rosita" como giro → "Florería": el nombre no va en el giro.
+  const conNombre = tipoYNombre(t);
+  if (conNombre) return conNombre.tipo;
   const x = giroValido(t.replace(/[.!;:]+$/, ''));
   return x && x.length <= 70 ? mayusculaInicial(sinCanal(x)) : null;
 }

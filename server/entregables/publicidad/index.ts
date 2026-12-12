@@ -5,7 +5,8 @@
 import type { TipoEntregable } from '../../../shared/contrato';
 import type { Constructora } from '../../tipos';
 import { construirAnuncios } from './anuncios';
+import { conNombreSeguro } from '../redes/negocio';
 
 export const CONSTRUCTORAS_PUBLICIDAD: Partial<Record<TipoEntregable, Constructora>> = {
-  anuncios: construirAnuncios,
+  anuncios: conNombreSeguro(construirAnuncios),
 };

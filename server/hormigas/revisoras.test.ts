@@ -30,6 +30,11 @@ vi.mock('../herramientas/usuario', async (original) => {
   };
 });
 
+vi.mock('../herramientas/red', async (original) => {
+  const real = await original<typeof import('../herramientas/red')>();
+  return { ...real, traer: vi.fn(real.traer) };
+});
+
 beforeEach(() => {
   vi.stubEnv('APIFY_TOKEN', '');
   vi.stubEnv('IA_SIMULADA', '1');
@@ -398,6 +403,38 @@ describe('infraestructura', () => {
     expect(r.hallazgos.find((x) => x.camaraId === 'cam-infra.dominio')?.resumen).toMatch(/prestada/);
     expect(vi.mocked(revisarDominio).mock.calls.some(([x]) => /wixsite/.test(String(x)))).toBe(false);
     comprobarReglas(r);
+  });
+
+  it('la liga de su Instagram que redirige a su página cuenta como liga a su página (y se dice cómo se supo)', async () => {
+    const red = await import('../herramientas/red');
+    const real = await vi.importActual<typeof import('../herramientas/red')>('../herramientas/red');
+    const liga = 'http://www.dulcelupita.com.mx/';
+    const web = 'https://dulcelupita.mx/';
+    vi.mocked(red.traer).mockImplementation(async (url, o) =>
+      url === liga
+        ? { ok: true, estado: 200, url: web, tipo: 'text/html', bytes: new Uint8Array(0), truncado: false, pesoBytes: 0, ms: 5, cabeceras: new Headers(), redirecciones: [liga] }
+        : real.traer(url, o),
+    );
+    try {
+      const l = lecturasFrescas();
+      delete l.facebook;
+      l.instagram = { ...l.instagram!, enlace: liga, enlaces: [liga] } as never;
+      l.sitio = { ...sitioQueEnlaza(web, []), motivoVelocidad: 'Google limitó las mediciones por hoy.' } as never;
+      const activos: Activo[] = [
+        { id: 'act-web', tipo: 'sitio', url: web, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null },
+        { id: 'act-ig', tipo: 'instagram', url: 'https://www.instagram.com/dulcelupita.demo/', origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null },
+      ];
+      const r = await correr('infraestructura', { lecturas: l, activos, negocio: { whatsapp: null, perfil: { atiendeEnZona: true } } });
+      expect(r.cierres.get('infra.liga')?.semaforo).toBe('verde');
+      const h = r.hallazgos.find((x) => x.camaraId === 'cam-infra.liga')!;
+      expect(h.resumen).toMatch(/lleva a tu página/);
+      // El perfil solo cita la liga; a dónde lleva es una medición aparte, con la dirección a la que llegó.
+      expect(h.evidencias.find((e) => e.tipo === 'enlace')?.cita).not.toMatch(/lleva a/);
+      expect(h.evidencias.some((e) => e.tipo === 'medicion' && e.url === web && (e.cita ?? '').includes(liga))).toBe(true);
+      comprobarReglas(r);
+    } finally {
+      vi.mocked(red.traer).mockImplementation(real.traer);
+    }
   });
 });
 

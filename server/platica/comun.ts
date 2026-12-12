@@ -187,6 +187,11 @@ export const entradaDecir = z.object({
   camara: z.string().nullish().describe('Clave o id de la cámara de la que hablas, si aplica (p. ej. "marca.logo").'),
 });
 
+/** Con tarjetas, cada tarjeta ya trae sus botones "sí / no": no se agrega "Después" al mensaje. */
+function tarjetasPedidas(e: { tarjetas?: string[] | null }): boolean {
+  return (e.tarjetas?.length ?? 0) > 0;
+}
+
 export function herramientaDecir(o: OpcionesDecir): HerramientaIA {
   let dichos = 0;
   return {
@@ -214,6 +219,9 @@ export function herramientaDecir(o: OpcionesDecir): HerramientaIA {
         const clave = botones.map((bt) => /^([a-z_]+):/.exec(bt.valor)?.[1]).find(Boolean);
         const propio = botones.find(esBotonDespues);
         botones = [...botones.filter((bt) => !esBotonDespues(bt)).slice(0, 4), propio ?? { valor: clave ? `${clave}:despues` : 'despues', texto: 'Después' }];
+      } else if (tienePregunta && botones.length === 0 && !tarjetasPedidas(e)) {
+        // Una pregunta abierta, sin botones ni petición: que también se pueda dejar para después con un toque.
+        botones = [{ valor: 'despues', texto: 'Después' }];
       }
       let tarjetas: TarjetaVerificacion[] = [];
       if (e.tarjetas?.length) {

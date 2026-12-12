@@ -34,7 +34,7 @@ function minusculaInicial(t: string): string {
 function descripcionPorCodigo(ctx: ContextoConstruccion, base: DatosBase): string {
   const productos = base.productos.slice(0, 5).map(minusculaInicial);
   const partes = [
-    `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.`,
+    base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.` : `Nos dedicamos a ${base.oferta}${base.enCiudad}.`,
     productos.length > 1 ? `Entre lo que hacemos: ${unirListaEs(productos)}.` : '',
     base.esEmpresas ? `Trabajamos con ${base.vocab.publico}.` : '',
     base.eslogan ? `${base.eslogan.replace(/\.+$/, '')}.` : '',
@@ -81,7 +81,8 @@ export const construirFichaGoogle: Constructora = async (ctx) => {
   const g = ctx.lecturas.google;
   const tieneFicha = Boolean(g || ctx.activos.some((a) => a.tipo === 'google_maps' && a.confirmado === 'si'));
   const fichaEnGris = ctx.camaras.some((c) => c.clave === 'visibilidad.ficha' && c.semaforo === 'gris');
-  const nombre = g?.nombre?.trim() || base.nombre;
+  // Sin nombre (H-26) no hay nada que copiar en "Nombre": Google pide el nombre real y no se inventa.
+  const nombre = g?.nombre?.trim() || (base.tieneNombre ? base.nombre : null);
   const { categoria, deSuFicha } = categoriaGoogleSugerida(ctx, base);
   const servicios = base.productos.length > 0 ? base.productos.slice(0, 10) : [base.ofertaTitulo];
 
@@ -92,7 +93,7 @@ export const construirFichaGoogle: Constructora = async (ctx) => {
   const distintosLeidos = [...new Map(leidos.map((t) => [t.diez, t])).values()];
   const destino = urlPrincipalNegocio(ctx);
 
-  const sistema = `Eres la hormiguita de Visibilidad de DeskANT. Redacta la DESCRIPCIÓN de la ficha de Google de "${base.nombre}" para que el dueño la copie y la pegue tal cual.
+  const sistema = `Eres la hormiguita de Visibilidad de DeskANT. Redacta la DESCRIPCIÓN de la ficha de Google de ${nombre ? `"${nombre}"` : `un negocio de ${base.oferta} que todavía no tiene nombre (no inventes uno ni uses "${base.nombre}" como su nombre)`} para que el dueño la copie y la pegue tal cual.
 
 Cómo:
 - Español de México, natural, en primera persona del plural ("hacemos", "te atendemos"). 400 a 700 caracteres, nunca más de 750.
@@ -136,8 +137,15 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
 
   const faltantes: string[] = [];
   const avisos: BloqueVista[] = [];
+  if (!nombre) faltantes.push('el nombre de tu negocio');
   const campos: { etiqueta: string; valor: string; copiable?: boolean }[] = [
-    { etiqueta: 'Nombre del negocio (tal cual, sin agregar palabras)', valor: nombre, copiable: true },
+    nombre
+      ? { etiqueta: 'Nombre del negocio (tal cual, sin agregar palabras)', valor: nombre, copiable: true }
+      : {
+          etiqueta: 'Nombre del negocio',
+          valor: 'Pendiente: tu negocio todavía no tiene nombre. En Google va el nombre real, tal cual lo verá tu cliente en tu letrero o tus redes; en cuanto lo elijas, lo dejo listo.',
+          copiable: false,
+        },
     {
       etiqueta: deSuFicha ? 'Categoría principal (la que ya tienes)' : 'Categoría principal (escríbela y elige la que Google te sugiera más parecida)',
       valor: categoria,
@@ -220,7 +228,7 @@ ${tieneFicha ? 'Ya tiene ficha en Google: la descripción es para actualizarla.'
       ];
 
   const lineasTxt = [
-    `FICHA DE GOOGLE LISTA PARA COPIAR — ${nombre.toUpperCase()}`,
+    `FICHA DE GOOGLE LISTA PARA COPIAR${nombre ? ` — ${nombre.toUpperCase()}` : ''}`,
     '='.repeat(58),
     '',
     ...campos.map((c) => `${c.etiqueta}:\n${c.valor}\n`),

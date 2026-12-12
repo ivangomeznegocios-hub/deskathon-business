@@ -232,6 +232,23 @@ const CASOS_EXTRA: CasoDemo[] = [
     kit: kitNeutro('Servicios El Roble'),
     sinLecturas: true,
   },
+  {
+    clave: 'sin-nombre',
+    titulo: 'Sin nombre todavía (H-26) · "Vendo tamales ricos", Toluca, sin WhatsApp',
+    negocio: {
+      slug: null,
+      nombre: null,
+      frase: 'Vendo tamales ricos',
+      giro: null,
+      tipo: null,
+      cliente: null,
+      ciudad: 'Toluca',
+      whatsapp: null,
+      perfil: {},
+    },
+    kit: kitNeutro(null),
+    sinLecturas: true,
+  },
 ];
 
 function segundosDesde(inicio: number): string {

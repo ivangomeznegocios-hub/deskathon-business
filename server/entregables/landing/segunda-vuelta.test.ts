@@ -8,7 +8,7 @@ import { kitNeutro } from '../../nucleo/kit';
 import type { FilaNegocio } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
 import { fechaResena } from './dibujar';
-import { aNosotros, avisoDelComentario, limpiarCiudad, limpiarFrase, pareceInventado, tituloCorto } from './textos';
+import { aNosotros, avisoDelComentario, limpiarCiudad, limpiarFrase, pareceInventado, queVendeComoNombre, tituloCorto, usuarioDeEnlace } from './textos';
 
 const BICI: Partial<FilaNegocio> = {
   slug: 'bici-clinica',
@@ -139,6 +139,52 @@ describe('Bici Clínica: nada en línea, sin WhatsApp, marca neutra', () => {
     expect(contenido.subtitulo).not.toMatch(/se llama/i);
     expect(contenido.enlaces.some((e) => e.url.includes('wa.me'))).toBe(false);
     expect(html).toContain('<link rel="icon" href="data:image/svg+xml');
+  });
+});
+
+describe('Hallazgos del carril de pruebas (H-09, H-26, H-35)', () => {
+  it('el título de Google y de la pestaña no queda en primera persona (H-09)', async () => {
+    expect(queVendeComoNombre('Vendo pasteles para bodas')).toBe('Pasteles para bodas');
+    expect(queVendeComoNombre('Arreglo bicicletas en Puebla')).toBe('Arreglo de bicicletas en Puebla');
+    expect(queVendeComoNombre('Maquila de playeras para marcas')).toBe('Maquila de playeras para marcas');
+    const ctx = contextoDe({ ...BICI, giro: 'Negocio local' });
+    const contenido = (await CONSTRUCTORAS_LANDING.landing!(ctx)).contenido as ContenidoLanding;
+    expect(contenido.seo.titulo).not.toMatch(/·\s*Arreglo bicicletas/);
+  });
+
+  it('sin nombre nunca dice "Tu negocio": usa lo que vende y pide el nombre (H-26)', async () => {
+    const negocio: Partial<FilaNegocio> = { slug: null, nombre: null, frase: 'Vendo tamales ricos', giro: null, ciudad: 'Toluca', whatsapp: null, perfil: {} };
+    const arnes = crearArnes({ carpeta: 'D-test', negocio, kit: kitNeutro(null), lecturas: {} });
+    const ctx = arnes.contextoConstruccion('landing', { activos: [] });
+    const res = await CONSTRUCTORAS_LANDING.landing!(ctx);
+    const contenido = res.contenido as ContenidoLanding;
+    const html = dibujarLanding(contenido, ctx.kit, ctx.negocio, { borrador: false });
+    expect(html).not.toMatch(/Tu negocio/);
+    expect(contenido.nombre).toBe('Tamales ricos');
+    expect(contenido.nombreProvisional).toBe(true);
+    expect(res.archivos.some((a) => /tu-negocio/.test(a.nombre))).toBe(false);
+    expect(res.preguntas?.some((p) => p.pide?.texto === 'El nombre de tu negocio')).toBe(true);
+
+    const ctxLiga = arnes.contextoConstruccion('liga_unica', { activos: [] });
+    const liga = await CONSTRUCTORAS_LANDING.liga_unica!(ctxLiga);
+    const htmlLiga = dibujarLigaUnica(liga.contenido as ContenidoLigaUnica, ctxLiga.kit, ctxLiga.negocio, { borrador: true });
+    expect(htmlLiga).not.toMatch(/Tu negocio/);
+  });
+
+  it('una sola entrada por red y sin "precios de la página" cuando no hay precios (H-35)', async () => {
+    const negocio: Partial<FilaNegocio> = { ...BICI, slug: 'cocuyos-prueba', nombre: 'Tacos Prueba' };
+    const arnes = crearArnes({ carpeta: 'D-test', negocio, kit: kitNeutro('Tacos Prueba'), lecturas: {} });
+    const activo = (id: string, url: string) => ({ id, tipo: 'facebook' as const, url, origen: 'dueno' as const, confirmado: 'si' as const, titulo: null, descripcion: null, imagenUrl: null });
+    const ctx = arnes.contextoConstruccion('landing', {
+      activos: [activo('a1', 'https://www.facebook.com/tacosprueba/'), activo('a2', 'https://www.facebook.com/Taqueria-Prueba-1543322369260267/')] as never,
+    });
+    const contenido = (await CONSTRUCTORAS_LANDING.landing!(ctx)).contenido as ContenidoLanding;
+    expect(contenido.contacto.redes.filter((r) => r.tipo === 'facebook')).toHaveLength(1);
+    expect(contenido.contacto.redes[0].usuario).toBe('tacosprueba');
+    const html = dibujarLanding(contenido, ctx.kit, ctx.negocio, { borrador: false });
+    expect(html).not.toContain('precios de la página');
+    expect(html).not.toContain('id="cotizador-estimado"');
+    expect(usuarioDeEnlace('https://www.facebook.com/Taqueria-Prueba-1543322369260267/')).toBeNull();
   });
 });
 

@@ -306,7 +306,10 @@ function dictamenWhatsapp(r: Revision, d: DatosInfra): Dictamen | null {
   }
   // Solo se nombra lo que de verdad se revisó.
   const donde = s && perfiles.length ? 'ni en tu página ni en tus perfiles' : s ? 'en tu página' : 'en tus perfiles';
-  const sinLeer = d.redesSinLeer.map((x) => (x === 'instagram' ? 'Instagram' : x === 'tiktok' ? 'TikTok' : 'Facebook'));
+  const nombreRed = (x: string) => (x === 'instagram' ? 'Instagram' : x === 'tiktok' ? 'TikTok' : 'Facebook');
+  const sinLeer = d.redesSinLeer.map(nombreRed);
+  const revisado = [s ? 'tu página' : null, ...perfiles.map((x) => `tu ${nombreRed(x.red)}`)].filter((x): x is string => !!x);
+  const revisadoTexto = revisado.length > 1 ? `${revisado.slice(0, -1).join(', ')} y ${revisado[revisado.length - 1]}` : revisado[0] ?? 'tus enlaces confirmados';
   return {
     camara: 'infra.whatsapp',
     semaforo: 'rojo',
@@ -314,7 +317,7 @@ function dictamenWhatsapp(r: Revision, d: DatosInfra): Dictamen | null {
     detalle: sinLeer.length ? `Tu ${sinLeer.join(' ni tu ')} no lo pude leer; si ahí tienes la liga, cuéntame.` : undefined,
     evidencias: [
       ...(s ? [ev.enlace('Tu página', s.urlFinal ?? s.url, `Revisamos todos los enlaces de tu página el ${r.fecha}: ninguno lleva a WhatsApp.`)] : []),
-      ev.medicion('Revisión de tus enlaces', `Revisamos ${[s ? 'tu página' : null, ...perfiles.map((x) => `tu ${x.red}`)].filter(Boolean).join(', ') || 'tus enlaces confirmados'} el ${r.fecha}: ninguna liga a WhatsApp.`),
+      ev.medicion('Revisión de tus enlaces', `Revisamos ${revisadoTexto} el ${r.fecha}: ninguna liga a WhatsApp.`),
       ...(tuyo ? [ev.dueno(`Tu WhatsApp: ${formatoTelefono(tuyo)}.`)] : []),
     ],
     firmeza: 'sugerido',

@@ -246,10 +246,12 @@ function plantillaTipografia(c: Contexto): NodoSatori {
     maxLineasCuerpo: c.ancho ? 2 : 4,
   });
 
-  let alinear: 'center' | 'flex-start' = 'center';
+  // Sangría superior del texto cuando hay que subirlo para dejarle sitio al dibujo (variante 0).
+  let subir: number | null = null;
   if (v === 0) {
     // Dibujo grande del giro en la esquina de abajo, medido contra el texto ya acomodado: a la derecha del texto en
-    // formatos anchos; debajo del botón en los demás (si centrado no cabe, el texto sube y el dibujo usa el espacio).
+    // formatos anchos; debajo del botón en los demás. El texto queda lo más centrado posible y solo sube lo necesario
+    // para que el dibujo quepa a la mitad del lado; nunca toca una letra.
     const separa = M.gap * 1.2;
     const maxLado = minWH * (c.ancho ? 0.95 : 0.66);
     const areaTop = c.m.arriba + (portada ? fir.alto + M.gap : 0);
@@ -259,12 +261,11 @@ function plantillaTipografia(c: Contexto): NodoSatori {
     if (c.ancho) {
       lado = Math.min(maxLado, (c.W - (c.m.izq + anchoTexto) - separa) / 0.86);
     } else {
-      const ladoCentrado = (c.H - (areaTop + holgura / 2 + bloque.alto) - separa) / 0.88;
-      if (ladoCentrado >= minWH * 0.5) lado = Math.min(maxLado, ladoCentrado);
-      else {
-        alinear = 'flex-start';
-        lado = Math.min(maxLado, (c.H - (areaTop + bloque.alto) - separa) / 0.88);
-      }
+      const topCentrado = areaTop + holgura / 2;
+      const topParaDibujo = c.H - 0.88 * minWH * 0.5 - separa - bloque.alto;
+      const top = Math.max(areaTop, Math.min(topCentrado, topParaDibujo));
+      if (top < topCentrado - 1) subir = Math.round(top - areaTop);
+      lado = Math.min(maxLado, (c.H - (top + bloque.alto) - separa) / 0.88);
     }
     lado = Math.max(minWH * 0.3, lado);
     deco.push(
@@ -280,7 +281,9 @@ function plantillaTipografia(c: Contexto): NodoSatori {
     abs(
       { left: c.m.izq, top: c.m.arriba, width: c.W - c.m.izq - c.m.der, height: altoCaja, flexDirection: 'column', justifyContent: portada ? 'flex-start' : 'space-between' },
       portada ? div({ marginBottom: M.gap }, fir.nodo) : null,
-      div({ flexGrow: 1, flexDirection: 'column', justifyContent: alinear }, bloque.nodo),
+      subir == null
+        ? div({ flexGrow: 1, flexDirection: 'column', justifyContent: 'center' }, bloque.nodo)
+        : div({ flexGrow: 1, flexDirection: 'column', justifyContent: 'flex-start', paddingTop: subir }, bloque.nodo),
       portada ? null : fir.nodo,
     ),
   );

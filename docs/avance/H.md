@@ -1,7 +1,7 @@
 # Carril H · avance
-Actualizado: 17:55
+Actualizado: 18:00
 
-**Graves abiertos: 0 · Medios: 4 (2 de ellos solo sin llave) · Detalles: 12 · Arreglados: 20 · Última pasada completa: 17:24–17:39 (IA real: celular y panel) · 17:00 (IA simulada: celular y panel)**
+**Graves abiertos: 0 · Medios: 3 (1 de ellos solo sin llave) · Detalles: 12 · Arreglados: 21 · Última pasada completa: 17:24–17:39 (IA real: celular y panel) · 17:00 (IA simulada: celular y panel)**
 
 ## Tareas de segunda vuelta abiertas por H (16:10, viernes 11)
 - **T-15** · D2 · Landing, segunda vuelta — cuenta Igv · claude-opus-5-5 · max
@@ -27,7 +27,7 @@ seguir con lo de D2 y F2, así que H no abre ninguna tarea más.
   nada inventado, mini-chat (color y asesor), "Hazlo de nuevo", captura equivocada bien contestada, resumen con
   competidores reales. Escaneo de las 25 fichas en celular y en panel sin nada fuera de pantalla.
 - Re-pruebas con el código nuevo (17:04–17:41): arreglados H-01, H-02, H-03, H-04, H-06, H-07, H-08, H-09, H-11,
-  H-05, H-10, H-17, H-18, H-22, H-23, H-28, H-29, H-30 y H-32; H-25 arreglado a las 17:51; H-26 a medias.
+  H-05, H-10, H-17, H-18, H-22, H-23, H-28, H-29, H-30 y H-32; H-25 arreglado a las 17:51 y H-12 a las 18:00; H-26 a medias.
 
 ## En proceso
 - Re-probar lo abierto según lo que vayan cerrando los carriles (en `docs/pedidos.md` solo B2 y A3 han contestado).

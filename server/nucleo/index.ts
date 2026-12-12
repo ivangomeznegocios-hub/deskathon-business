@@ -479,7 +479,19 @@ export async function crearNegocio(e: { frase: string; enlaces?: string[] }): Pr
       vistos.add(normal);
       m.emitir('activo.guardado', { id: nuevoId(10, 'act-'), tipo: tipoDeEnlace(url), url, origen: 'dueno', confirmado: 'si', titulo: null, descripcion: null, imagenUrl: null });
     }
-    const texto = enlaces.length > 0 ? `${e.frase}\n${enlaces.join('\n')}` : e.frase;
+    // Al mensaje solo se le agregan los enlaces que el dueño no escribió ya dentro de su frase (si no, se ven dos veces).
+    const fraseLlana = e.frase.toLowerCase();
+    const yaEscrito = (url: string): boolean => {
+      let llave = url.toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+      try {
+        llave = decodeURIComponent(llave);
+      } catch {
+        /* se queda como venía */
+      }
+      return fraseLlana.includes(llave) || fraseLlana.includes(llave.replace(/^www\./, ''));
+    };
+    const aparte = enlaces.filter((url) => !yaEscrito(url));
+    const texto = aparte.length > 0 ? `${e.frase}\n${aparte.join('\n')}` : e.frase;
     m.emitir('mensaje.guardado', { id: nuevoId(10, 'men-'), hilo: 'gerenta', autor: 'dueno', texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: ahora() });
     return m.estado;
   });

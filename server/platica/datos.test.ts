@@ -16,6 +16,7 @@ import {
   revisarDatos,
   siNo,
   telefonoDeTexto,
+  tipoYNombre,
 } from './datos';
 
 describe('ciudad', () => {
@@ -303,5 +304,70 @@ describe('cortes con palabras acentuadas', () => {
     expect(nombreDeFrase('Se llama Dulce Lupita y está en Puebla')).toBe('Dulce Lupita');
     expect(giroDeFrase('Vendo pasteles para bodas, también hago gelatinas')?.giro).toBe('Pasteles para bodas');
     expect(nombreDeRespuesta('no sé')).toBeNull();
+  });
+});
+
+describe('B3 · tipo de negocio + nombre propio', () => {
+  it('separa el nombre del tipo: el giro va sin el nombre', () => {
+    const casos: [string, string, string][] = [
+      ['Taller mecánico Hermanos Pérez en Querétaro', 'Hermanos Pérez', 'Taller mecánico'],
+      ['Taller Mecánico Hermanos Pérez', 'Hermanos Pérez', 'Taller mecánico'],
+      ['Panadería La Espiga, pan de fiesta y pasteles, en Tlaxcala', 'La Espiga', 'Panadería'],
+      ['Restaurante de mariscos El Pescador en Veracruz', 'El Pescador', 'Restaurante de mariscos'],
+      ['Florería Rosita en Oaxaca', 'Florería Rosita', 'Florería'],
+      ['Consultorio dental Sonrisas, en la colonia Del Valle de la CDMX', 'Consultorio dental Sonrisas', 'Consultorio dental'],
+      ['Pastelería "Dulce Lupita" de Puebla', 'Dulce Lupita', 'Pastelería'],
+      ['Mi negocio es Estética Glamour, cortes y tintes en Zapopan', 'Estética Glamour', 'Estética'],
+      ['Agencia de viajes Sol y Mar', 'Sol y Mar', 'Agencia de viajes'],
+    ];
+    for (const [frase, nombre, giro] of casos) {
+      expect(nombreDeFrase(frase), frase).toBe(nombre);
+      expect(giroDeFrase(frase)?.giro, frase).toBe(giro);
+    }
+    expect(giroDeFrase('Panadería La Espiga, pan de fiesta y pasteles, en Tlaxcala')?.queVende).toBe('Pan de fiesta y pasteles');
+    expect(nombreDeFrase('Somos una ferretería familiar en Mérida, Ferretería La Llave')).toBe('La Llave');
+  });
+
+  it('no inventa un nombre donde no lo hay', () => {
+    expect(tipoYNombre('Panadería en Tlaxcala')).toBeNull();
+    expect(tipoYNombre('Pastelería de Puebla')).toBeNull();
+    expect(tipoYNombre('Restaurante de mariscos en Veracruz')).toBeNull();
+    expect(tipoYNombre('panadería la espiga')).toBeNull();
+    expect(nombreDeFrase('Taller mecánico Hermanos Pérez y reparamos frenos')).toBe('Hermanos Pérez');
+  });
+});
+
+describe('B3 · más frases del dueño', () => {
+  it('"Nos llamamos…" es el nombre; "Mi nombre es…" es el del dueño', () => {
+    expect(nombreDeFrase('Vendemos muebles rústicos. Nos llamamos Madera Viva. Estamos en San Miguel de Allende')).toBe('Madera Viva');
+    expect(nombreDeFrase('Mi nombre es Ana y vendo pasteles')).toBeNull();
+    expect(nombreDeRespuesta('Mi nombre es Ana')).toBeNull();
+  });
+
+  it('risas y rellenos no son nombre, ciudad ni giro', () => {
+    for (const t of ['jajaja', 'jajajaja', 'jejeje', 'xd', 'ok']) {
+      expect(nombreDeRespuesta(t), t).toBeNull();
+      expect(ciudadDeTexto(t), t).toBeNull();
+      expect(giroDeFrase(t), t).toBeNull();
+    }
+  });
+
+  it('el giro sin emojis, sin "por Instagram" y en letra normal', () => {
+    expect(giroDeFrase('Hola! vendo pasteles 🎂 para bodas y xv años en puebla, se llama dulce lupita')?.giro).toBe('Pasteles para bodas y XV años');
+    expect(giroDeFrase('Vendo ropa por Instagram, mi tienda se llama Moda Linda')).toEqual({ giro: 'Ropa', queVende: 'Ropa por Instagram' });
+    expect(giroDeFrase('Doy clases de inglés en línea')?.giro).toBe('Clases de inglés');
+    expect(giroDeFrase('Vendo Pasteles Para Bodas')?.giro).toBe('Pasteles para bodas');
+    expect(giroDeFrase('PASTELES PARA BODAS EN PUEBLA')?.giro).toBe('Pasteles para bodas');
+    expect(giroDeFrase('Tacos Estilo Sinaloa')?.giro).toBe('Tacos estilo Sinaloa');
+    expect(giroDeFrase('Hola buenas tardes, quiero que me ayuden con mi negocio de pasteles')?.giro).toBe('Pasteles');
+    expect(limpiarGiro('Pasteles 🎂 por WhatsApp')).toBe('Pasteles');
+    expect(limpiarGiro('Florería Rosita')).toBe('Florería');
+    expect(limpiarGiro('Taller mecánico Hermanos Pérez')).toBe('Taller mecánico');
+  });
+
+  it('"de la CDMX" también es la ciudad, y la colonia queda sin ella', () => {
+    expect(ciudadDeFrase('Consultorio dental Sonrisas, en la colonia Del Valle de la CDMX')).toBe('Ciudad de México');
+    expect(direccionDeTexto('Consultorio dental Sonrisas, en la colonia Del Valle de la CDMX', 'Ciudad de México')).toBe('Colonia Del Valle, Ciudad de México');
+    expect(ciudadDeFrase('Vivo en la calle de la Paz')).toBeNull();
   });
 });

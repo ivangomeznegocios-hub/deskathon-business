@@ -183,7 +183,8 @@ function sustantivoPrincipal(oferta: string): string {
 }
 
 function hashtagsBase(base: DatosBase): { marca: string; ciudad: string | null; oferta: string | null; mezcla: string | null; productos: string[] } {
-  const marca = hashtagDe(base.nombre, 4) ?? '#NegocioLocal';
+  // Sin nombre no hay hashtag de marca (sería el de lo que vende repetido): se usa uno local.
+  const marca = (base.tieneNombre ? hashtagDe(base.nombre, 4) : null) ?? '#NegocioLocal';
   const ciudad = base.ciudad ? hashtagDe(base.ciudad, 2) : null;
   const oferta = hashtagDe(base.oferta, 3);
   const sust = sustantivoPrincipal(base.oferta);
@@ -224,12 +225,16 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
     presentacion: {
       ranura: 'presentacion',
       etiquetaImagen: base.ciudad && base.ciudad.length <= 14 ? `Hola, ${base.ciudad}` : 'Bienvenidos',
-      tituloImagen: recortarFrase(`Somos ${base.nombre}`, 42),
+      tituloImagen: base.tieneNombre ? recortarFrase(`Somos ${base.nombre}`, 42) : 'Mucho gusto',
       textoImagen: recortarFrase(`${base.ofertaTitulo}${base.enCiudad}.`, 90),
       llamadaImagen: base.contacto.corta,
       texto: [
-        `¡Hola${base.ciudad ? `, ${base.ciudad}` : ''}! Somos ${base.nombre}.`,
-        `${base.ofertaTitulo}${base.enCiudad}.${base.eslogan ? ` ${base.eslogan.replace(/\.+$/, '')}.` : ''}`,
+        base.tieneNombre
+          ? `¡Hola${base.ciudad ? `, ${base.ciudad}` : ''}! Somos ${base.nombre}.`
+          : `¡Hola${base.ciudad ? `, ${base.ciudad}` : ''}! Mucho gusto.`,
+        base.tieneNombre
+          ? `${base.ofertaTitulo}${base.enCiudad}.${base.eslogan ? ` ${base.eslogan.replace(/\.+$/, '')}.` : ''}`
+          : `Nos dedicamos a ${base.oferta}${base.enCiudad}.`,
         `Por aquí vas a ver lo que hacemos, cómo trabajamos y consejos que te sirven.`,
         `${contacto}.`,
       ].join('\n\n'),
@@ -256,7 +261,9 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
           textoImagen: base.ciudad ? `Aquí mismo, en ${base.ciudad}.` : 'Pregúntanos lo que necesites.',
           llamadaImagen: base.vocab.verbo === 'cotizar' ? 'Pide tu cotización' : 'Pide informes',
           texto: [
-            `${base.ofertaTitulo}${base.enCiudad}: eso es lo que hacemos todos los días en ${base.nombre}.`,
+            base.tieneNombre
+              ? `${base.ofertaTitulo}${base.enCiudad}: eso es lo que hacemos todos los días en ${base.nombre}.`
+              : `${base.ofertaTitulo}${base.enCiudad}: eso es lo que hacemos todos los días.`,
             `Si tienes dudas de qué necesitas, escríbenos y lo vemos contigo.`,
             `${contacto}.`,
           ].join('\n\n'),
@@ -269,7 +276,7 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
       textoImagen: `${v.proceso.antes} → ${v.proceso.despues}`,
       llamadaImagen: base.contacto.corta,
       texto: [
-        `¿Cómo es trabajar con ${base.nombre}?`,
+        base.tieneNombre ? `¿Cómo es trabajar con ${base.nombre}?` : '¿Cómo es trabajar con nosotros?',
         `Primero, ${v.proceso.antes.charAt(0).toLowerCase()}${v.proceso.antes.slice(1)}. Después, ${v.proceso.despues.charAt(0).toLowerCase()}${v.proceso.despues.slice(1)}.`,
         `Así de sencillo. ${contacto}.`,
       ].join('\n\n'),
@@ -297,7 +304,11 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
       texto: [
         `${inv.titulo}.`,
         `${inv.apoyo} ${contacto} y te respondemos con gusto.`,
-        base.eslogan ? `${base.nombre}. ${base.eslogan.replace(/\.+$/, '')}.` : `${base.nombre}${base.enCiudad}.`,
+        !base.tieneNombre
+          ? `${base.ofertaTitulo}${base.enCiudad}.`
+          : base.eslogan
+            ? `${base.nombre}. ${base.eslogan.replace(/\.+$/, '')}.`
+            : `${base.nombre}${base.enCiudad}.`,
       ].join('\n\n'),
       hashtags: t(tags.marca, tags.mezcla, tags.oferta, tags.ciudad),
     },
@@ -407,7 +418,7 @@ export const construirSemana1: Constructora = async (ctx) => {
   const respaldo = respaldoSemana1(ctx, base, plan, resena);
 
   const sistema = `Eres la hormiguita de Redes de DeskANT. DeskANT le deja todo hecho a dueños de negocios pequeños en México.
-Escribe las 7 publicaciones de la SEMANA 1 de "${base.nombre}": una por día, en el orden y con el propósito que te doy. El dueño las va a publicar tal cual, sin corregir nada.
+Escribe las 7 publicaciones de la SEMANA 1 de ${base.tieneNombre ? `"${base.nombre}"` : `un negocio de ${base.oferta} que TODAVÍA NO TIENE NOMBRE (no inventes uno ni pongas "${base.nombre}" ni "Tu negocio" como su nombre; habla en plural: "hacemos", "te atendemos")`}: una por día, en el orden y con el propósito que te doy. El dueño las va a publicar tal cual, sin corregir nada.
 
 Cómo escribir:
 - Español de México, de tú, cálido y natural, como escribiría el dueño de un buen negocio de su colonia. Nada de frases de folleto ("calidad y excelencia", "soluciones integrales", "experiencia única", "en el corazón de") ni de traducción.

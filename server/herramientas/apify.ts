@@ -73,6 +73,8 @@ export async function correrActor<T = Record<string, unknown>>(
   if (previo && previo.hasta > Date.now()) return previo.promesa as Promise<ResultadoActor<T>>;
   const enDisco = leerGuardado<T>(clave);
   if (enDisco) return { ok: true, items: enDisco, ms: 0 };
+  // Pruebas sin gasto: con DESKANT_APIFY_SOLO_GUARDADO=1 lo que no está guardado no se lee (queda en gris).
+  if (process.env.DESKANT_APIFY_SOLO_GUARDADO === '1') return { ok: false, motivo: 'Sin lectura guardada para esta prueba.', ms: 0 };
   const promesa = (async (): Promise<ResultadoActor<T>> => {
     const inicio = Date.now();
     const total = Math.max(15_000, o.tiempoMs ?? 70_000);
@@ -99,7 +101,7 @@ export async function correrActor<T = Record<string, unknown>>(
 }
 
 /*
- * Solo para pruebas (DESKANT_APIFY_GUARDADO=<carpeta>): guarda cada respuesta buena y la reusa después, para no
+ * Solo para pruebas (DESKANT_APIFY_GUARDADO=<carpeta>, y DESKANT_APIFY_SOLO_GUARDADO=1 para no gastar nada): guarda cada respuesta buena y la reusa después, para no
  * gastar créditos repitiendo la misma lectura. Sin esa variable (como en producción) no se toca el disco.
  */
 function archivoGuardado(clave: string): string | null {
@@ -210,6 +212,10 @@ export interface LecturaPerfilAmplia extends LecturaPerfil {
   direccion: string | null;
   /** Calificación de la página (Facebook), si la muestra. */
   calificacion: number | null;
+  /** Facebook: su identificador en la biblioteca de anuncios de Meta (para la liga exacta a sus anuncios). */
+  idBibliotecaAnuncios?: string | null;
+  /** Facebook: lo que su página dice hoy de anuncios (false = "no está publicando anuncios"; null = no se supo). */
+  anunciaHoy?: boolean | null;
 }
 
 export interface LecturaFichaAmplia extends LecturaFichaGoogle {
@@ -366,7 +372,17 @@ export function mapearFacebook(pagina: Record<string, any> | null, posts: Record
     correo: txt(pagina.email),
     direccion: txt(pagina.address),
     calificacion: num(typeof pagina.rating === 'string' ? /([\d.]+)/.exec(pagina.rating)?.[1] : pagina.rating),
+    idBibliotecaAnuncios: txt(pagina.pageAdLibrary?.id) ?? null,
+    anunciaHoy: estadoAnuncios(pagina.ad_status),
   };
+}
+
+/** Lo que la página de Facebook dice de sus anuncios. Solo frases claras; lo demás es "no se supo". */
+export function estadoAnuncios(texto: unknown): boolean | null {
+  if (typeof texto !== 'string') return null;
+  if (/isn['’]t currently running ads|is not currently running ads|no (est[aá] publicando|tiene) anuncios/i.test(texto)) return false;
+  if (/\bis currently running ads|est[aá] publicando anuncios/i.test(texto)) return true;
+  return null;
 }
 
 /* ───────────── TikTok ───────────── */
@@ -667,10 +683,16 @@ export interface AnunciosLeidos {
   /** Para que el dueño lo vea él mismo. */
   bibliotecaUrl: string;
   leidoEn: string;
+  /** De dónde salió: la biblioteca (por omisión) o lo que dice su página de Facebook. */
+  segun?: 'biblioteca' | 'pagina_facebook';
 }
 
-/** Liga pública a la biblioteca de anuncios de Meta, buscando por nombre (la ve cualquiera, sin cuenta). */
-export function bibliotecaAnunciosUrl(nombre: string): string {
+/**
+ * Liga pública a la biblioteca de anuncios de Meta (la ve cualquiera, sin cuenta): con el identificador de su
+ * página, solo sus anuncios; sin él, una búsqueda por nombre (puede mostrar anuncios de otros con nombre parecido).
+ */
+export function bibliotecaAnunciosUrl(nombre: string, idPagina?: string | null): string {
+  if (idPagina && /^\d+$/.test(idPagina)) return `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&view_all_page_id=${idPagina}&search_type=page&media_type=all`;
   return `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=MX&q=${encodeURIComponent(nombre)}&search_type=keyword_unordered`;
 }
 
@@ -687,5 +709,6 @@ export async function anunciosActivos(paginaUrl: string, nombre: string | null, 
   const total = item ? num(item.totalCount ?? item.total ?? item.adsCount ?? item.count) : r.items.length === 0 ? 0 : null;
   if (total == null) return { lectura: null, motivo: 'La biblioteca de anuncios no dio un total claro.' };
   const nombrePagina = txt(item?.pageInfo?.page?.name) ?? txt(item?.pageName) ?? nombre;
-  return { lectura: { pagina: paginaUrl, activos: total, bibliotecaUrl: bibliotecaAnunciosUrl(nombrePagina ?? paginaUrl), leidoEn: new Date().toISOString() }, motivo: null };
+  const idPagina = txt(item?.pageInfo?.page?.id) ?? null;
+  return { lectura: { pagina: paginaUrl, activos: total, bibliotecaUrl: bibliotecaAnunciosUrl(nombrePagina ?? paginaUrl, idPagina), leidoEn: new Date().toISOString(), segun: 'biblioteca' }, motivo: null };
 }

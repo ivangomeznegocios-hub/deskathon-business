@@ -18,8 +18,8 @@ la API con un guion).
 - Re-pruebas con el código de las 17:40 (IA simulada, 17:41–17:46): negocio sin nombre, anuncios, paquete,
   recordatorio, orden de ataque y captura en una cámara gris.
 
-**Resumen (17:55): 0 GRAVES abiertos · 4 MEDIOS abiertos (H-12 y H-37 solo pasan sin llave) · 12 DETALLES abiertos · 20 arreglados**
-(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-17, H-18, H-22, H-23, H-25, H-28, H-29, H-30, H-32)
+**Resumen (18:00): 0 GRAVES abiertos · 3 MEDIOS abiertos (H-37 solo pasa sin llave) · 12 DETALLES abiertos · 21 arreglados**
+(arreglados: H-01, H-02, H-03, H-04, H-05, H-06, H-07, H-08, H-09, H-10, H-11, H-12, H-17, H-18, H-22, H-23, H-25, H-28, H-29, H-30, H-32)
 
 ---
 
@@ -151,6 +151,11 @@ nada: lo dejamos para después."; la etiqueta ya no se queda pegada (`tmp/H/capt
 - Evidencia: `tmp/H/esc390b-20.png` (y `esc390-14.png`). De quién es: **A2** (lo tomó A3).
 
 ### H-12 · [MEDIO · solo sin llave] Resumen del negocio de ejemplo sin llave: competidores con fuente example.com, datos del dueño que no se midieron y un cierre que no cuadra
+**Arreglado 18:00.** Con el código de las 17:55, sin llave y con "…se llama Dulce Lupita", el resumen ya no trae
+competidores de ejemplo (la sección no aparece), ni example.com, ni cifras del dueño sin medir; el cierre sale por reglas:
+"Ya quedó lo principal: te dejamos 20 soluciones listas. Empieza por publicar "Tu página"…" y termina con "No encontramos
+alertas de riesgo", paquete, revisión mensual y "Revisar otro negocio" (`tmp/H/h12-1.png`, `tmp/H/h12-4.png`,
+`tmp/H/resumen9.log`).
 - Dónde: Resumen, 390 × 844. Se activa con **cualquier frase que contenga "dulce lupita"** (`esDemo` en
   `server/platica/resumen.ts:93` y `gerenta.ts`), o sea, si en la demostración alguien escribe el ejemplo.
 - Pasó: "Cómo vas contra tu competencia" muestra La Casa del Pastel, Azúcar y Canela y Tartas Sofía con "Fuente:
@@ -209,6 +214,9 @@ para asistentes (0 coincidencias en los 20 entregables). Riesgo que queda: `serv
 ### H-34 · [DETALLE] Cierre del resumen (IA real): "Ya tienes tu página, tu ficha de Google, tus perfiles…" sin nada aprobado
 - Antes 29 → ahora 29: nada se aprobó ni publicó, pero el cierre dice "Ya tienes tu página…". Mejor "Ya te dejamos
   listos…; en cuanto los apruebes…". Evidencia: `tmp/H/r1-resumen-390.png`. De quién es: B.
+- 18:00: sin llave ya dice "te dejamos N soluciones listas" y B ahora le pasa a la IA cuáles esperan visto bueno,
+  cuáles aprobó y cuáles están en internet (`solucionesPorEstado` en `server/platica/resumen.ts`). Falta verlo con IA
+  real (cuesta; no lo repetí).
 
 ### H-35 · [DETALLE] Página (IA real): Facebook repetido en Contacto y el cotizador habla de "precios de la página" que no hay
 - En Contacto sale dos veces "Facebook @tacoscocuyos" (se confirmaron dos páginas de Facebook y la segunda se muestra

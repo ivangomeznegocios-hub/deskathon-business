@@ -183,4 +183,15 @@ describe('servidor · recorrido completo', () => {
     malo.append('archivo', new File(['<script>alert(1)</script>'], 'pagina.html', { type: 'text/html' }));
     expect((await app.request(`/api/negocios/${dato.id}/archivos`, { method: 'POST', body: malo })).status).toBe(415);
   });
+
+  it('el primer mensaje del dueño no repite los enlaces que ya escribió en su frase', async () => {
+    const frase = 'Tengo una panadería, se llama Rosetta. Mi página es https://www.panaderiarosetta.mx/ y también panaderiarosetta.com.';
+    const { dato } = await pedir<{ id: string; estado: EstadoNegocio }>('/api/negocios', { frase, enlaces: ['instagram.com/panaderiarosetta'] });
+    const primero = dato.estado.mensajes.find((m) => m.autor === 'dueno');
+    // Lo escrito en la frase no se repite; lo que llegó aparte sí se agrega.
+    expect(primero?.texto).toBe(`${frase}\nhttps://instagram.com/panaderiarosetta`);
+    expect(dato.estado.activos.map((a) => a.url)).toEqual(
+      expect.arrayContaining(['https://instagram.com/panaderiarosetta', 'https://www.panaderiarosetta.mx/', 'https://panaderiarosetta.com/']),
+    );
+  });
 });

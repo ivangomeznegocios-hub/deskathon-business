@@ -7,6 +7,7 @@ import { CATALOGO, TITULO_ENTREGABLE, elementoDe, type PerfilParaCatalogo } from
 import type {
   Activo,
   Alerta,
+  ArchivoRef,
   AsesorItem,
   BloqueVista,
   Camara,
@@ -15,6 +16,7 @@ import type {
   Entregable,
   Hallazgo,
   Negocio,
+  PeticionDueno,
   Semaforo,
   TipoEntregable,
   TipoEvidencia,
@@ -22,16 +24,23 @@ import type {
 
 export const HOY_DEMO = '2026-12-11T15:00:00.000Z';
 
-/** Imagen de relleno hecha en código (sin archivos): fondo de color con un texto. */
-export function imagenDemo(textoImagen: string, fondo = '#EC4899', ancho = 1080, alto = 1080, color = '#FFFFFF'): string {
+const escaparXml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const datosSvg = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+/** El dibujo de relleno en SVG (texto): fondo de color con un texto. */
+export function svgDemo(textoImagen: string, fondo = '#EC4899', ancho = 1080, alto = 1080, color = '#FFFFFF'): string {
   const lineas = textoImagen.split('\n');
   const tam = Math.round(Math.min(ancho, alto) / 11);
   const y0 = alto / 2 - ((lineas.length - 1) * tam * 1.25) / 2;
   const tspans = lineas
-    .map((l, i) => `<text x="50%" y="${y0 + i * tam * 1.25}" text-anchor="middle" dominant-baseline="middle" font-family="Georgia, serif" font-size="${tam}" font-weight="700" fill="${color}">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`)
+    .map((l, i) => `<text x="50%" y="${y0 + i * tam * 1.25}" text-anchor="middle" dominant-baseline="middle" font-family="Georgia, serif" font-size="${tam}" font-weight="700" fill="${color}">${escaparXml(l)}</text>`)
     .join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}" width="${ancho}" height="${alto}"><rect width="100%" height="100%" fill="${fondo}"/><circle cx="${ancho * 0.85}" cy="${alto * 0.15}" r="${ancho * 0.22}" fill="#FFFFFF" opacity="0.14"/><circle cx="${ancho * 0.1}" cy="${alto * 0.9}" r="${ancho * 0.3}" fill="#000000" opacity="0.08"/>${tspans}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}" width="${ancho}" height="${alto}"><rect width="100%" height="100%" fill="${fondo}"/><circle cx="${ancho * 0.85}" cy="${alto * 0.15}" r="${ancho * 0.22}" fill="#FFFFFF" opacity="0.14"/><circle cx="${ancho * 0.1}" cy="${alto * 0.9}" r="${ancho * 0.3}" fill="#000000" opacity="0.08"/>${tspans}</svg>`;
+}
+
+/** Imagen de relleno hecha en código (sin archivos): fondo de color con un texto. */
+export function imagenDemo(textoImagen: string, fondo = '#EC4899', ancho = 1080, alto = 1080, color = '#FFFFFF'): string {
+  return datosSvg(svgDemo(textoImagen, fondo, ancho, alto, color));
 }
 
 export const NEGOCIO_DEMO: Negocio = {
@@ -106,6 +115,35 @@ export const REVISION_DEMO: Record<string, RevisionDemo> = {
   'infra.liga': { semaforo: 'rojo', porque: 'Tus perfiles no tienen una liga que lleve a todo lo tuyo.', revisando: 'Revisando tus enlaces…', construyendo: 'Juntando tus enlaces…', evidencia: { tipo: 'enlace', fuente: 'Instagram', url: IG, cita: 'Biografía sin enlace.' } },
   'infra.dominio': { semaforo: 'rojo', porque: 'Todavía no tienes un dominio propio.', revisando: 'Buscando tu dominio…', construyendo: 'Buscando dominios libres…', evidencia: { tipo: 'medicion', fuente: 'Consulta de dominios', cita: 'dulcelupita.mx, consulta del 11 dic 2026: sin registro a tu nombre.' } },
   'publicidad.anuncios': { semaforo: 'rojo', porque: 'No encontramos anuncios activos de tu negocio.', revisando: 'Buscando tus anuncios…', construyendo: 'Dibujando tus anuncios…', evidencia: { tipo: 'medicion', fuente: 'Biblioteca de anuncios de Meta', url: 'https://www.facebook.com/ads/library/', cita: 'Búsqueda "Dulce Lupita", 11 dic 2026: 0 anuncios activos.' } },
+};
+
+/**
+ * Cámaras que en la demostración del navegador NO se pudieron leer: quedan en gris, sin hallazgo (sin fuente
+ * no hay hallazgo) y la hormiguita le pide algo concreto al dueño, como hace el servidor real. Su solución se
+ * arma de todos modos. Si el dueño manda la captura, se vuelve a revisar con ella (`trasCaptura`).
+ * (El arnés del servidor sigue usando `REVISION_DEMO` para estas mismas cámaras.)
+ */
+export interface GrisDemo {
+  porque: string;
+  revisando: string;
+  necesita: PeticionDueno;
+  /** Mensaje con la petición en la plática de la hormiguita. */
+  mensaje: string;
+  trasCaptura: { semaforo: Exclude<Semaforo, 'gris'>; porque: string; cita: string };
+}
+
+export const GRIS_DEMO: Record<string, GrisDemo> = {
+  'redes.historias': {
+    porque: 'Instagram no nos dejó ver tus historias destacadas ni tus videos sin iniciar sesión.',
+    revisando: 'Buscando tus videos…',
+    necesita: { tipo: 'captura', texto: 'Mándame una captura de tu perfil de Instagram donde se vean tus historias destacadas' },
+    mensaje: 'Instagram no me dejó ver tus historias destacadas. ¿Me mandas una captura de tu perfil donde se vean? Si hoy no puedes, no pasa nada: lo dejamos para después.',
+    trasCaptura: {
+      semaforo: 'amarillo',
+      porque: 'Con tu captura ya vimos tus historias destacadas: son pocas y no hay videos cortos. Te dejamos guiones para empezar.',
+      cita: 'Captura de tu perfil de Instagram que nos mandaste.',
+    },
+  },
 };
 
 export function camarasDemo(hormiga: ClaveRama): Camara[] {

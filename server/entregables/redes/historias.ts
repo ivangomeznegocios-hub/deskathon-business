@@ -118,11 +118,15 @@ function construirSimulado(ctx: ContextoConstruccion): DatoHistorias {
     ],
     guiones: [
       {
-        titulo: `Así trabajamos en ${base.nombre}`,
+        titulo: base.tieneNombre ? `Así trabajamos en ${base.nombre}` : 'Así trabajamos',
         duracion: '25 a 30 segundos',
         objetivo: 'Que la gente vea tu trabajo real y te tenga confianza.',
         escenas: [
-          { momento: '0–3 seg', seVe: 'Tú saludando a la cámara en tu lugar de trabajo.', seDice: `¡Hola! Así trabajamos en ${base.nombre}.` },
+          {
+            momento: '0–3 seg',
+            seVe: 'Tú saludando a la cámara en tu lugar de trabajo.',
+            seDice: base.tieneNombre ? `¡Hola! Así trabajamos en ${base.nombre}.` : '¡Hola! Te enseño cómo trabajamos.',
+          },
           { momento: '4–12 seg', seVe: 'Clips cortos de cómo empiezas: escuchar, revisar o preparar.', seDice: `Primero, ${minus(v.proceso.antes)}.` },
           { momento: '13–22 seg', seVe: 'Tus manos trabajando, de cerca y con buena luz.', seDice: `Después, ${minus(v.pasos[1])}, y nos ponemos manos a la obra.` },
           { momento: '23–30 seg', seVe: 'El resultado terminado y tú señalando hacia abajo.', seDice: `${v.proceso.despues}. ${base.esEmpresas ? '¿Platicamos?' : '¿Te late?'} ${contacto}.` },
