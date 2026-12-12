@@ -301,6 +301,31 @@ export function esParaDespues(valorBoton: string | null, texto: string): boolean
   if (valorBoton && /(^|:)despues$/i.test(valorBoton)) return true;
   return OMITIR_TEXTO.test(texto.trim());
 }
+/** "No sé qué es eso", "No entiendo", "¿Qué es eso?": no sabe de qué se le habla (se le explica, no se le regaña). */
+const NO_SABE_QUE_ES =
+  /^[\s¿¡]*(?:(?:pues|es que|perd[oó]n|oye|mmm+|este)[\s,]+)?(?:no (?:le |te )?(?:entiendo|entend[ií]|comprendo)|no me queda claro|no s[eé] qu[eé] (?:es|significa|me (?:preguntas|dices))|qu[eé] es eso|qu[eé] significa|qu[eé] es (?:el |la |eso de )?(?:registr|impi|marca))/i;
+/** "¿Mande?", "¿Cómo?", "¿Qué?", "¿Eh?" solos: no oyó o no entendió la pregunta. */
+const NO_OYO = /^[\s¿¡]*(?:mande|c[oó]mo|qu[eé]|eh|perd[oó]n|c[oó]mo dices|c[oó]mo de que|a qu[eé] te refieres)[\s?!.]*$/i;
+/** Palabras que no dicen nada por sí solas: saludos, "sí", "ok", "claro", "bueno", "gracias", risas. */
+const RELLENO = new Set(
+  'si sip simon no nop nel ok okay oki okey va sale aja claro bueno buena buenas buenos buen tardes dias dia noches hola gracias muchas mil listo perfecto de acuerdo entendido ya orale mande que tal como estas esta saludos oye ey hey eh mmm este pues igualmente'.split(' '),
+);
+/**
+ * ¿Contestó solo con relleno ("Sí", "Claro", "Buenas tardes", "Ok gracias", "jaja", 👍)? En una pregunta abierta eso no
+ * es su nombre, su giro ni su ciudad: no se guarda.
+ */
+export function esRelleno(texto: string): boolean {
+  const palabras = plano(texto).split(' ').filter(Boolean);
+  return palabras.every((w) => RELLENO.has(w) || /^(?:ja|je|ji|jo)+$/.test(w) || /^m+$/.test(w));
+}
+/** Preguntas abiertas: su respuesta se guarda tal cual, así que el relleno no cuenta como respuesta. */
+const ABIERTAS: ClavePendiente[] = ['nombre', 'giro', 'ciudad', 'donde_atiende'];
+
+/** ¿Dijo que no entiende, preguntó qué es o no oyó la pregunta? ("No entiendo", "¿Qué es eso?", "¿Mande?") */
+export function noEntiende(texto: string): boolean {
+  const t = texto.trim();
+  return NO_SABE_QUE_ES.test(t) || NO_OYO.test(t);
+}
 /** Preguntas donde "No sé" es una respuesta que se guarda (no es omitir). */
 const CON_NO_SE: ClavePendiente[] = ['pagina', 'marca_registrada', 'contrasenas'];
 /** "No sé" escrito, sin más. */
@@ -320,6 +345,10 @@ export function interpretar(clave: ClavePendiente, valorBoton: string | null, te
     return porBoton(clave, valorBoton);
   }
   if (!libre) return null;
+  // "No entiendo", "¿Qué es eso?", "¿Mande?": no contestó. Nada se guarda (ni como giro, ni como "no tengo"); se le
+  // explica o se le pregunta de otra forma.
+  if (noEntiende(libre)) return null;
+  if (ABIERTAS.includes(clave) && esRelleno(libre)) return null;
   if (OMITIR_TEXTO.test(libre)) return omitirlo;
   if (SOLO_NO_SE.test(libre)) return CON_NO_SE.includes(clave) ? porBoton(clave, 'no_se') : omitirlo;
   return porTexto(clave, libre);
@@ -581,9 +610,17 @@ export function revisarDecisiones(decisiones: DecisionHormiga[], negocio: FilaNe
   }
   for (const d of decisiones) {
     if (!d.motivo?.trim() || d.motivo.trim().length < 8) return `Falta el motivo de "${d.hormiga}": una frase para el dueño.`;
+    // El equipo no propone nombres de negocio: que el motivo no lo prometa.
+    if (PROMETE_NOMBRE.test(plano(d.motivo))) {
+      return `El motivo de "${d.hormiga}" promete ayudarle a elegir un nombre, y el equipo no propone nombres. Quítalo: cuando tenga nombre, va en su logo y su página.`;
+    }
   }
   return null;
 }
+
+/** "te ayudamos a elegir un nombre", "te proponemos nombres", "buscamos un nombre"… */
+const PROMETE_NOMBRE =
+  /\b(?:elegir|escoger|encontrar|buscar|buscarle|proponer|proponerte|proponemos|sugerir|sugerirte|sugerimos|crear|crearle|inventar|ponerle|definir)\b(?:\s+\w+){0,3}?\s+(?:un |el |tu |su )?nombres?\b/;
 
 /* ───────────── Tono ───────────── */
 

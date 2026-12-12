@@ -705,8 +705,14 @@ const CORTE_GIRO = [
 ];
 
 const ARTICULO_INICIAL = /^(?:unos|unas|un|una|los|las|el|la|mis|nuestros|nuestras|puros|puras|puro|pura)\s+/i;
-const NO_GIRO_INICIO = new Set(['de', 'a', 'que', 'lo', 'todo', 'nada', 'algo', 'eso', 'esto', 'mas', 'mucho', 'muchos', 'bien', 'mal', 'como', 'en', 'con', 'por', 'para', 'muy', 'ahi', 'aqui', 'se', 'me', 'te', 'le', 'nos', 'mi', 'tu', 'su']);
-const GENERICOS = new Set(['cosas', 'productos', 'servicios', 'de todo', 'varias cosas', 'muchas cosas', 'lo que sea', 'todo']);
+// "No tengo", "Aún no", "Todavía no tiene nombre" a "¿Qué vendes?" no son un giro.
+const NO_GIRO_INICIO = new Set(['de', 'a', 'que', 'lo', 'todo', 'nada', 'algo', 'eso', 'esto', 'mas', 'mucho', 'muchos', 'bien', 'mal', 'como', 'en', 'con', 'por', 'para', 'muy', 'ahi', 'aqui', 'se', 'me', 'te', 'le', 'nos', 'mi', 'tu', 'su', 'no', 'aun', 'todavia', 'tampoco', 'ninguno', 'ninguna', 'nunca', 'jamas']);
+// "Tengo un negocio" no dice qué vende: "Negocio" no es un giro (la Gerenta pregunta qué vende).
+const GENERICOS = new Set([
+  'cosas', 'productos', 'servicios', 'de todo', 'varias cosas', 'muchas cosas', 'lo que sea', 'todo',
+  'negocio', 'negocito', 'mi negocio', 'un negocio', 'negocio propio', 'pequeno negocio', 'changarro', 'changarrito',
+  'emprendimiento', 'empresa', 'empresita', 'mi empresa', 'pyme', 'proyecto', 'local', 'comercio', 'marca',
+]);
 
 /** `producto`: lo que sigue a "vendo", "hago"… (ahí "de Chiapas" es su origen, no dónde está). */
 function recortarGiro(x: string, producto = false): string {
@@ -1066,6 +1072,8 @@ export function limpiarRedes(lista: string[]): string[] {
 export function siNo(texto: string): 'si' | 'no' | 'no_se' | null {
   const t = plano(texto).replace(/^(?:(?:pues|bueno|este|mmm+|eh|ah|oye|mira)\s+)+/, '');
   if (!t) return null;
+  // "No entiendo" no es un "no": no contestó (la pregunta se le explica o se le hace de otra forma).
+  if (/^(?:no (?:le |te )?(?:entiendo|entendi|comprendo)|no me queda claro|que es eso|que significa)\b/.test(t)) return null;
   if (/^(?:no se|no lo se|ni idea|no estoy segur[oa]|no me acuerdo|quien sabe|no sabria|creo|tal vez|a lo mejor|igual y|puede ser|quizas|quiza|no tengo idea)\b/.test(t)) return 'no_se';
   if (/^(?:ya no|todavia no|aun no|no)\b/.test(t)) return 'no';
   if (/^(?:si|sip|simon|claro|aja|correcto|afirmativo|por supuesto|obvio|exacto|asi es|efectivamente|ya|tengo|tenemos|cuento con|contamos con)\b/.test(t)) return 'si';

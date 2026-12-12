@@ -28,30 +28,79 @@ export function limpiarCiudad(ciudad: string | null | undefined): string | null 
 const RUTAS_NO_USUARIO = /^(profile\.php|pages|pg|people|groups|p|reel|reels|watch|channel|c|user|in|company|share|sharer|hashtag|explore|stories|maps|place)$/i;
 
 /**
+ * ¿Se puede enseñar como "@usuario"? "people", "profile.php", un número de página o un nombre con guiones
+ * ("Taqueria-Los-cocuyos-1543322369260267") no son usuarios: con ellos la página diría "Facebook · @people".
+ */
+export function usuarioVisible(usuario: string | null | undefined): string | null {
+  let limpio = (usuario ?? '').trim().replace(/^@/, '');
+  try {
+    limpio = decodeURIComponent(limpio);
+  } catch {
+    // se queda como venía
+  }
+  if (!limpio || RUTAS_NO_USUARIO.test(limpio) || /^\d+$/.test(limpio)) return null;
+  // Con guion sí ("@dulce-lupita" en YouTube), pero no un nombre de página con su número al final.
+  if (!/^[\p{L}\p{N}._-]{2,40}$/u.test(limpio) || /-\d{5,}$/.test(limpio) || /^-|-$/.test(limpio)) return null;
+  return limpio;
+}
+
+function rutaDeEnlace(u: string | null | undefined): string | null {
+  if (!u) return null;
+  try {
+    const x = new URL(u);
+    return `${x.hostname.replace(/^(www|m|mobile)\./, '')}${x.pathname.replace(/\/+$/, '')}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Usuario visible de un enlace de red ("https://www.instagram.com/dulce.lupita/" → "dulce.lupita").
- * Si se leyó ese mismo perfil, se usa el usuario leído; si el enlace es de otra página, se toma del enlace,
- * para no poner el usuario de un perfil junto al enlace de otro.
+ * Si se leyó ese mismo perfil, se usa el usuario leído (si de verdad es un usuario); si el enlace es de otra
+ * página, se toma del enlace, para no poner el usuario de un perfil junto al enlace de otro.
  */
 export function usuarioDeEnlace(url: string, lectura?: { url?: string | null; usuario?: string | null } | null): string | null {
-  const ruta = (u: string | null | undefined): string | null => {
-    if (!u) return null;
-    try {
-      const x = new URL(u);
-      return `${x.hostname.replace(/^(www|m|mobile)\./, '')}${x.pathname.replace(/\/+$/, '')}`.toLowerCase();
-    } catch {
-      return null;
-    }
+  if (lectura?.url && rutaDeEnlace(lectura.url) === rutaDeEnlace(url)) {
+    const leido = usuarioVisible(lectura.usuario);
+    if (leido) return leido;
+  }
+  try {
+    const primera = new URL(url).pathname.split('/').filter(Boolean)[0] ?? '';
+    return usuarioVisible(primera);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Nombre de una página de Facebook cuyo enlace no trae usuario:
+ * "facebook.com/people/Dulce-Lupita/100063…" → "Dulce Lupita"; "facebook.com/Taqueria-Los-cocuyos-1543322369260267"
+ * → "Taqueria Los cocuyos". Si el perfil se leyó (mismo enlace), vale el nombre que se leyó.
+ */
+export function nombreDePaginaEnEnlace(url: string, lectura?: { url?: string | null; nombre?: string | null } | null): string | null {
+  const valido = (n: string | null | undefined): string | null => {
+    const t = (n ?? '').replace(/\s+/g, ' ').trim();
+    return t.length >= 2 && t.length <= 40 && /\p{L}/u.test(t) ? t : null;
   };
-  if (lectura?.usuario && lectura.url && ruta(lectura.url) === ruta(url)) return lectura.usuario.replace(/^@/, '');
+  if (lectura?.url && rutaDeEnlace(lectura.url) === rutaDeEnlace(url)) {
+    const leido = valido(lectura.nombre);
+    if (leido) return leido;
+  }
   try {
     const x = new URL(url);
-    const partes = x.pathname.split('/').filter(Boolean);
-    const primera = partes[0] ?? '';
-    if (!primera || RUTAS_NO_USUARIO.test(primera)) return null;
-    const limpio = decodeURIComponent(primera).replace(/^@/, '');
-    // Páginas de Facebook con número al final ("Taqueria-Los-cocuyos-1543322369260267"): no es un usuario.
-    if (!/^[\p{L}\p{N}._]{2,40}$/u.test(limpio)) return null;
-    return limpio;
+    if (!/(^|\.)(facebook|fb)\.com$/i.test(x.hostname)) return null;
+    const partes = x.pathname.split('/').filter(Boolean).map((p) => {
+      try {
+        return decodeURIComponent(p);
+      } catch {
+        return p;
+      }
+    });
+    let candidato: string | null = null;
+    if (/^(people|pages|pg)$/i.test(partes[0] ?? '')) candidato = partes[1] ?? null;
+    else if (partes.length === 1 && /-\d{6,}$/.test(partes[0]!)) candidato = partes[0]!;
+    if (!candidato || /^\d+$/.test(candidato)) return null;
+    return valido(candidato.replace(/-\d{6,}$/, '').replace(/[-_]+/g, ' '));
   } catch {
     return null;
   }
@@ -447,7 +496,8 @@ export function puntosHonestos(h: HechosNegocio, variante: VarianteLanding): Pun
     const artesanal = !/a mano/.test(t);
     puntos.push({
       titulo: decorado ? 'Decorado a mano' : artesanal ? 'Artesanal' : 'Hecho a mano',
-      descripcion: decorado ? 'Decorado a mano, con cuidado en los detalles.' : artesanal ? 'Hecho de forma artesanal, con cuidado en los detalles.' : 'Hecho a mano, con cuidado en los detalles.',
+      // Sin repetir el título ("Decorado a mano · Decorado a mano, con…").
+      descripcion: decorado ? 'Cuidamos cada detalle de la decoración.' : 'Cuidamos cada detalle de lo que hacemos.',
       icono: 'corazon',
     });
   } else if (/a la medida|a tu medida|personaliz|a pedido/.test(t)) {

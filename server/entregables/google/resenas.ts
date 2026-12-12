@@ -184,6 +184,9 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
           detalle: 'Están en "Pedir reseñas", aquí mismo en Visibilidad.',
         };
     const plantillas = plantillasSinResenas(ctx, base);
+    // Por el canal que sí tiene (sin WhatsApp no se lo pedimos por WhatsApp) y en el momento que toca a su giro.
+    const momento = base.vocab.unidad === 'cita' ? 'justo después de su cita' : base.vocab.unidad === 'clase' ? 'justo después de la clase' : 'justo después de entregar';
+    const canal = ctx.negocio.whatsapp ? 'Por WhatsApp, con tu mensaje listo' : 'Con tu mensaje listo';
     const textoAviso = parecida
       ? 'En Google Maps encontré una ficha con un nombre parecido, pero no coincide con tus datos, así que no tomé sus reseñas como tuyas. No invento ninguna: te dejo respuestas modelo para cuando lleguen las tuyas y cómo conseguir las primeras.'
       : fichaLeidaSinResenas
@@ -205,7 +208,7 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
       ...plantillas.flatMap((p) => [`${p.etiqueta}:`, p.valor, '']),
       'CÓMO CONSEGUIR TUS PRIMERAS 5 RESEÑAS:',
       `1. ${usarQr.texto} (en "Pedir reseñas", aquí mismo).`,
-      `2. Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} que hayan quedado contentos.`,
+      `2. Escríbele hoy a 5 ${base.vocab.publico} que ya confían en ti (${canal.charAt(0).toLowerCase()}${canal.slice(1)}); de aquí en adelante, pide la reseña ${momento}.`,
       '3. Pon la tarjeta con el QR donde entregas o cobras.',
       '4. Contesta cada reseña en uno o dos días: los nuevos clientes se fijan en eso.',
       '',
@@ -224,7 +227,7 @@ export const construirRespuestasResenas: Constructora = async (ctx) => {
         titulo: 'Cómo conseguir tus primeras reseñas',
         pasos: [
           { titulo: usarQr.titulo, detalle: usarQr.detalle },
-          { titulo: `Escríbele hoy a 5 ${base.vocab.publico === 'clientes' ? 'clientes' : base.vocab.publico} contentos`, detalle: 'Por WhatsApp, justo después de entregar: en un minuto te dejan su comentario.' },
+          { titulo: `Escríbele hoy a 5 ${base.vocab.publico} que ya confían en ti`, detalle: `${canal}: en un minuto te dejan su comentario. De aquí en adelante, pide la reseña ${momento}.` },
           { titulo: 'Contesta cada reseña en uno o dos días', detalle: 'Copia la respuesta modelo que toque y cambia [nombre] por el nombre de tu cliente.' },
         ],
       },

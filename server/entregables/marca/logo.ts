@@ -16,7 +16,17 @@ import { GIRO_GENERAL, giroDe, type Giro } from '../../render/giros';
 import { ICONOS, NOMBRES_ICONOS, type NombreIcono } from '../../render/iconos';
 import { svgAPng } from '../../render/svg';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import { REGLAS_MARCA_COMUNES, giroDelNegocio, nombreNegocio, nombreReal, pedidoDelDueno, resumenNegocioConfirmado, slugificar } from './apoyo';
+import {
+  AFIRMA_COLOR_PROPIO,
+  REGLAS_MARCA_COMUNES,
+  coloresDetectados,
+  giroDelNegocio,
+  nombreNegocio,
+  nombreReal,
+  pedidoDelDueno,
+  resumenNegocioConfirmado,
+  slugificar,
+} from './apoyo';
 import { dibujarLogo, type Disposicion } from './dibujoLogo';
 
 /** Dibujos disponibles para el logo (los mismos íconos que usa el motor de plantillas). */
@@ -151,6 +161,29 @@ function recortar(texto: string, max: number): string {
  * Línea chica bajo el nombre, solo con datos que ya dio el dueño: el giro (en palabras de la tabla) y la ciudad.
  * Si el giro no se reconoce y lo que dijo el dueño es corto, se usa tal cual; si no, no hay línea.
  */
+const sinAcentos = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/**
+ * ¿El nombre ya dice el giro? ("Pastelería Doña Chela" ya dice "Pastelería"; "Grupo Arista Consultores" ya dice
+ * "Consultoría"). Cuenta si TODAS las palabras importantes del giro aparecen en el nombre (por su raíz).
+ */
+function nombreYaDice(nombre: string, giro: string): boolean {
+  const palabrasNombre = sinAcentos(nombre).split(/[^a-z0-9ñ]+/).filter(Boolean);
+  const importantes = sinAcentos(giro).split(/[^a-z0-9ñ]+/).filter((p) => p.length >= 4);
+  if (importantes.length === 0) return false;
+  const raiz = (p: string) => p.slice(0, Math.min(p.length, 6));
+  return importantes.every((p) => palabrasNombre.some((n) => n.length >= 4 && raiz(n) === raiz(p)));
+}
+
+/** Quita de la línea de apoyo el giro que el nombre ya dice (H-39: "Pastelería Doña Chela / PASTELERÍA · PUEBLA"). */
+function sinRepetirNombre(linea: string | null, nombre: string | null): string | null {
+  if (!linea || !nombre) return linea;
+  const partes = linea.split(/\s*[·|•—–-]\s*/).map((p) => p.trim()).filter(Boolean);
+  const quedan = partes.filter((p) => !nombreYaDice(nombre, p));
+  if (quedan.length === partes.length) return linea;
+  return quedan.length ? quedan.join(' · ') : null;
+}
+
 function lineaApoyoBase(ctx: ContextoConstruccion, giro: Giro): string | null {
   const ciudad = ctx.negocio.ciudad?.trim() || '';
   let base = giro.clave !== 'general' ? giro.etiqueta : '';
@@ -158,18 +191,25 @@ function lineaApoyoBase(ctx: ContextoConstruccion, giro: Giro): string | null {
     const dicho = (ctx.negocio.giro ?? '').trim();
     if (dicho && dicho.length <= 22) base = dicho.charAt(0).toUpperCase() + dicho.slice(1);
   }
+  // La primera parte de la etiqueta ("Consultoría y servicios" → "Consultoría") cabe junto a la ciudad.
+  let corta = base.split(/ y | e | · |, /)[0]?.trim() ?? '';
+  const nombre = nombreReal(ctx);
+  if (base && nombre && (nombreYaDice(nombre, base) || nombreYaDice(nombre, corta))) base = corta = '';
   const partes = [base, ciudad].filter(Boolean);
   if (partes.length === 0) return null;
   const linea = partes.join(' · ');
-  return linea.length <= 30 ? linea : base.length <= 30 && base ? base : null;
+  if (linea.length <= 30) return linea;
+  const lineaCorta = [corta, ciudad].filter(Boolean).join(' · ');
+  if (corta && corta !== base && lineaCorta.length <= 30) return lineaCorta;
+  return base.length <= 30 && base ? base : ciudad.length <= 30 && ciudad ? ciudad : null;
 }
 
-/** Revisa la línea que propuso la IA: corta, sin números (años, teléfonos) y sin lemas inventados. */
-function lineaApoyoSegura(propuesta: string | undefined, base: string | null): string | null {
+/** Revisa la línea que propuso la IA: corta, sin números (años, teléfonos), sin lemas inventados y sin repetir el nombre. */
+function lineaApoyoSegura(propuesta: string | undefined, base: string | null, nombre: string | null = null): string | null {
   const t = (propuesta ?? '').replace(/\s+/g, ' ').replace(/["“”]/g, '').trim();
   if (!t) return base;
   if (t.length > 30 || /\d|desde|calidad|mejor|tradici|garant/i.test(t) || PALABRAS_PROHIBIDAS.test(t)) return base;
-  return t;
+  return sinRepetirNombre(t, nombre);
 }
 
 /** El nombre exacto de la familia si está en el catálogo; null si no existe. */
@@ -200,13 +240,20 @@ function fuentesBase(kit: KitMarca, giro: Giro): [string, string, string] {
   return [a, b, c];
 }
 
-function textosSimulados(dibujos: [NombreIcono, NombreIcono, NombreIcono], afinado: boolean): { titulo: string; descripcion: string }[] {
+function textosSimulados(
+  dibujos: [NombreIcono, NombreIcono, NombreIcono],
+  afinado: boolean,
+  coloresLeidos: boolean,
+): { titulo: string; descripcion: string }[] {
   const [d1, d2, d3] = dibujos.map((d) => DIBUJO_HUMANO[d]);
   return [
     afinado
       ? {
           titulo: 'Tu nombre, más limpio',
-          descripcion: `Respeta tus colores de siempre y suma ${d1}. Tu nombre se lee claro hasta en la foto de perfil.`,
+          // "Tus colores" solo si de verdad se leyeron (H-38): si no, no sabemos cuáles son.
+          descripcion: coloresLeidos
+            ? `Conserva los colores que ya usas y suma ${d1}. Tu nombre se lee claro hasta en la foto de perfil.`
+            : `Tu nombre ordenado y claro, con ${d1} al lado. Se lee bien hasta en la foto de perfil.`,
         }
       : {
           titulo: 'Emblema clásico',
@@ -237,7 +284,7 @@ function yaTieneLogoMejorable(ctx: ContextoConstruccion): boolean {
 function conceptosBase(ctx: ContextoConstruccion, giro: Giro): ConceptoLogo[] {
   const dibujos: [NombreIcono, NombreIcono, NombreIcono] = [giro.iconos[0], giro.iconos[1], giro.iconos[2]];
   const fuentes = fuentesBase(ctx.kit, giro);
-  const textos = textosSimulados(dibujos, yaTieneLogoMejorable(ctx));
+  const textos = textosSimulados(dibujos, yaTieneLogoMejorable(ctx), coloresDetectados(ctx).length > 0);
   const sub = lineaApoyoBase(ctx, giro);
   return IDS.map((id, i) => ({
     id,
@@ -293,7 +340,8 @@ function propuestasSimuladas(base: ConceptoLogo[], nombre: string): PropuestasIA
 
 /** Mezcla lo que propuso la IA con la base: nada repetido, nada fuera de catálogo, textos cortos y limpios. */
 function conceptosDesdeIA(dato: PropuestasIA, base: ConceptoLogo[], ctx: ContextoConstruccion, giro: Giro): ConceptoLogo[] {
-  const sub = lineaApoyoSegura(dato.lineaDeApoyo, lineaApoyoBase(ctx, giro));
+  const sub = lineaApoyoSegura(dato.lineaDeApoyo, lineaApoyoBase(ctx, giro), nombreReal(ctx));
+  const coloresLeidos = coloresDetectados(ctx).length > 0;
   const usadosDibujo = new Set<NombreIcono>();
   const usadasLetra = new Set<string>();
   const reservaDibujos = [...giro.iconos, ...GIRO_GENERAL.iconos];
@@ -309,7 +357,8 @@ function conceptosDesdeIA(dato: PropuestasIA, base: ConceptoLogo[], ctx: Context
     usadasLetra.add(fuente);
     const titulo = recortar(op.titulo ?? '', 34);
     const descripcion = recortar(op.descripcion ?? '', 150);
-    const textoValido = (t: string, min: number) => t.length >= min && !PALABRAS_PROHIBIDAS.test(t);
+    const textoValido = (t: string, min: number) =>
+      t.length >= min && !PALABRAS_PROHIBIDAS.test(t) && (coloresLeidos || !AFIRMA_COLOR_PROPIO.test(t));
     return {
       id: b.id,
       titulo: textoValido(titulo, 3) ? titulo.replace(/\.$/, '') : b.titulo,
@@ -341,7 +390,8 @@ export function renderizarSvgsLogo(
   const fuente = resolverFuente(concepto.fuente, kit.tipografias.titulos).familia;
   return dibujarLogo({
     nombre: nombre.trim() || 'Tu negocio',
-    subtitulo: concepto.incluirSubtitulo && concepto.subtitulo?.trim() ? concepto.subtitulo.trim() : null,
+    // Una línea guardada antes puede repetir el giro que el nombre ya dice: se limpia al dibujar (H-39).
+    subtitulo: concepto.incluirSubtitulo && concepto.subtitulo?.trim() ? sinRepetirNombre(concepto.subtitulo.trim(), nombre) : null,
     disposicion,
     icono: normalizarSimbolo(concepto.simbolo, giro.iconos[0]),
     fuenteNombre: disposicion !== 'emblema' && MANUSCRITAS.has(fuente) ? resolverFuente(giro.alternas[0], 'Montserrat').familia : fuente,
@@ -493,7 +543,13 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
   // (las notas de la revisión de calidad no cuentan como pedido del dueño).
   if (ctx.opcionElegida && previo && !pedidoDelDueno(ctx)) {
     pregunta = previo.pregunta;
-    conceptos = previo.conceptos;
+    // Una propuesta guardada antes de H-38 pudo decir "tus colores de siempre" sin haberlos leído: se cambia por la base.
+    const coloresLeidos = coloresDetectados(ctx).length > 0;
+    conceptos = previo.conceptos.map((c, i) =>
+      !coloresLeidos && AFIRMA_COLOR_PROPIO.test(`${c.titulo} ${c.descripcion}`)
+        ? { ...c, titulo: base[i]?.titulo ?? c.titulo, descripcion: base[i]?.descripcion ?? c.descripcion }
+        : c,
+    );
   } else {
     await ctx.avance('Bocetando tus tres logos…', 0.2);
     const sistema = [
@@ -510,7 +566,11 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
       '"titulo": 2 a 4 palabras, sin el nombre del negocio ni comillas (p. ej. "Clásico de barrio", "Moderno y directo", "Sello artesanal").',
       '"descripcion": máximo 130 caracteres, de tú: qué dibujo lleva y dónde luce (fachada, cajas, uniformes, foto de perfil, letrero). Sin adjetivos vacíos como "innovador" o "disruptivo".',
       ...(yaTieneLogoMejorable(ctx)
-        ? ['El dueño ya tiene un logo que salió en amarillo: en el "emblema" respeta sus colores y llámalo "Tu nombre, más limpio".']
+        ? [
+            coloresDetectados(ctx).length > 0
+              ? 'El dueño ya tiene un logo que salió en amarillo: en el "emblema" respeta los colores que ya usa (vienen en los datos) y llámalo "Tu nombre, más limpio".'
+              : 'El dueño ya tiene un logo que salió en amarillo: llama al "emblema" "Tu nombre, más limpio". No sabemos qué colores usa: nunca digas "tus colores de siempre" ni que respetas o conservas sus colores.',
+          ]
         : []),
       '"lineaDeApoyo": solo el giro y la ciudad que vienen en los datos, máximo 28 caracteres (p. ej. "Pastelería · Puebla"). Si no hay datos claros, déjala vacía. Nunca años, teléfonos ni lemas.',
       'Nunca imites marcas conocidas.',

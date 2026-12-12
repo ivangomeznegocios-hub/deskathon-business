@@ -26,12 +26,19 @@ import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccio
 import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, nombreReal, queHaceNegocio, slugificar, vozNegocio } from './apoyo';
 import { renderizarSvgsLogo, type ConceptoLogo } from './logo';
 
+/** Corta entre palabras (para la vista previa): sin dejar "de", "y" o "para" colgando al final. */
 function recortarPalabra(texto: string, max: number): string {
   const limpio = texto.replace(/\s+/g, ' ').trim();
   if (limpio.length <= max) return limpio;
   const corte = limpio.slice(0, max - 1);
   const esp = corte.lastIndexOf(' ');
-  return `${esp > max * 0.5 ? corte.slice(0, esp) : corte}...`;
+  const base = (esp > max * 0.5 ? corte.slice(0, esp) : corte).replace(/[.,;:\s]+$/, '').replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por|tu|tus|su|sus)$/i, '');
+  return `${base}…`;
+}
+
+/** Une las palabras de una frase corta con espacios que no se parten (para que no quede "con / cariño"). */
+function juntas(frase: string): string {
+  return frase.replace(/\s+/g, ' ');
 }
 
 function hexAPdfColor(hex: string) {
@@ -83,16 +90,30 @@ function envolverLineas(
   if (actual && lineas.length < maxLineas) {
     lineas.push(actual);
   }
-  if (lineas.length === maxLineas && palabras.length > 0) {
-    let ultima = lineas[maxLineas - 1];
-    while (ultima.length > 4 && fuente.widthOfTextAtSize(`${ultima}...`, tamano) > anchoMax) {
-      ultima = ultima.slice(0, -1);
-    }
-    if (lineas.join(' ').length < limpio.length) {
-      lineas[maxLineas - 1] = `${ultima.replace(/[.,;:\s]+$/, '')}...`;
-    }
+  if (lineas.length === maxLineas && palabras.length > 0 && lineas.join(' ').length < limpio.length) {
+    // Se corta entre palabras (nunca a media palabra) y se avisa con "...".
+    const quedan = lineas[maxLineas - 1].split(' ');
+    while (quedan.length > 1 && fuente.widthOfTextAtSize(`${quedan.join(' ')}...`, tamano) > anchoMax) quedan.pop();
+    lineas[maxLineas - 1] = `${quedan.join(' ').replace(/[.,;:\s]+$/, '').replace(/\s+(de|del|la|las|el|los|y|a|en|con|para|por|tu|tus|su|sus)$/i, '')}...`;
   }
   return lineas;
+}
+
+/** Un renglón que cabe: baja la letra hasta `tamMin` y, si aun así no cabe, corta entre palabras con "...". */
+function renglonQueCabe(texto: string, fuente: PDFFont, tamMax: number, tamMin: number, anchoMax: number): { texto: string; tam: number } {
+  const limpio = limpiarParaPdf(texto, fuente);
+  for (let tam = tamMax; tam >= tamMin; tam -= 0.25) {
+    if (fuente.widthOfTextAtSize(limpio, tam) <= anchoMax) return { texto: limpio, tam };
+  }
+  const palabras = limpio.split(' ');
+  while (palabras.length > 1) {
+    palabras.pop();
+    const t = `${palabras.join(' ').replace(/[.,;:]+$/, '')}...`;
+    if (fuente.widthOfTextAtSize(t, tamMin) <= anchoMax) return { texto: t, tam: tamMin };
+  }
+  // Una sola palabra larguísima: se encoge hasta que quepa.
+  const tam = Math.max(4, (tamMin * anchoMax) / Math.max(1, fuente.widthOfTextAtSize(limpio, tamMin)));
+  return { texto: limpio, tam };
 }
 
 function dibujarBloqueTexto(
@@ -287,12 +308,13 @@ async function construirPdfManual(
     color: hexAPdfColor(asegurarContraste(c.acento, fondoOscuro, 3.2)),
   });
 
-  const nombreLimpio = limpiarParaPdf(datos.nombre, fTitBold);
-  const tamNombre = nombreLimpio.length > 26 ? 20 : 25;
-  page.drawText(nombreLimpio, {
+  // El nombre completo, en un renglón que no choque con el ícono de la derecha (se encoge si es largo).
+  const icoSize = 52;
+  const nombreCabe = renglonQueCabe(datos.nombre, fTitBold, 25, 14, anchoUtil - icoSize - 24);
+  page.drawText(nombreCabe.texto, {
     x: M,
     y: H - 62,
-    size: tamNombre,
+    size: nombreCabe.tam,
     font: fTitBold,
     color: rgb(1, 1, 1),
   });
@@ -309,7 +331,6 @@ async function construirPdfManual(
   });
 
   // Mini ícono en cabecera derecha
-  const icoSize = 52;
   page.drawImage(imgIcono, {
     x: W - M - icoSize,
     y: H - altoCab + (altoCab - icoSize) / 2 - 2,
@@ -452,10 +473,11 @@ async function construirPdfManual(
       font: fCueBold,
       color: hexAPdfColor(fgChip),
     });
-    page.drawText(limpiarParaPdf(col.nombre.slice(0, 16), fCueBold), {
+    const nombreColor = renglonQueCabe(col.nombre, fCueBold, 8.5, 6.8, wCol - 14);
+    page.drawText(nombreColor.texto, {
       x: cx + 7,
       y: yCol + 38,
-      size: 8.5,
+      size: nombreColor.tam,
       font: fCueBold,
       color: hexAPdfColor('#1A1618'),
     });
@@ -759,12 +781,12 @@ async function construirVistaPreviaManualPng(
           'MANUAL DE MARCA · UNA PÁGINA',
         ),
         satoriDiv(
-          { fontFamily: datos.titulos, fontWeight: 700, fontSize: datos.nombre.length > 26 ? 40 : 48, color: '#FFFFFF', lineHeight: 1.08 },
-          datos.nombre.slice(0, 44),
+          { fontFamily: datos.titulos, fontWeight: 700, fontSize: datos.nombre.length > 34 ? 34 : datos.nombre.length > 24 ? 40 : 48, color: '#FFFFFF', lineHeight: 1.08 },
+          datos.nombre,
         ),
         satoriDiv(
           { fontFamily: datos.cuerpo, fontSize: 20, color: '#E8E4E6' },
-          datos.eslogan.slice(0, 72),
+          recortarPalabra(datos.eslogan, 80),
         ),
       ),
       satoriImg(uriIcono, 102, 102, { objectFit: 'contain' }),
@@ -862,7 +884,7 @@ async function construirVistaPreviaManualPng(
               ),
               satoriDiv(
                 { flexDirection: 'column', padding: 12, gap: 4 },
-                satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#1A1618' }, col.nombre.slice(0, 18)),
+                satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#1A1618', lineHeight: 1.2 }, recortarPalabra(col.nombre, 30)),
                 satoriDiv({ fontFamily: datos.cuerpo, fontSize: 13, color: '#665E61' }, col.rgbTxt),
                 satoriDiv({ fontFamily: datos.cuerpo, fontSize: 12, color: '#4F484B', lineHeight: 1.3 }, recortarPalabra(col.uso, 56)),
               ),
@@ -887,7 +909,7 @@ async function construirVistaPreviaManualPng(
               gap: 8,
             },
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, `TÍTULOS · ${datos.titulos}`),
-            satoriDiv({ fontFamily: datos.titulos, fontWeight: 700, fontSize: 30, color: '#1A1618', lineHeight: 1.15 }, datos.eslogan.slice(0, 56)),
+            satoriDiv({ fontFamily: datos.titulos, fontWeight: 700, fontSize: datos.eslogan.length > 40 ? 26 : 30, color: '#1A1618', lineHeight: 1.15 }, recortarPalabra(datos.eslogan, 64)),
             satoriDiv({ fontFamily: datos.titulos, fontSize: 16, color: '#665E61' }, 'Aa Bb Cc Dd Ee Ññ Áéíóú 0123456789'),
           ),
           satoriDiv(
@@ -901,7 +923,7 @@ async function construirVistaPreviaManualPng(
               gap: 8,
             },
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, `TEXTOS · ${datos.cuerpo}`),
-            satoriDiv({ fontFamily: datos.cuerpo, fontSize: 18, color: '#1A1618', lineHeight: 1.38 }, datos.descripcionCorta.slice(0, 125)),
+            satoriDiv({ fontFamily: datos.cuerpo, fontSize: datos.descripcionCorta.length > 110 ? 16 : 18, color: '#1A1618', lineHeight: 1.38 }, recortarPalabra(datos.descripcionCorta, 150)),
             satoriDiv({ fontFamily: datos.cuerpo, fontSize: 15, color: '#665E61' }, 'Aa Bb Cc Dd Ee Ññ Áéíóú · Lectura limpia en celular'),
           ),
         ),
@@ -923,10 +945,11 @@ async function construirVistaPreviaManualPng(
               gap: 10,
             },
             satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 14, color: acento }, 'CÓMO HABLA TU MARCA'),
-            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 17, color: '#1A1618', lineHeight: 1.35 }, `Tono: ${datos.tono.slice(0, 110)}`),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 17, color: '#1A1618', lineHeight: 1.35 }, `Tono: ${recortarPalabra(datos.tono, 110)}`),
             satoriDiv({ fontFamily: datos.cuerpo, fontSize: 15, color: '#3A3436', lineHeight: 1.4 }, recortarPalabra(datos.comoHabla, 190)),
-            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#166534' }, `Sí usar: ${datos.palabrasSi.map((p) => `"${p}"`).join(' · ')}`),
-            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#991B1B' }, `Mejor evitar: ${datos.palabrasNo.map((p) => `"${p}"`).join(' · ')}`),
+            // Cada palabra o frase entre comillas se queda junta (no se parte "con / cariño" entre renglones).
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#166534', lineHeight: 1.35 }, `Sí usar: ${datos.palabrasSi.map((p) => `"${juntas(p)}"`).join(' · ')}`),
+            satoriDiv({ fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, color: '#991B1B', lineHeight: 1.35 }, `Mejor evitar: ${datos.palabrasNo.map((p) => `"${juntas(p)}"`).join(' · ')}`),
           ),
           satoriDiv(
             {

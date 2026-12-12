@@ -6,7 +6,9 @@
  */
 import { imagen } from '../../ia/tipos';
 import { motorPlantillas } from '../../render';
-import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
+import { resolverFuenteCuerpo } from '../../render/fuentes';
+import { medirTexto } from '../../render/texto';
+import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import { avisoSinNombre, datoPropio, fichaGoogleConfirmada, giroDelNegocio, guardarMiniaturaMarca, kitParaMostrar, nombreNegocio, nombreReal, queHaceNegocio, slugificar, vozNegocio } from './apoyo';
 
 interface Pieza {
@@ -32,6 +34,16 @@ function opinionReal(ctx: ContextoConstruccion): { texto: string; autor: string 
   const r = buenas[0];
   if (!r?.texto) return null;
   return { texto: r.texto.trim(), autor: r.autor?.trim() || 'Cliente en Google' };
+}
+
+/**
+ * ¿Cabe completo en el renglón de arriba de "Preséntate"? Ese renglón va en mayúsculas, con letras espaciadas y en un
+ * solo renglón (en el cuadrado le quedan ~320 px junto a la foto); si no cabe, el motor lo corta con "…" (H-44).
+ * Se mide con la letra real de textos, a la medida más chica que usa el motor y con margen.
+ */
+export function cabeEnRenglonDeArriba(texto: string, kit: KitMarca): boolean {
+  const familia = resolverFuenteCuerpo(kit.tipografias.cuerpo).familia;
+  return medirTexto(texto.toUpperCase(), familia, 700, 19, 0.14) <= 290;
 }
 
 function canal(ctx: ContextoConstruccion): { llamada: string; paso: string } {
@@ -65,15 +77,23 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
 
   const pasos = [c.paso, empresas ? 'Cuéntanos de tu proyecto' : voz.invitacion.replace(/ y te cotizamos$/, ''), empresas ? 'Te mandamos tu cotización' : 'Te confirmamos los detalles'];
 
+  // "Preséntate": con nombre corto, "Somos <nombre>" arriba y el eslogan de título; con nombre largo, "Mucho gusto"
+  // arriba y el nombre completo de título (nunca "SOMOS PASTELERÍA DOÑA…" cortado, H-44).
+  // Un "qué vende" de dos o tres palabras sin ciudad ("Tamales ricos.") no dice nada bajo el eslogan: va la frase de oficio.
+  const loQueHace = queHace && (enCiudad || queHace.trim().split(/\s+/).length > 3) ? `${queHace}${enCiudad}.` : voz.oficio;
+  const presentacion: Pick<Pieza, 'etiqueta' | 'titulo' | 'texto'> = !real
+    ? { etiqueta: giro.clave !== 'general' && giro.etiqueta.length <= 18 ? giro.etiqueta : 'Mucho gusto', titulo: eslogan, texto: loQueHace }
+    : cabeEnRenglonDeArriba(`Somos ${real}`, ctx.kit)
+      ? { etiqueta: `Somos ${real}`, titulo: eslogan, texto: loQueHace }
+      : { etiqueta: 'Mucho gusto', titulo: `Somos ${real}`, texto: loQueHace };
+
   const piezas: Pieza[] = [
     {
       archivo: `plantilla-publicacion-1-presentacion-${slug}.png`,
       pie: 'Publicación 1 · Preséntate (1080×1080)',
       formato: 'cuadrado',
       plantilla: 'foto_marco',
-      etiqueta: real ? `Somos ${real}` : giro.clave !== 'general' && giro.etiqueta.length <= 18 ? giro.etiqueta : 'Mucho gusto',
-      titulo: eslogan,
-      texto: queHace ? `${queHace}${enCiudad}.` : voz.oficio,
+      ...presentacion,
       llamada: c.llamada,
       foto: arte0?.bytes ?? null,
       variante: 0,
@@ -104,13 +124,15 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
           variante: 0,
         }
       : {
+          // Sin opinión real, la frase es del propio negocio: firmada con su nombre (antes la firmaba el "oficio",
+          // "— Hacemos cada pastel…", y se leía como si lo hubiera dicho un cliente).
           archivo: `plantilla-publicacion-3-frase-${slug}.png`,
           pie: 'Publicación 3 · Tu frase (1080×1350)',
           formato: 'vertical',
           plantilla: 'cita',
-          etiqueta: real ?? 'Nuestra frase',
+          etiqueta: 'Así somos',
           titulo: eslogan,
-          texto: voz.oficio,
+          texto: nombre,
           llamada: '',
           foto: null,
           variante: 0,
@@ -122,7 +144,8 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
       plantilla: 'promocion',
       etiqueta: 'Nueva imagen',
       titulo: '¡Estrenamos imagen!',
-      texto: `${real ? `${real} de siempre` : 'El negocio de siempre'}, con nueva cara. ${voz.invitacion}.`,
+      // "Los de siempre" vale para cualquier nombre y giro (antes: "Pastelería Doña Lupita de Puebla de siempre").
+      texto: `Somos los de siempre, con nueva cara. ${voz.invitacion}.`,
       llamada: c.llamada,
       foto: arte1?.bytes ?? null,
       variante: 1,

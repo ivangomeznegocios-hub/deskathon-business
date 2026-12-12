@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilaNegocio } from '../tipos';
-import { avisoTrato, ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, normalizarWhatsapp, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
+import { CLAVES_PENDIENTES, avisoTrato, esRelleno, ciudadDeFrase, claveDePeticion, decisionesPorReglas, esParaDespues, interpretar, noEntiende, normalizarWhatsapp, revisarDecisiones, revisarTexto, temaParaAsesor, tratoConNombreDelNegocio } from './reglas';
 
 describe('reglas de la plática', () => {
   it('lee la ciudad de la frase solo si es una conocida', () => {
@@ -80,5 +80,57 @@ describe('reglas de la plática', () => {
     expect(t('¡Lupita, qué gusto!', 'Lupita')).toBeNull();
     expect(t('¡Hola!', null)).toBeNull();
     expect(avisoTrato('Lupita')).toContain('no su nombre');
+  });
+});
+
+describe('B3 · "No entiendo" no es una respuesta', () => {
+  it('en ninguna pregunta se guarda como dato (ni como giro, ni como "no tengo")', () => {
+    for (const clave of CLAVES_PENDIENTES) {
+      for (const t of ['No entiendo', '¿Qué es eso?', 'No me queda claro', '¿Mande?', '¿Cómo?', 'No sé qué es eso', '¿A qué te refieres?']) {
+        expect(interpretar(clave, null, t), `${clave}: ${t}`).toBeNull();
+      }
+    }
+    // Las respuestas de verdad se siguen guardando.
+    expect(interpretar('ciudad', null, 'Cómo no, en Puebla')).toEqual({ negocio: { ciudad: 'Puebla' } });
+    expect(interpretar('marca_registrada', null, 'No sé')).toEqual({ perfil: { marcaRegistrada: 'no_se' } });
+    expect(interpretar('whatsapp', null, 'No tengo whatsapp')).toEqual({ perfil: { notas: { omitido_whatsapp: 'no_tiene' } } });
+    // Solo cuenta si empieza así: una respuesta mezclada no se toma como "no entendió".
+    expect(noEntiende('Pues no entiendo')).toBe(true);
+    expect(noEntiende('Vendo ropa, no entiendo mucho de redes')).toBe(false);
+    expect(noEntiende('Qué te digo, vendo pasteles')).toBe(false);
+  });
+});
+
+describe('B3 · relleno en preguntas abiertas', () => {
+  it('"Sí", "Claro", "Buenas tardes" o "jaja" no son su nombre, su giro ni su ciudad', () => {
+    for (const clave of ['nombre', 'giro', 'ciudad', 'donde_atiende'] as const) {
+      for (const t of ['Sí', 'Claro', 'Bueno', 'Buenas tardes', 'Ok gracias', 'Ajá', 'jaja', '👍', 'Sí claro']) {
+        expect(interpretar(clave, null, t), `${clave}: ${t}`).toBeNull();
+      }
+    }
+    // En las de sí o no, "Sí" o "Claro" sí son respuesta.
+    expect(interpretar('marca_registrada', null, 'Claro')).toEqual({ perfil: { marcaRegistrada: 'si' } });
+    expect(interpretar('pagina', null, 'Sí')).toEqual({ perfil: { notas: { pagina: 'si' } } });
+    // Y una respuesta de verdad que empieza con relleno se lee normal.
+    expect(interpretar('ciudad', null, 'Sí, en Puebla')).toEqual({ negocio: { ciudad: 'Puebla' } });
+    expect(esRelleno('Buenas tardes')).toBe(true);
+    expect(esRelleno('Bueno Bonito')).toBe(false);
+  });
+});
+
+describe('B3 · el llamado no promete nombres', () => {
+  it('el equipo no propone nombres: un motivo que lo prometa se regresa a la IA', () => {
+    const negocio = { id: 'n', nombre: null, whatsapp: '522221234567', perfil: {} } as unknown as FilaNegocio;
+    const con = (marca: string) => [
+      { hormiga: 'marca' as const, activar: true, motivo: marca },
+      { hormiga: 'redes' as const, activar: true, motivo: 'Instagram y Facebook para tus pasteles.' },
+      { hormiga: 'visibilidad' as const, activar: true, motivo: 'Tu ficha de Google para que te encuentren.' },
+      { hormiga: 'infraestructura' as const, activar: true, motivo: 'Tu página con cotizador y WhatsApp.' },
+      { hormiga: 'publicidad' as const, activar: false, motivo: 'Primero los cimientos.' },
+    ];
+    expect(revisarDecisiones(con('Todavía no tiene nombre ni logo: te ayudamos a elegir un nombre y armar tu logo.'), negocio, [])).toContain('no propone nombres');
+    expect(revisarDecisiones(con('Te proponemos nombres y tu logo.'), negocio, [])).toContain('no propone nombres');
+    expect(revisarDecisiones(con('Revisamos que tu nombre no choque con marcas conocidas y armamos tu logo.'), negocio, [])).toBeNull();
+    expect(revisarDecisiones(con('Cuando tengas nombre, va en tu logo y tu página; mientras, tus colores.'), negocio, [])).toBeNull();
   });
 });

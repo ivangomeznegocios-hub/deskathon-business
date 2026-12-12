@@ -560,14 +560,11 @@ export interface DatosUbicacion {
 
 export type ProblemaUbicacion = 'lugar' | 'direccion' | 'visita' | 'telefono' | 'horario';
 
-const PATRON_DIRECCION = [
-  /\b(?:Calle|Av\.|Avenida|Blvd\.?|Boulevard|Calz\.|Calzada|Carretera|Col\.|Colonia|Fracc\.|Fraccionamiento|Privada|Priv\.|Cerrada|Circuito|Prolongación|Prol\.|Andador|Callejón)\s+[A-ZÁÉÍÓÚÑ0-9]/,
-  /#\s?\d+/,
-  /\bC\.\s?P\.?\s?\d{5}\b/i,
-  /\bC\.\s?\d{1,3}\b/,
-  /\b(?:esquina con|esq\.)\s+[A-ZÁÉÍÓÚÑ]/i,
-  /\bentre (?:las )?calles\b/i,
-];
+const CALLE_CON_MAYUSCULA = /\b(?:Calle|Av\.|Avenida|Blvd\.?|Boulevard|Calz\.|Calzada|Carretera|Col\.|Colonia|Fracc\.|Fraccionamiento|Privada|Priv\.|Cerrada|Circuito|Prolongación|Prol\.|Andador|Callejón)\s+[A-ZÁÉÍÓÚÑ0-9]/;
+const CODIGO_POSTAL = /\bC\.\s?P\.?\s?\d{5}\b/i;
+const CALLE_ABREVIADA = /\bC\.\s?\d{1,3}\b/;
+const ESQUINA = /\b(?:esquina con|esq\.)\s+[A-ZÁÉÍÓÚÑ]/i;
+const PATRON_DIRECCION = [CALLE_CON_MAYUSCULA, /#\s?\d+/, CODIGO_POSTAL, CALLE_ABREVIADA, ESQUINA, /\bentre (?:las )?calles\b/i];
 const PATRON_VISITA = /\b(visitanos|visitenos|ven a vernos|ven a visitarnos|ven a conocernos|pasa a vernos|te esperamos en)\b/;
 const PATRON_HORARIO = [
   /\b\d{1,2}(?::\d{2})?\s?(?:am|pm|hrs?|horas)\b/,
@@ -654,6 +651,83 @@ export function sinOracionesConProblema(texto: string | null | undefined, d: Dat
     .replace(/\s+/g, ' ')
     .trim();
   return quedan.length >= 3 ? quedan : null;
+}
+
+/* ═══════════════════════════ Datos que el dueño escribió en su comentario ═══════════════════════════ */
+
+export type DatoDelComentario = 'direccion' | 'whatsapp' | 'telefono' | 'horario';
+
+const PIDE_QUITAR = /\b(quita|quitar|quitale|quitalo|quitala|quitalos|borra|borrar|borrale|elimina|eliminar|oculta|ocultar|no pongas|no pongan|no aparezca|no salga)\b/;
+/** En un comentario escrito de prisa ("estamos en calle reforma 10"): palabra de calle y un número cerca. */
+const CALLE_EN_MINUSCULAS = /\b(?:calle|av|avenida|blvd|boulevard|bulevar|calz|calzada|carretera|col|colonia|fracc|fraccionamiento|prolongacion|prol|callejon) [a-z0-9 ]{0,30}?\d/;
+const DIRECCION_EN_COMENTARIO = [CALLE_CON_MAYUSCULA, CODIGO_POSTAL, CALLE_ABREVIADA, ESQUINA];
+const HORA_DE_RELOJ = [
+  /\b\d{1,2}:\d{2}\b/,
+  /\b\d{1,2}\s?(?:am|pm)\b/,
+  /\b(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?) (?:a|al|y) (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)\b/,
+];
+
+/** Hasta 28 letras desde donde empieza, sin cortar palabras ni pasar de la coma: "av reforma 10 col centro". */
+function fragmentoDesde(texto: string, inicio: number): string {
+  const resto = (texto.slice(inicio, inicio + 28).split(/[,;\n]/)[0] ?? '').trim();
+  return resto.length >= 28 ? resto.replace(/\s+\S*$/, '') : resto;
+}
+
+/**
+ * Datos de ubicación o contacto que el dueño escribió en su comentario de «Hazlo de nuevo» ("pon que estamos
+ * en Av. Reforma 10", "abrimos de 9:00 a 19:00") y que todavía no están guardados en sus datos. La página solo
+ * usa datos guardados (al volver a dibujarse quitaría los demás), así que se le pide confirmarlos en el chat,
+ * donde se guardan. Lo que ya escribió en esa plática no cuenta: ahí ya lo tienen. Si pide quitar algo, tampoco.
+ */
+export function datosDelComentarioSinGuardar(
+  comentario: string | null | undefined,
+  d: DatosUbicacion,
+  platica: readonly string[] = [],
+): DatoDelComentario[] {
+  const texto = (comentario ?? '').trim();
+  if (!texto) return [];
+  const enPlatica = ` ${normalizarLugar(platica.join(' \n '))} `;
+  const digitosPlatica = platica.map((x) => x.replace(/\D/g, ''));
+  const yaLoDijo = (fragmento: string) => {
+    const f = normalizarLugar(fragmento);
+    return f.length >= 4 && enPlatica.includes(` ${f} `);
+  };
+  const confirmados = d.telefonos.map(diezDigitos).filter((x): x is string => Boolean(x));
+  const calle = normalizarLugar(d.direccion?.split(/[,;\n]/)[0] ?? '');
+  const horario = d.horario.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  const faltan = new Set<DatoDelComentario>();
+  for (const o of oraciones(texto)) {
+    const n = normalizarLugar(o);
+    if (PIDE_QUITAR.test(n)) continue;
+
+    const conMayuscula = DIRECCION_EN_COMENTARIO.map((p) => p.exec(o)).find((m): m is RegExpExecArray => Boolean(m));
+    const enMinusculas = conMayuscula ? null : CALLE_EN_MINUSCULAS.exec(n);
+    if (conMayuscula || enMinusculas) {
+      const fragmento = conMayuscula ? fragmentoDesde(o, conMayuscula.index) : fragmentoDesde(n, enMinusculas!.index);
+      if (!(calle && n.includes(calle)) && !yaLoDijo(fragmento)) faltan.add('direccion');
+    }
+
+    for (const m of o.matchAll(/\+?\d[\d\s().-]{6,}\d/g)) {
+      const digitos = m[0].replace(/\D/g, '');
+      if (digitos.length < 8 || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(m[0].trim())) continue; // "20-12-2026" es una fecha
+      const ultimos = digitos.slice(-8);
+      if (confirmados.some((c) => c.endsWith(ultimos)) || digitosPlatica.some((x) => x.includes(ultimos))) continue;
+      faltan.add(/whats|\bwa\b|wasap|guasap/.test(n) ? 'whatsapp' : 'telefono');
+    }
+
+    const conHoras = o.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\./g, '');
+    for (const p of HORA_DE_RELOJ) {
+      const m = p.exec(conHoras);
+      if (!m) continue;
+      const numeros = m[0].match(/\d+/g) ?? [];
+      // Con horario guardado solo cuentan horas distintas ("Lun a Sáb" y "lunes a sábado" son lo mismo).
+      const distinto = horario.trim() ? numeros.some((x) => !horario.includes(x)) : true;
+      if (distinto && !yaLoDijo(m[0])) faltan.add('horario');
+      break;
+    }
+  }
+  return [...faltan];
 }
 
 /* ═══════════════════════════ Al volver a dibujar una página guardada ═══════════════════════════ */

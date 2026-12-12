@@ -30,7 +30,7 @@ import {
   urlWhatsapp,
   validarUrl,
 } from './seguridad';
-import { faviconDe, limpiarCiudad } from './textos';
+import { faviconDe, limpiarCiudad, usuarioVisible } from './textos';
 import { sanearUbicacionLanding } from './ubicacion';
 
 export interface OpcionesDibujoLanding {
@@ -338,7 +338,7 @@ export function dibujarLanding(
       </nav>
       ${
         urlWaGeneral
-          ? `<a class="btn btn-wa btn-chico encabezado-cta" href="${escaparAtributo(urlWaGeneral)}" target="_blank" rel="noopener noreferrer">${icono('whatsapp', 18)}<span>WhatsApp</span></a>`
+          ? `<a class="btn btn-wa btn-chico encabezado-cta" href="${escaparAtributo(urlWaGeneral)}" target="_blank" rel="noopener noreferrer" aria-label="Escribir por WhatsApp">${icono('whatsapp', 18)}<span>WhatsApp</span></a>`
           : mostrarCotizador
             ? `<a class="btn btn-primario btn-chico encabezado-cta" href="#cotizador">Cotizar</a>`
             : ''
@@ -708,7 +708,7 @@ export function dibujarLanding(
           ${redes
             .map(
               (r) =>
-                `<a class="red" href="${escaparAtributo(r.href)}" target="_blank" rel="noopener noreferrer">${icono(iconoDeRed(r.tipo), 18)}<span>${escaparHtml(r.nombre)}${r.usuario ? ` <span class="red-usuario">@${escaparHtml(r.usuario.replace(/^@/, ''))}</span>` : ''}</span></a>`,
+                `<a class="red" href="${escaparAtributo(r.href)}" target="_blank" rel="noopener noreferrer">${icono(iconoDeRed(r.tipo), 18)}<span>${escaparHtml(r.nombre)}${usuarioVisible(r.usuario) ? ` <span class="red-usuario">@${escaparHtml(usuarioVisible(r.usuario) as string)}</span>` : ''}</span></a>`,
             )
             .join('')}
         </div>`
@@ -951,7 +951,7 @@ ${
 
 /* Foto real en el héroe */
 .visual-foto{margin:0;border-radius:var(--r);overflow:hidden;box-shadow:0 24px 48px ${hexARgba(c.texto, 0.18)};max-width:460px;margin:0 auto}
-.visual-foto img{width:100%;aspect-ratio:4/4.4;object-fit:cover}
+.visual-foto img{width:100%;aspect-ratio:4/4.4;object-fit:cover;background:var(--tinte);color:transparent}
 .visual-foto--arco{border-radius:999px 999px var(--r) var(--r)}
 
 /* Secciones */
@@ -997,7 +997,7 @@ ${
 /* Galería */
 .galeria{display:grid;grid-template-columns:repeat(2, minmax(0,1fr));gap:10px}
 .galeria figure{margin:0;border-radius:calc(var(--r) - 4px);overflow:hidden;background:var(--tinte)}
-.galeria img{width:100%;aspect-ratio:1/1;object-fit:cover}
+.galeria img{width:100%;aspect-ratio:1/1;object-fit:cover;color:transparent}
 
 /* Cotizador */
 .seccion--cotizador{background:linear-gradient(180deg, var(--fondo) 0%, var(--tinte) 100%)}
@@ -1144,10 +1144,13 @@ ${
   .barra-movil{display:none}
   .galeria{grid-template-columns:repeat(4, minmax(0,1fr))}
 }
-@media (max-width: 380px){
-  .contenedor{padding:0 16px}
+/* En celular el botón de WhatsApp de arriba va solo con su ícono: así cabe el nombre completo ("Norte Consultores"). */
+@media (max-width: 480px){
   .encabezado-cta.btn-wa span{display:none}
   .encabezado-cta.btn-wa{width:44px;padding:0}
+}
+@media (max-width: 380px){
+  .contenedor{padding:0 16px}
   .encabezado-cta{padding:0 14px}
 }
 @media (prefers-reduced-motion: reduce){

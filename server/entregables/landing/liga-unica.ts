@@ -12,6 +12,7 @@ import {
   type LigaUnicaIA,
 } from './esquema';
 import { icono, iconoDeRed, kitParaPagina, paletaPagina } from './estilo';
+import { avisoDatosDelComentario, comentarioDelDueno, preguntaDatosDelComentario, sinPreguntasRepetidas } from './preguntas';
 import { generarMiniaturaLiga, generarQrPng } from './recursos-visuales';
 import {
   escaparAtributo,
@@ -25,8 +26,8 @@ import {
   urlWhatsapp,
   validarUrl,
 } from './seguridad';
-import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, pareceInventado, queVendeComoNombre, tituloCorto, usuarioDeEnlace } from './textos';
-import { datoDelPerfil, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle } from './ubicacion';
+import { aNosotros, avisoDelComentario, capitalizar, faviconDe, limpiarCiudad, limpiarFrase, nombreDePaginaEnEnlace, pareceInventado, queVendeComoNombre, tituloCorto, usuarioDeEnlace, usuarioVisible } from './textos';
+import { datoDelPerfil, datosDelComentarioSinGuardar, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle } from './ubicacion';
 
 export interface OpcionesDibujoLiga {
   borrador?: boolean;
@@ -143,8 +144,12 @@ export function dibujarLigaUnica(
         return lista;
       })()
     : contenido.enlaces;
+  // Una liga guardada con "@people" (o "@profile.php") se corrige sola: el nombre de la página o nada.
+  const sinUsuarioFalso = (e: EnlaceLigaUnica): EnlaceLigaUnica =>
+    e.descripcion?.startsWith('@') && !usuarioVisible(e.descripcion) ? { ...e, descripcion: nombreDePaginaEnEnlace(e.url) } : e;
   const enlacesValidos = enlacesGuardados
     .filter((e) => e.tipo !== 'google_maps' || revisarDireccion(e.descripcion, ciudadDueno).coincide !== 'no')
+    .map(sinUsuarioFalso)
     .map((e) => ({ ...e, urlSegura: e.url.startsWith('/') ? propia(e.url) : validarUrl(e.url) }))
     .filter((e): e is EnlaceLigaUnica & { urlSegura: string } => Boolean(e.urlSegura));
 
@@ -349,6 +354,14 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     });
   }
 
+  // Dirección y ficha confirmadas (de una ficha ajena no se usa nada).
+  const revisada = revisarFichaGoogle({ negocio: ctx.negocio, activos: ctx.activos, lecturas: ctx.lecturas, hilo: ctx.hilo });
+  const ficha = revisada.ficha;
+  const perfil = ctx.negocio.perfil;
+  const direccionPerfil = datoDelPerfil('direccion', perfil.direccion, revisada, ctx.lecturas);
+  const direccionCandidata = direccionPerfil || ficha?.direccion?.trim() || null;
+  const direccion = direccionCandidata && revisarDireccion(direccionCandidata, ctx.negocio.ciudad).coincide !== 'no' ? direccionCandidata : null;
+
   const tiposVistos = new Set<string>();
   for (const a of ctx.activos) {
     if (a.confirmado !== 'si' || a.tipo === 'whatsapp') continue;
@@ -356,25 +369,26 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     // Una sola entrada por red social (dos páginas de Facebook confirmadas confunden al cliente).
     const esRed = !['sitio', 'otro', 'marketplace', 'google_maps'].includes(a.tipo);
     if (esRed && tiposVistos.has(a.tipo)) continue;
-    const lectura = ctx.lecturas[a.tipo] as { url?: string | null; usuario?: string | null } | undefined;
+    const lectura = ctx.lecturas[a.tipo] as { url?: string | null; usuario?: string | null; nombre?: string | null } | undefined;
     const usuario = esRed ? usuarioDeEnlace(a.url, lectura) : null;
     const antes = enlaces.length;
     agregar({
       etiqueta: ETIQUETA_TIPO[tipoMapeado] ?? a.titulo ?? 'Enlace',
-      descripcion: usuario ? `@${usuario}` : a.titulo ?? null,
+      // Sin usuario de verdad ("facebook.com/people/Dulce-Lupita/…"), el nombre de la página; nunca "@people".
+      // Su enlace de Maps lleva la dirección confirmada (no el título del enlace).
+      descripcion:
+        a.tipo === 'google_maps'
+          ? direccion || 'Ver ubicación y reseñas'
+          : usuario
+            ? `@${usuario}`
+            : (esRed ? nombreDePaginaEnEnlace(a.url, lectura) : null) ?? a.titulo ?? null,
       url: a.url,
       tipo: tipoMapeado,
     });
     if (esRed && enlaces.length > antes) tiposVistos.add(a.tipo);
   }
 
-  // Google Maps solo si la ficha es suya (un nombre parecido no basta) y su dirección no contradice su ciudad.
-  const revisada = revisarFichaGoogle({ negocio: ctx.negocio, activos: ctx.activos, lecturas: ctx.lecturas, hilo: ctx.hilo });
-  const ficha = revisada.ficha;
-  const perfil = ctx.negocio.perfil;
-  const direccionPerfil = datoDelPerfil('direccion', perfil.direccion, revisada, ctx.lecturas);
-  const direccionCandidata = direccionPerfil || ficha?.direccion?.trim() || null;
-  const direccion = direccionCandidata && revisarDireccion(direccionCandidata, ctx.negocio.ciudad).coincide !== 'no' ? direccionCandidata : null;
+  // Google Maps de la ficha solo si es suya (un nombre parecido no basta) y su dirección no contradice su ciudad.
   if (ficha?.url && (direccion || !direccionCandidata)) {
     agregar({
       etiqueta: 'Cómo llegar (Google Maps)',
@@ -451,6 +465,20 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
   }
   const avisoComentario = avisoDelComentario(ctx.instruccion, textosReescritos);
   if (avisoComentario) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoComentario });
+  // Su WhatsApp, teléfono o dirección que escribió en el comentario y no están guardados: se le dice, no se ignora.
+  const pendientes = (() => {
+    try {
+      const platica = ctx.hilo.filter((m) => m.autor === 'dueno').map((m) => m.texto);
+      return datosDelComentarioSinGuardar(comentarioDelDueno(ctx.instruccion), { ciudad: ctx.negocio.ciudad, direccion, telefonos: [whatsapp, tel], horario: [] }, platica).filter(
+        (t) => t !== 'horario',
+      );
+    } catch {
+      return [];
+    }
+  })();
+  const avisoPendientes = avisoDatosDelComentario(pendientes, 'tu liga');
+  if (avisoPendientes) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoPendientes });
+  const preguntaPendientes = preguntaDatosDelComentario(pendientes, 'tu liga');
   if (archivoQr) {
     vista.push({
       tipo: 'qr',
@@ -470,14 +498,20 @@ export const construirLigaUnica: Constructora = async (ctx: ContextoConstruccion
     archivos,
     miniatura,
     salidas: { descargar: true, conectar: 'publicar' },
-    preguntas:
-      n < 2
-        ? [
-            {
-              texto: '¿Tienes alguna otra red social o número de WhatsApp que quieras sumar a tu liga única?',
-              botones: [{ valor: 'despues', texto: 'Así está bien por ahora' }],
-            },
-          ]
-        : [],
+    // Sin insistir: si ya se le preguntó en esta plática, no se repite al rehacerla.
+    preguntas: [
+      ...(preguntaPendientes ? sinPreguntasRepetidas([preguntaPendientes], ctx.hilo, { porDatoPedido: false }) : []),
+      ...sinPreguntasRepetidas(
+        n < 2 && !preguntaPendientes
+          ? [
+              {
+                texto: '¿Tienes alguna otra red social o número de WhatsApp que quieras sumar a tu liga única?',
+                botones: [{ valor: 'despues', texto: 'Así está bien por ahora' }],
+              },
+            ]
+          : [],
+        ctx.hilo,
+      ),
+    ],
   };
 };

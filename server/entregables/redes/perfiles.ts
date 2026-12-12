@@ -18,7 +18,7 @@ import {
   urlPrincipalNegocio,
 } from './comun';
 import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca } from './imagenes';
-import { categoriaGoogleSugerida, datosBase, invitacionCorta, normalizar, ofertaBreve, telefonoDelDueno } from './negocio';
+import { categoriaGoogleSugerida, datosBase, invitacionCorta, normalizar, ofertaBreve, telefonoDelDueno, yaDiceConQuien } from './negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from './seguro';
 
 const EsquemaPerfiles = z.object({
@@ -124,7 +124,8 @@ function construirSimulado(ctx: ContextoConstruccion): DatoPerfiles {
         biografia = [
           `${queHaces}.`,
           productos.length ? `Hacemos ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : '',
-          base.esEmpresas ? `Trabajamos con ${base.vocab.publico}.` : '',
+          // "Maquila de playeras para marcas" ya dice con quién trabaja: no se repite "Trabajamos con marcas y empresas".
+          base.esEmpresas && !yaDiceConQuien(queHaces, base.vocab.publico) ? `Trabajamos con ${base.vocab.publico}.` : '',
           eslogan ? `${eslogan}.` : '',
           `${base.contacto.llamada}.`,
         ]

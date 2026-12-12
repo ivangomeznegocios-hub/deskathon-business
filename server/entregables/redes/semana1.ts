@@ -217,9 +217,10 @@ function respaldoSemana1(ctx: ContextoConstruccion, base: DatosBase, plan: Ranur
     a_pedido: { titulo: 'Haz tu pedido con tiempo', etiqueta: 'Pedidos', apoyo: 'Cuéntanos tu idea y para cuándo la necesitas.' },
     tienda: { titulo: 'Pregunta por lo que buscas', etiqueta: 'Te esperamos', apoyo: 'Te decimos si lo tenemos y cómo te lo llevas.' },
     empresas: produccion
-      ? { titulo: 'Cotiza tu próximo pedido', etiqueta: 'Cotiza', apoyo: 'Mándanos cantidad, diseño y fecha de entrega.' }
+      ? { titulo: 'Cotiza tu próximo pedido', etiqueta: 'Cotiza', apoyo: 'Dinos cantidad, diseño y fecha de entrega.' }
       : { titulo: 'Cotiza tu proyecto', etiqueta: 'Cotiza', apoyo: 'Cuéntanos qué necesita tu empresa.' },
-    general: { titulo: 'Escríbenos hoy', etiqueta: 'Contacto', apoyo: 'Cuéntanos qué necesitas.' },
+    // Ni el título ni el apoyo empiezan como la línea de contacto ("Escríbenos…", "Mándanos…"): no se repite el verbo.
+    general: { titulo: 'Estamos para ayudarte', etiqueta: 'Contacto', apoyo: 'Cuéntanos qué necesitas.' },
   };
   const inv = invitacion[base.arquetipo] ?? invitacion.general;
 

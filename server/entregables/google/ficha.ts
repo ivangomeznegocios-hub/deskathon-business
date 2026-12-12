@@ -18,7 +18,7 @@ import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '
 import { REGLAS_COMUNES_F, construirResumenDatos, guardarArchivoTexto, truncar, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
 import { describirFichaParecida, enlacesMapsDelDueno, fichaSinConfirmar, yaSePidioLaFicha } from '../redes/fichaPropia';
-import { type DatosBase, categoriaGoogleSugerida, datosBase, normalizar, telefonoDelDueno, telefonosLeidos } from '../redes/negocio';
+import { type DatosBase, categoriaGoogleSugerida, datosBase, normalizar, telefonoDelDueno, telefonosLeidos, yaDiceConQuien } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto } from '../redes/seguro';
 
 const EsquemaFichaGoogle = z.object({
@@ -39,7 +39,7 @@ function descripcionPorCodigo(ctx: ContextoConstruccion, base: DatosBase): strin
   const partes = [
     base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.` : `${base.ofertaTitulo}${base.enCiudad}: a eso nos dedicamos.`,
     productos.length > 1 ? `Entre lo que hacemos: ${unirListaEs(productos)}.` : '',
-    base.esEmpresas ? `Trabajamos con ${base.vocab.publico}.` : '',
+    base.esEmpresas && !yaDiceConQuien(base.oferta, base.vocab.publico) ? `Trabajamos con ${base.vocab.publico}.` : '',
     base.eslogan ? `${base.eslogan.replace(/\.+$/, '')}.` : '',
     ctx.negocio.whatsapp ? 'Escríbenos por WhatsApp para pedir informes o cotizar.' : 'Mándanos mensaje para pedir informes o cotizar.',
   ];

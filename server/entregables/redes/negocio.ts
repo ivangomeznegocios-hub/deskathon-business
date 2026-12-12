@@ -458,6 +458,12 @@ export function datosBase(ctx: ContextoConstruccion): DatosBase {
  * La oferta en versión corta para títulos, cortada en un punto natural ("Pasteles de boda y de eventos
  * hechos a la medida" → "Pasteles de boda y de eventos"), nunca con "…" a media frase si se puede evitar.
  */
+/** ¿Lo que hace ya dice con quién trabaja? ("Maquila de playeras para marcas" ya nombra a las marcas). */
+export function yaDiceConQuien(queHace: string, publico: string): boolean {
+  const dice = normalizar(queHace).split(/[^a-z0-9]+/);
+  return normalizar(publico).split(/[^a-z0-9]+/).some((p) => p.length > 3 && dice.includes(p));
+}
+
 export function ofertaBreve(base: DatosBase, max: number): string {
   return cortarNatural(base.ofertaTitulo, max);
 }

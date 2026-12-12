@@ -424,6 +424,8 @@ export function haceCuantoTiempo(dias: number): string {
   const anios = dias / 365.25;
   if (anios >= 1) {
     const enteros = Math.floor(anios);
+    // H-33: 3.96 años es "casi 4 años", no "más de 3 años y medio".
+    if (anios - enteros >= 0.85) return `casi ${enteros + 1} años`;
     const medio = anios - enteros >= 0.5;
     if (enteros === 1) return medio ? 'más de año y medio' : 'más de un año';
     return `más de ${enteros} años${medio ? ' y medio' : ''}`;

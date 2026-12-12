@@ -1,5 +1,5 @@
 # Carril E · avance
-Actualizado: 15:31
+Actualizado: 22:10 (E3)
 
 ## Ya funciona
 
@@ -206,3 +206,60 @@ La Inspectora (carril B) es lo que más pesa en tiempo y costo, no Marca.
 - (20:45) Al rehacer, todo lo que viene después de "Correcciones de la revisión de calidad" en la instrucción se toma
   como notas de calidad, no como pedido del dueño (ese texto lo arma `server/orquesta/index.ts`). Si cambia, avísenme.
 - (20:45) Manual sin nombre del negocio: `contenido: null` y sin archivos (espera al logo, que es quien pide el nombre).
+
+---
+
+# E3 (noche)
+Actualizado: 22:10 · Todo compila (`tipos:carril` limpio) y las pruebas de mis carpetas están en verde (39: 21 de Marca y
+18 del motor; se corren archivo por archivo porque la máquina anda con ~1 GB libre). A medias: nada.
+
+## Ya funciona (antes → después)
+- **H-38.** Antes: un negocio sin logo ni página recibía "Tu color de siempre · El color que tus clientes ya reconocen",
+  "el tu color, profundo" y en el manual "Tu color de siempr". Causa: `coloresDetectados` contaba como "suyos" los colores
+  de `perfil.marca` con origen `propuesta` (la columna guarda ahí lo que devuelve cualquier constructora de Marca).
+  Después: solo cuentan los colores leídos de SU página confirmada (activo `sitio` con `confirmado: 'si'`) y una marca
+  con origen `detectada`. Si sí hay color propio: "Tu color actual · El que ya usa tu página: lo conservamos" + "Tono
+  profundo", y el porqué lo dice tal cual. A la IA se le dice "Colores actuales: NINGUNO leído" y se descartan nombres o
+  usos que afirmen "de siempre", "ya reconocen"… (`apoyo.ts`, `paleta.ts`).
+- **Manual sin cortes a media palabra.** Nombre del negocio, nombres de color, eslogan, tono y descripción se miden
+  (PDF: se encoge hasta que cabe y, si no, corta entre palabras con "..."; vista PNG: sin `slice`). Las palabras de la
+  voz ("con cariño") ya no se parten entre renglones (`manual.ts`).
+- **H-44.** "Preséntate": si "Somos <nombre>" no cabe completo en el renglón de arriba (medido con la letra real), sale
+  "MUCHO GUSTO" arriba y "Somos <nombre completo>" de título (`plantillasMarca.ts`, `cabeEnRenglonDeArriba`).
+- **H-39.** Sello: el nombre en arco nunca pasa de 158° (las estrellitas van a 90°); nombre largo → se reparte entre el
+  arco de arriba y el de abajo, sin dejar "DE" suelto; la línea de base de arriba bajó a r=212 para que los acentos de las
+  mayúsculas no toquen el anillo. La línea de apoyo ya no repite el giro (ni la ciudad) que el nombre ya dice
+  (`dibujoLogo.ts`, `logo.ts`: `nombreYaDice`, `sinRepetirNombre`, también al dibujar un logo ya elegido).
+- **H-07 y H-22**: comprobados, siguen bien.
+- **Detalles vistos en el repaso**: la publicación 3 sin opinión real ahora es "ASÍ SOMOS" + eslogan firmado con el nombre
+  (antes la firmaba "— Hacemos cada pastel…", como si fuera un cliente); la historia de estreno dice "Somos los de siempre,
+  con nueva cara"; el emblema ya no separa "Doña / Lupita" al partir el nombre; el color de texto ya no dice "Textos
+  claros" (sonaba a "letras claras"): "Letras de tus textos: se leen fácil".
+- **Motor (D y F lo usan; mismas firmas):** el botón prefiere un solo renglón (letra hasta 78 %) antes de partirse en dos;
+  cuando un texto no cabe, se recorta quitando palabras completas y sin dejar "de", "y" o "para" colgando antes del "…".
+- **Giros mal reconocidos (22:05).** Antes: "Consultoría para empresas" salía como **salud** (eslogan "Tu salud, en buenas
+  manos", "Agenda tu cita", "cura garantizada" en las palabras a evitar), porque el patrón de salud tenía `consultori`;
+  "Despacho contable" y "Espacio de coworking" salían como **estética** (`spa` dentro de "de**spa**cho"/"e**spa**cio");
+  "Vacunas para perros" como estética (`unas`); "Medición de terrenos" como salud; "Clínica de celulares" como salud;
+  "Seguros de auto" como mecánica; "Estética canina" y "Alimento para mascotas" sin mascotas; "Pizzería" y
+  "Tortillería" sin giro; "Ferretería Ramón" como florería (`ramo`); "encanto" como música; un color "#3D5A80" como
+  tecnología. Después: patrones con límites de palabra y una lista corta de frases compuestas que deciden antes que la
+  tabla (`FRASES_QUE_DECIDEN` en `server/render/giros.ts`). Probado con 136 giros de ejemplo (`tmp/E3/cruces*.ts`); quedan
+  3 dudosos a propósito ("Huaraches artesanales" → antojitos, "Hotel boutique" → ropa, "Agencia de viajes" → consultoría).
+  Solo Marca y el motor usan esta tabla (la Gerenta tiene su propio `giroDeFrase`).
+- **H-38 también en el logo.** La propuesta A decía "Respeta tus colores de siempre" a cualquier negocio con la cámara del
+  logo en amarillo, aunque nadie hubiera leído sus colores. Ahora solo dice "Conserva los colores que ya usas" si
+  `coloresDetectados` trae alguno; si no, "Tu nombre ordenado y claro, con … al lado". A la IA se le dice lo mismo y se
+  descarta lo que afirme lo contrario; las propuestas ya guardadas con la frase vieja se corrigen al elegir
+  (`AFIRMA_COLOR_PROPIO`, ahora compartida en `apoyo.ts`).
+- **Línea de apoyo del logo**: si "Consultoría y servicios · Monterrey" no cabe, va "Consultoría · Monterrey" (antes se
+  perdía la ciudad) y, si el nombre ya lo dice ("Grupo Arista Consultores"), solo "MONTERREY".
+- **"Preséntate" sin nombre**: el texto ya no es solo "Tamales ricos." bajo "Tamales con sabor de barrio"; con un "qué
+  vende" de 2 o 3 palabras y sin ciudad va la frase de oficio ("Preparamos tamales con sazón de casa…").
+
+## Cómo probar
+- `npx tsx tmp/E3/kit.ts` → kit completo de 7 negocios (H-38 con marca previa "propuesta", tamales sin nombre, nombre
+  largo, Bici Clínica, consultoría a empresas, Tamales Doña Mary, florería con página y color propio) en `tmp/E3/kit/<caso>/`
+  (`index.html` y `textos.md` por negocio). `--caso=largo,bici --elegir=c` para elegir otro logo.
+- `npx vitest run server/entregables/marca/tercera-vuelta.test.ts` (H-38 ×3, H-39 ×2, H-44 y 25 giros que antes
+  caían en otro).

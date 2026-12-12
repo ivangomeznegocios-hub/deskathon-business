@@ -28,9 +28,10 @@ import {
   type VarianteLanding,
 } from './esquema';
 import { kitParaPagina } from './estilo';
+import { avisoDatosDelComentario, comentarioDelDueno, pideDeDato, preguntaDatosDelComentario, sinPreguntasRepetidas, type DatoPendiente } from './preguntas';
 import { generarImagenCompartir, generarMiniaturaLanding, generarQrPng } from './recursos-visuales';
 import { formatearTelefonoVisible, normalizarWhatsapp, slugSeguro, validarUrl } from './seguridad';
-import { datoDelPerfil, nombreEstado, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, type DatosUbicacion } from './ubicacion';
+import { datoDelPerfil, datosDelComentarioSinGuardar, nombreEstado, problemaDeUbicacion, revisarDireccion, revisarFichaGoogle, type DatosUbicacion } from './ubicacion';
 import {
   aNosotros,
   capitalizar,
@@ -748,6 +749,52 @@ function datosUbicacion(datos: DatosConfirmados): DatosUbicacion {
   };
 }
 
+const PRECIO_EN_TEXTO = /\$\s*\d[\d.,]*|\b\d[\d.,]*\s*(?:pesos|mxn)\b/gi;
+
+function digitosDePrecio(t: string): string {
+  return t.replace(/[.,]\d{2}(?!\d)\s*$/, '').replace(/\D/g, '');
+}
+
+/** ¿El comentario trae precios que no están entre los confirmados (su lista o lo que dijo en la plática)? */
+function preciosDelComentarioSinGuardar(comentario: string, datos: DatosConfirmados): boolean {
+  if (/\b(quita|quitar|borra|borrar|elimina|eliminar|oculta|ocultar)\w*\b[^.]*\bprecio/i.test(comentario)) return false;
+  const confirmados = new Set(
+    [...datos.productos.map((p) => p.precio ?? ''), ...datos.notasHiloDueno]
+      .flatMap((t) => t.match(PRECIO_EN_TEXTO) ?? [])
+      .map(digitosDePrecio)
+      .filter(Boolean),
+  );
+  return [...comentario.matchAll(PRECIO_EN_TEXTO)].some((m) => {
+    const d = digitosDePrecio(m[0]);
+    return d.length > 0 && !confirmados.has(d);
+  });
+}
+
+/**
+ * Datos que el dueño escribió en su comentario ("pon que estamos en Av. Reforma 10", "el pastel de boda cuesta
+ * $2,500") y que la página todavía no puede usar porque no están guardados: los candados los quitarían en
+ * silencio. Se le dice en la ficha y se le piden en el chat, donde se guardan.
+ */
+function datosPendientesDelComentario(instruccion: string | null | undefined, datos: DatosConfirmados): DatoPendiente[] {
+  const comentario = comentarioDelDueno(instruccion);
+  if (!comentario) return [];
+  try {
+    const tipos: DatoPendiente[] = datosDelComentarioSinGuardar(comentario, datosUbicacion(datos), datos.notasHiloDueno);
+    if (preciosDelComentarioSinGuardar(comentario, datos)) tipos.push('precios');
+    return tipos;
+  } catch {
+    return [];
+  }
+}
+
+/** Las preguntas del mini-chat: primero lo que dio en su comentario y falta guardar; luego lo que mejora la página. */
+function preguntasParaElDueno(ctx: ContextoConstruccion, datos: DatosConfirmados, pendientes: DatoPendiente[]) {
+  const delComentario = preguntaDatosDelComentario(pendientes);
+  const yaPedidos = new Set(pendientes.map(pideDeDato));
+  const mejora = armarPreguntasMejora(ctx, datos).filter((p) => !(p.pide && yaPedidos.has(p.pide.texto)));
+  return [...(delComentario ? sinPreguntasRepetidas([delComentario], ctx.hilo, { porDatoPedido: false }) : []), ...mejora].slice(0, 3);
+}
+
 function aplicarCandadosYEnsamblar(
   ia: LandingIA,
   respaldo: LandingIA,
@@ -989,7 +1036,8 @@ function armarPreguntasMejora(
     });
   }
 
-  return preguntas.slice(0, 3);
+  // Sin insistir: lo que ya se le preguntó en esta plática no se repite al rehacer la página.
+  return sinPreguntasRepetidas(preguntas, ctx.hilo).slice(0, 3);
 }
 
 /* ═══════════════════════════ Lo que ve la Inspectora ═══════════════════════════ */
@@ -1084,6 +1132,8 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const datos = recolectarDatosConfirmados(ctx);
   const { variante, tipoCotizador } = detectarVarianteYCotizador(ctx.negocio);
   const respaldo = construirSimuladoLanding(ctx, datos, variante, tipoCotizador);
+  // Lo que dio en su comentario y no está guardado (dirección, teléfono, horario, precios): se le dice, no se ignora.
+  const pendientes = datosPendientesDelComentario(ctx.instruccion, datos);
 
   const resumenConfirmado = {
     negocio: {
@@ -1118,6 +1168,11 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
     comentariosDelDuenoEnChat: datos.notasHiloDueno.slice(-6),
     versionAnterior: ctx.anterior ? ctx.anterior.contenido : null,
     instruccionDelDueno: ctx.instruccion,
+    ...(pendientes.length > 0
+      ? {
+          avisoSobreLaInstruccion: `El comentario del dueño trae datos que todavía no están guardados (${pendientes.join(', ')}): no los escribas en ningún texto; se le piden aparte en el chat. Cumple todo lo demás que pidió.`,
+        }
+      : {}),
   };
 
   // IA con tope de tiempo propio: si no termina, la página se arma con los datos confirmados.
@@ -1252,6 +1307,8 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   }
   const avisoComentario = avisoDelComentario(ctx.instruccion, textosReescritos);
   if (avisoComentario) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoComentario });
+  const avisoPendientes = avisoDatosDelComentario(pendientes);
+  if (avisoPendientes) vista.push({ tipo: 'aviso', tono: 'info', texto: avisoPendientes });
   vista.push({ tipo: 'aviso', tono: 'info', texto: `Trae ${resumenTrae}. Nada se publica sin tu confirmación final.` });
   if (archivoQr) {
     vista.push({
@@ -1265,7 +1322,17 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
 
   await ctx.avance('Tu página quedó lista para revisar', 1);
 
-  const material: ParteIA[] = [{ tipo: 'texto', texto: resumenParaInspectora(contenido, datos) }];
+  const NOMBRES_PENDIENTES: Record<DatoPendiente, string> = { direccion: 'dirección', whatsapp: 'WhatsApp', telefono: 'teléfono', horario: 'horario', precios: 'precios' };
+  const material: ParteIA[] = [
+    {
+      tipo: 'texto',
+      texto:
+        resumenParaInspectora(contenido, datos) +
+        (pendientes.length > 0
+          ? `\nDATOS QUE EL DUEÑO ESCRIBIÓ EN SU COMENTARIO PERO TODAVÍA NO ESTÁN GUARDADOS (${pendientes.map((t) => NOMBRES_PENDIENTES[t]).join(', ')}): a propósito no van en la página; ya se le pidieron en el chat y se agregan en cuanto los confirme. No pidas agregarlos.`
+          : ''),
+    },
+  ];
 
   return {
     titulo: 'Tu página',
@@ -1274,7 +1341,7 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
     archivos,
     miniatura,
     salidas: { descargar: true, conectar: 'publicar' },
-    preguntas: armarPreguntasMejora(ctx, datos),
+    preguntas: preguntasParaElDueno(ctx, datos, pendientes),
     inspeccion: {
       rubrica: [
         '1. Español de México, de tú (o formal si el dueño lo pidió), claro y sin tecnicismos.',

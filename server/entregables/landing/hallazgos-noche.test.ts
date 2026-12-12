@@ -10,7 +10,7 @@ import type { FilaNegocio } from '../../tipos';
 import { CONSTRUCTORAS_LANDING, dibujarLanding, dibujarLigaUnica, type ContenidoLanding, type ContenidoLigaUnica } from '.';
 import { consejoSeguro } from './dominios';
 import { separarEslogan } from './liga-unica';
-import { enPrimeraPersona, rangosSinHuecos } from './textos';
+import { enPrimeraPersona, nombreDePaginaEnEnlace, rangosSinHuecos, usuarioDeEnlace, usuarioVisible } from './textos';
 
 describe('Aviso de privacidad (H-41)', () => {
   it('la nota de borrador y "revísalo con tu asesor" solo la ve el dueño en su vista previa', async () => {
@@ -235,6 +235,68 @@ describe('Dirección sin mapa y negocio sin WhatsApp con local', () => {
     const html = dibujarLanding(sinCanales, ctx.kit, { ...ctx.negocio, whatsapp: null }, { borrador: false });
     expect(html).toContain('Copiar mi solicitud');
     expect(html).toContain('muéstrala cuando nos visites');
+  });
+});
+
+describe('Facebook sin usuario: nunca "@people" (visto en producción, 21:17)', () => {
+  const URL_PEOPLE = 'https://www.facebook.com/people/Dulce-Lupita/100063512345678/';
+
+  it('el usuario leído "people" no cuenta; se usa el nombre de la página', () => {
+    expect(usuarioVisible('people')).toBeNull();
+    expect(usuarioVisible('@profile.php')).toBeNull();
+    expect(usuarioVisible('100063512345678')).toBeNull();
+    expect(usuarioVisible('@dulce.lupita')).toBe('dulce.lupita');
+    expect(usuarioVisible('@dulce-lupita')).toBe('dulce-lupita');
+    expect(usuarioVisible('Taqueria-Los-cocuyos-1543322369260267')).toBeNull();
+    expect(usuarioDeEnlace('https://www.youtube.com/@dulce-lupita')).toBe('dulce-lupita');
+    expect(usuarioDeEnlace('https://www.facebook.com/Taqueria-Los-cocuyos-1543322369260267')).toBeNull();
+    expect(usuarioDeEnlace(URL_PEOPLE, { url: URL_PEOPLE, usuario: 'people' })).toBeNull();
+    expect(usuarioDeEnlace('https://www.instagram.com/dulce.lupita/', { url: 'https://instagram.com/dulce.lupita', usuario: 'dulce.lupita' })).toBe('dulce.lupita');
+    expect(nombreDePaginaEnEnlace(URL_PEOPLE)).toBe('Dulce Lupita');
+    expect(nombreDePaginaEnEnlace('https://www.facebook.com/Taqueria-Los-cocuyos-1543322369260267')).toBe('Taqueria Los cocuyos');
+    expect(nombreDePaginaEnEnlace('https://www.facebook.com/dulcelupita')).toBeNull();
+    expect(nombreDePaginaEnEnlace('https://www.facebook.com/profile.php?id=100063512345678')).toBeNull();
+    expect(nombreDePaginaEnEnlace(URL_PEOPLE, { url: URL_PEOPLE, nombre: 'Dulce Lupita Pastelería' })).toBe('Dulce Lupita Pastelería');
+  });
+
+  it('la liga única nueva, la ya guardada y la página no dicen "@people"', async () => {
+    const arnes = crearArnes({ carpeta: 'D-test' });
+    const activos = [
+      { id: 'fb', tipo: 'facebook' as const, url: URL_PEOPLE, origen: 'dueno' as const, confirmado: 'si' as const, titulo: null, descripcion: null, imagenUrl: null },
+    ];
+    const lecturas = { facebook: { red: 'facebook', url: URL_PEOPLE, usuario: 'people', nombre: null, publicaciones: [] } };
+    const ctx = arnes.contextoConstruccion('liga_unica', { activos, lecturas: lecturas as never });
+    const liga = (await CONSTRUCTORAS_LANDING.liga_unica!(ctx)).contenido as ContenidoLigaUnica;
+    const fb = liga.enlaces.find((e) => e.tipo === 'facebook');
+    expect(fb?.descripcion).toBe('Dulce Lupita');
+    expect(dibujarLigaUnica(liga, ctx.kit, ctx.negocio, { borrador: false })).not.toContain('@people');
+
+    // Una liga guardada antes del arreglo se corrige sola al dibujarse.
+    const vieja: ContenidoLigaUnica = { ...liga, enlaces: liga.enlaces.map((e) => (e.tipo === 'facebook' ? { ...e, descripcion: '@people' } : e)) };
+    const html = dibujarLigaUnica(vieja, ctx.kit, ctx.negocio, { borrador: false });
+    expect(html).not.toContain('@people');
+    expect(html).toContain('Dulce Lupita');
+
+    const ctxPagina = arnes.contextoConstruccion('landing', { activos, lecturas: lecturas as never });
+    const contenido = (await CONSTRUCTORAS_LANDING.landing!(ctxPagina)).contenido as ContenidoLanding;
+    expect(contenido.contacto.redes.find((r) => r.tipo === 'facebook')?.usuario ?? null).toBeNull();
+    const paginaVieja: ContenidoLanding = {
+      ...contenido,
+      contacto: { ...contenido.contacto, redes: contenido.contacto.redes.map((r) => (r.tipo === 'facebook' ? { ...r, usuario: 'people' } : r)) },
+    };
+    const pagina = dibujarLanding(paginaVieja, ctxPagina.kit, ctxPagina.negocio, { borrador: false });
+    expect(pagina).not.toContain('@people');
+  });
+});
+
+describe('Liga única: "Cómo llegar" lleva la dirección confirmada, no el título del enlace', () => {
+  it('con su enlace de Maps confirmado, el renglón dice dónde está', async () => {
+    const arnes = crearArnes({ carpeta: 'D-test' });
+    const ctx = arnes.contextoConstruccion('liga_unica');
+    const liga = (await CONSTRUCTORAS_LANDING.liga_unica!(ctx)).contenido as ContenidoLigaUnica;
+    const maps = liga.enlaces.filter((e) => e.tipo === 'google_maps');
+    expect(maps).toHaveLength(1);
+    expect(maps[0]!.descripcion).toMatch(/Av\. Juárez 123/);
   });
 });
 

@@ -1,5 +1,5 @@
 # Carril D · avance
-Actualizado: 21:33 (D4, retoma después del reinicio de las 20:22)
+Actualizado: 22:11 (D4, retoma después del reinicio de las 20:22)
 
 ## Ya funciona
 
@@ -56,7 +56,36 @@ Actualizado: 21:33 (D4, retoma después del reinicio de las 20:22)
 - **Red de seguridad en las rutas públicas** (`server/rutas/publico.ts`): si la base no contesta o una página guardada trae algo
   inesperado, el visitante ve "Esta página no se pudo mostrar ahorita · Vuelve a intentarlo en un momento" (503, sin caché), no
   un error del servidor. Queda anotado en el registro del servidor (`[publico] no se pudo mostrar …`).
-- Pruebas del carril: `npx vitest run server/entregables/landing` → 55 de 55 en verde. Tipos:
+- **21:41 · "Facebook · @people" en la liga (pedido del coordinador, visto en producción):** "people", "profile.php", un número
+  o un nombre con guiones ya no salen como "@usuario" aunque la lectura los traiga así; va el nombre de la página
+  ("Facebook · Dulce Lupita") o solo "Facebook". En la liga y en la página; las ya publicadas se corrigen solas al dibujarse.
+  `usuarioVisible` y `nombreDePaginaEnEnlace` en `textos.ts`.
+- **21:45 · Sin insistir:** al rehacer la página, la liga o los dominios, las preguntas que ya se le hicieron al dueño en su
+  mini-chat (mismo texto o mismo dato pedido) no se repiten. `sinPreguntasRepetidas` en `preguntas.ts` (archivo nuevo).
+- **21:50 · Datos en el comentario de «Hazlo de nuevo»:** si el dueño escribe ahí su dirección, WhatsApp, teléfono, horario o
+  precios y no están guardados, la página no los puede usar (al dibujarse se quitarían). Antes se perdían en silencio; ahora
+  la IA sabe que no debe escribirlos, la ficha dice "Tu dirección y tu horario todavía no están en tu página: escríbemelos en
+  el chat para guardarlos y los agrego" y su mini-chat se los pide (la hormiguita del chat los guarda y la rehace). Lo que ya
+  escribió en esa plática o ya está guardado no cuenta; si pide quitar algo, tampoco. Probado con IA real (25.6 s,
+  US$0.08): no escribió dirección ni horario, salió más formal. La Inspectora recibe la nota de que faltan a propósito (para no
+  gastar otra vuelta pidiendo agregarlos). `datosDelComentarioSinGuardar` en `ubicacion.ts`. En la liga
+  única igual (su WhatsApp, teléfono o dirección: "Tu WhatsApp todavía no está en tu liga…").
+- **22:00 · Detalles vistos al revisar las páginas en el navegador:** en la liga, "Cómo llegar (Google Maps)" mostraba el título
+  del enlace ("Dulce Lupita Pastelería"); ahora lleva la dirección confirmada o "Ver ubicación y reseñas". En la página de
+  respaldo, "Decorado a mano · Decorado a mano, con cuidado…" ya no repite el título ("Cuidamos cada detalle de la decoración.").
+- **22:04 · Revisión en imagen (Edge sin ventana, dentro de un marco de 390 px: `tmp/D2/capturar.ps1`; sin marco, Edge dibuja
+  con 492 px de ancho mínimo y la captura sale cortada).** Dulce Lupita completa a 390 px y a 1100 × 720, la liga, Norte
+  Consultores, Textiles Ordaz y el caso sin WhatsApp ni redes: se ven bien. Único detalle: a 390 px el nombre largo se cortaba
+  en el encabezado ("Norte Consulto…"); en celular (≤ 480 px) el botón de WhatsApp de arriba queda solo con su ícono (con
+  nombre accesible "Escribir por WhatsApp") y el nombre cabe completo. En escritorio sigue diciendo "WhatsApp".
+  Si una foto no carga (por ejemplo, el archivo descargado abierto sin internet), el arco de la portada ya no enseña un pedazo
+  del texto alternativo ("…e Lupita"): queda del color de la marca. Con el servidor, la foto y las letras de la marca cargan
+  bien (`tmp/D2/fotos-390-servidor.png`).
+- **22:10 · Cotizador probado como cliente** (Edge sin ventana, eligiendo opciones y llenando campos; `tmp/D2/probar-cotizador.ps1`):
+  pastelería → "Hola, Dulce Lupita. Me gustaría cotizar: • Producto: Mesa de postres • Personas: 31 a 70 • Fecha del evento:
+  sábado, 20 de marzo de 2027 • Idea o sabor: …"; tienda con precios → 3 × $4,200 = "Precio de referencia: $12,600 MXN" y "El
+  precio final se confirma contigo"; sin WhatsApp → sin botón de enviar, el mensaje queda listo para copiar.
+- Pruebas del carril: `npx vitest run server/entregables/landing` → 67 de 67 en verde (5 archivos). Tipos:
   `npm run tipos:carril -- server/entregables/landing server/rutas` sin errores.
 - Probar a mano: `npx tsx server/entregables/landing/demo.ts` (deja `tmp/D/…html`) o `--servir` en `http://127.0.0.1:8785`.
   Caso nuevo en la demo: `ficha-ajena` (Dulce Lupita en Puebla con la ficha de una tienda de la CDMX colada en su perfil).
@@ -80,5 +109,10 @@ Actualizado: 21:33 (D4, retoma después del reinicio de las 20:22)
 - Se considera que una ficha "salió de una búsqueda" cuando la lectura trae `busqueda` (así la guarda el carril C).
 - Si el dueño dice "CDMX" y la ficha está en Naucalpan (Estado de México), se trata como otro estado: no se muestra y se le pregunta.
 - Forma del `contenido` guardado: sin cambios (`ContenidoLanding` versión 1).
+- `preguntas.ts` (nuevo): `sinPreguntasRepetidas` (mismo texto o mismo `pide.texto` ya dicho por la hormiga en esa plática),
+  `comentarioDelDueno` (la instrucción sin las "Correcciones de la revisión de calidad" que agrega la orquesta: si cambia
+  ese encabezado en `server/orquesta/index.ts`, avísenme), `avisoDatosDelComentario` y `preguntaDatosDelComentario`.
+- Un usuario de red se muestra con "@" solo si de verdad lo es (`usuarioVisible`): no "people", "profile.php", números ni
+  nombres de página con su número al final; con guion sí ("@dulce-lupita" en YouTube).
 - La página publicada se dibuja con los datos actuales del negocio (`sitioDe` del núcleo lee la fila al momento): por eso
   el nombre y el WhatsApp que el dueño da después se ven sin rehacerla.

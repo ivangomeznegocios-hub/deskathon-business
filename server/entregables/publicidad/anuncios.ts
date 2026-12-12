@@ -75,7 +75,13 @@ function construirSimulado(ctx: ContextoConstruccion): DatoAnuncios {
       tituloImagen: ajustarSinCorte(v.comoPedir, 40),
       subtituloImagen: v.pasos.map((p, i) => `${i + 1}. ${p}.`).join(' '),
       titular: primeraQueQuepa(40, base.tieneNombre ? `${v.comoPedir} en ${base.nombre}` : v.comoPedir, v.comoPedir),
-      texto: ajustarSinCorte(`${v.pasos[1]}. ${v.pasos[2]}. ${contacto} hoy.`, 220),
+      // Primero cómo empezar y luego lo que sigue, en el orden en que pasa (antes empezaba por el paso 2).
+      texto: ajustarSinCorte(
+        / y /.test(`${v.pasos[1]} ${v.pasos[2]}`)
+          ? `${contacto} hoy. ${v.pasos[1]}. ${v.pasos[2]}.`
+          : `${contacto} hoy. ${v.pasos[1]} y ${v.pasos[2].charAt(0).toLowerCase()}${v.pasos[2].slice(1)}.`,
+        220,
+      ),
       boton,
       publico,
       presupuesto: '$70 a $100 MXN al día durante 7 días (entre $490 y $700 en total)',

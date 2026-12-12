@@ -10,7 +10,7 @@ import type { BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion } from '../../tipos';
 import { REGLAS_COMUNES_F, construirResumenDatos, enlaceWhatsapp, guardarArchivoTexto, unirListaEs, urlPrincipalNegocio } from '../redes/comun';
 import { crearMiniaturaMarca } from '../redes/imagenes';
-import { type DatosBase, datosBase, telefonoDelDueno, telefonosLeidos } from '../redes/negocio';
+import { type DatosBase, datosBase, telefonoDelDueno, telefonosLeidos, yaDiceConQuien } from '../redes/negocio';
 import { AVISO_RESPALDO, generarConRespaldo, limpiarTexto, recortarFrase } from '../redes/seguro';
 
 const EsquemaAsistentes = z.object({
@@ -105,7 +105,8 @@ function queContarnos(base: DatosBase): string {
 }
 
 function frasesContacto(d: DatosContacto): { tercera: string; primera: string } {
-  const verbo = d.base.vocab.verbo;
+  // Dicho de él, no a él: "Para hacer un pedido o pedir informes" (no "Para pedir o pedir…"), "Para inscribirse" (no "inscribirte").
+  const verbo = ({ pedir: 'hacer un pedido', inscribirte: 'inscribirse' } as Record<string, string>)[d.base.vocab.verbo] ?? d.base.vocab.verbo;
   if (d.telefono) {
     return {
       tercera: `Para ${verbo} o pedir informes, se le puede escribir${d.whatsapp ? ' por WhatsApp' : ''} o llamar al ${d.telefono}.`,
@@ -131,7 +132,7 @@ function construirSimulado(ctx: ContextoConstruccion, d: DatosContacto): DatoAsi
   const resumen = [
     base.tieneNombre ? `${base.nombre} ofrece ${base.oferta}${base.enCiudad}.` : `Es un negocio de ${base.oferta}${base.enCiudad}.`,
     productos.length > 0 ? `Entre lo que ofrece están ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : '',
-    publico ? `Atiende principalmente a ${minus(publico).replace(/\.+$/, '')}.` : base.esEmpresas ? `Trabaja con ${v.publico}.` : '',
+    publico ? `Atiende principalmente a ${minus(publico).replace(/\.+$/, '')}.` : base.esEmpresas && !yaDiceConQuien(base.oferta, v.publico) ? `Trabaja con ${v.publico}.` : '',
     d.direccion ? `Está en ${d.direccion}${base.ciudad && !incluyeCiudad ? `, ${base.ciudad}` : ''}.` : '',
     d.horario ? `Su horario es: ${d.horario}.` : '',
     contacto.tercera,
@@ -142,7 +143,7 @@ function construirSimulado(ctx: ContextoConstruccion, d: DatosContacto): DatoAsi
   const preguntas: DatoAsistentes['preguntasFrecuentes'] = [
     {
       pregunta: base.tieneNombre ? `¿Qué hace ${base.nombre}?` : '¿Qué hacen?',
-      respuesta: `${base.ofertaTitulo}${base.enCiudad}.${productos.length > 0 ? ` Entre lo que hacemos: ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : ''}${base.esEmpresas ? ` Trabajamos con ${v.publico}.` : ''}`,
+      respuesta: `${base.ofertaTitulo}${base.enCiudad}.${productos.length > 0 ? ` Entre lo que hacemos: ${unirListaEs(productos.map((p) => p.toLowerCase()))}.` : ''}${base.esEmpresas && !yaDiceConQuien(base.ofertaTitulo, v.publico) ? ` Trabajamos con ${v.publico}.` : ''}`,
     },
     {
       pregunta: base.tieneNombre ? `¿Dónde está ${base.nombre}?` : '¿Dónde están?',

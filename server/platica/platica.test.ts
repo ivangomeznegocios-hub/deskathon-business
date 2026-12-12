@@ -14,6 +14,7 @@ import { herramientaDecir } from './comun';
 import { respondioSobreFicha, turnoHormiga } from './hormiga';
 import { RUBRICAS, datosConfirmados, fichaGoogleAjena, inspeccionar, lineaMarca, vistaEnTexto } from './inspectora';
 import { crearMemoria } from './memoria';
+import { revisarTexto } from './reglas';
 import { armarEntradaResumen, cerrarResumen, cierrePorReglas, sinPorDondeEmpezar, solucionesPorEstado, temasParaAsesorPorRegla, tuSinInventar } from './resumen';
 
 beforeAll(() => {
@@ -97,6 +98,46 @@ describe('mini-chat de cada hormiguita', () => {
     expect(m.hilo(id, 'redes')).toHaveLength(antes);
   });
 
+  it('sin llave: el enlace de su ficha de Maps vuelve a revisar juntas las cámaras que lo pedían', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    const camaras = m.abrirTunel(id, 'visibilidad');
+    const pide = { tipo: 'dato', texto: 'Pásame el enlace de tu ficha de Google Maps' } as const;
+    for (const c of camaras.filter((x) => ['visibilidad.ficha', 'visibilidad.resenas'].includes(x.clave))) {
+      m.emitir(id, { tipo: 'camara.estado', datos: { ...c, estado: 'semaforo', semaforo: 'gris', necesita: pide } });
+    }
+    m.dueno(id, 'visibilidad', 'Es esta: https://maps.app.goo.gl/AbC123xyz');
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(iaSimulada));
+    const revision = m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2] as { camaras: string[] };
+    expect(revision.camaras).toEqual(['visibilidad.ficha', 'visibilidad.resenas', 'visibilidad.pedir_resenas', 'visibilidad.datos']);
+    expect(m.hilo(id, 'visibilidad').at(-1)?.texto).toContain('Con ese enlace lo reviso de nuevo');
+    // En otra hormiguita, solo las que piden lo mismo.
+    const m2 = crearMemoria();
+    const id2 = m2.crear('Vendo pasteles, se llama Dulce Lupita');
+    const [a, b, c] = m2.abrirTunel(id2, 'redes');
+    const igual = { tipo: 'dato', texto: 'Pásame el enlace de tu Instagram' } as const;
+    m2.emitir(id2, { tipo: 'camara.estado', datos: { ...a, estado: 'semaforo', semaforo: 'gris', necesita: igual } });
+    m2.emitir(id2, { tipo: 'camara.estado', datos: { ...b, estado: 'semaforo', semaforo: 'gris', necesita: igual } });
+    m2.emitir(id2, { tipo: 'camara.estado', datos: { ...c, estado: 'semaforo', semaforo: 'gris', necesita: { tipo: 'captura', texto: 'Mándame una captura de tus publicaciones' } } });
+    m2.dueno(id2, 'redes', 'https://instagram.com/dulcelupita.demo');
+    await turnoHormiga(m2, trabajo(id2, 'platica', 'redes'), entorno(iaSimulada));
+    expect((m2.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2] as { camaras: string[] }).camaras).toEqual([a.clave, b.clave]);
+  });
+
+  it('B3 sin llave: a "¿Mande?" se le explica qué se le pidió o qué hace la hormiguita, sin regañar', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    const [camara] = m.abrirTunel(id, 'redes');
+    m.dueno(id, 'redes', '¿Mande?');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect(m.hilo(id, 'redes').at(-1)?.texto).toBe('Perdón, me expliqué mal. Yo me encargo de tus redes y tu primera semana de publicaciones: te lo dejo listo para que lo veas. Si tienes una duda, escríbemela con tus palabras.');
+    m.emitir(id, { tipo: 'camara.estado', datos: { ...camara, estado: 'semaforo', semaforo: 'gris', necesita: { tipo: 'captura', texto: 'Mándame una captura de tu Instagram.' } } });
+    m.dueno(id, 'redes', 'No entiendo');
+    await turnoHormiga(m, trabajo(id, 'platica', 'redes'), entorno(iaSimulada));
+    expect(m.hilo(id, 'redes').at(-1)?.texto).toBe('Perdón, me expliqué mal. Lo que me ayudaría es esto: mándame una captura de tu Instagram. Si hoy no puedes, no pasa nada.');
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')).toBeUndefined();
+  });
+
   it('sin llave: un tema de cobros se anota para el asesor', async () => {
     const m = crearMemoria();
     const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
@@ -173,6 +214,30 @@ describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
     expect(m.hilo(id, 'marca').at(-1)?.texto).toContain('lo reviso de nuevo');
   });
 
+  it('B3 sin llave: "¿Qué es eso?" a la pregunta del registro se explica y se vuelve a preguntar, sin guardar nada', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Vendo pasteles, se llama Dulce Lupita');
+    m.abrirTunel(id, 'marca');
+    const botones = [
+      { valor: 'marca_registrada_si', texto: 'Sí, ya está registrada' },
+      { valor: 'marca_registrada_no', texto: 'No' },
+      { valor: 'marca_registrada_no_se', texto: 'No sé' },
+    ];
+    await m.nucleo.decir(id, 'marca', { texto: 'Una pregunta rápida: ¿tu marca ya está registrada ante el IMPI? Si no sabes, no pasa nada.', botones, camaraId: 'marca.registro' });
+    m.dueno(id, 'marca', '¿Qué es eso?');
+    await turnoHormiga(m, trabajo(id, 'platica', 'marca'), entorno(iaSimulada));
+    const r = m.hilo(id, 'marca').at(-1)!;
+    expect(r.texto).toContain('Registrar tu marca es apartar su nombre para que nadie más lo use');
+    expect(r.botones.map((b) => b.valor)).toEqual(['marca_registrada_si', 'marca_registrada_no', 'marca_registrada_no_se', 'despues']);
+    expect(m.perfil(id).marcaRegistrada).toBeUndefined();
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')).toBeUndefined();
+    // Luego contesta con el botón: se guarda y se revisa, como siempre.
+    m.dueno(id, 'marca', 'No');
+    await turnoHormiga(m, trabajo(id, 'platica', 'marca'), entorno(iaSimulada));
+    expect(m.perfil(id).marcaRegistrada).toBe('no');
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual({ camaras: ['marca.registro'], capturas: [] });
+  });
+
   it('pedido de C2: si contesta si la ficha parecida es suya, Visibilidad vuelve a revisar (sin y con IA)', async () => {
     const pregunta = 'Encontré una ficha en tu ciudad. Si la ficha "Dulce Lupita Pastelería" (4.6 ★) en Av. Juárez 12 es tuya, pásame su enlace de Google Maps y la reviso; si no es tuya, dime y te ayudamos a crear la tuya.';
     const conPregunta = async (respuesta: string) => {
@@ -212,6 +277,10 @@ describe('mini-chat · B2: respuestas a las revisoras y candado', () => {
         return { texto: 'Gracias por decirme. Te ayudamos con la tuya.', mensajes: [], paro: 'fin', fuentes: [], uso: { modelo: 'x', entrada: 0, salida: 0, cacheLectura: 0, cacheEscritura: 0, busquedas: 0, dolares: 0, ms: 0 } };
       },
     };
+    await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(ia));
+    expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual(cuatro);
+    // Igual si pega el enlace de su ficha de Maps y la IA no vuelve a revisar.
+    ({ m, id } = await conPregunta('Es esta: https://maps.app.goo.gl/AbC123xyz'));
     await turnoHormiga(m, trabajo(id, 'platica', 'visibilidad'), entorno(ia));
     expect(m.llamadas.find((l) => l.metodo === 'solicitarRevision')?.args[2]).toEqual(cuatro);
   });

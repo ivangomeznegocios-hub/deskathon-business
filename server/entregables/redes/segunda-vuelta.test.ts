@@ -6,6 +6,7 @@ import { crearArnes } from '../../arnes';
 import { CONSTRUCTORAS_GOOGLE } from '../google';
 import { CONSTRUCTORAS_PUBLICIDAD } from '../publicidad';
 import { CONSTRUCTORAS_REDES } from './index';
+import { haceCuantoTiempo } from './comun';
 import { hashtagNatural, ofertaDesdeFrase } from './negocio';
 
 describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
@@ -81,6 +82,12 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
     expect(cb.portadaTitulo).toMatch(/^Haz tu pedido/);
   }, 120_000);
 
+  it('H-33: el tiempo sin publicar se dice como lo diría una persona', () => {
+    expect(haceCuantoTiempo(1320)).toBe('más de 3 años y medio');
+    expect(haceCuantoTiempo(1445)).toBe('casi 4 años');
+    expect(haceCuantoTiempo(75)).toBe('más de 2 meses');
+  });
+
   it('Hashtags que sí se buscan: con su "de" y sin tres palabras pegadas (nota de B3)', () => {
     expect(hashtagNatural('pasteles de boda y de eventos hechos a la medida')).toBe('#PastelesDeBoda');
     expect(hashtagNatural('pasteles de tres leches y para fiestas')).toBe('#PastelesDeTresLeches');
@@ -135,5 +142,72 @@ describe('Carril F2 · frase del dueño y negocio sin nombre', () => {
         expect(titulos).toContain('Pastel de tres leches');
       }
     }
+  }, 180_000);
+
+  it('Negocio que le vende a empresas (maquila sin WhatsApp): sin repetir con quién trabaja ni el verbo, y sin marcar género', async () => {
+    const arnes = crearArnes({
+      carpeta: 'F2-test-maquila',
+      lecturas: {},
+      kit: {
+        nombre: 'Textiles Ordaz',
+        eslogan: null,
+        colores: { primario: '#1F3A5F', secundario: '#F3EDE4', acento: '#D97706', fondo: '#FFFDF9', texto: '#231F20' },
+        tipografias: { titulos: 'Plus Jakarta Sans', cuerpo: 'Plus Jakarta Sans' },
+        logo: { colorId: null, blancoId: null, iconoId: null, svg: null },
+        voz: null,
+        estiloVisual: null,
+        origen: 'neutra',
+      },
+      negocio: {
+        nombre: 'Textiles Ordaz',
+        frase: 'Maquila de playeras para marcas, se llama Textiles Ordaz',
+        giro: 'Maquila de playeras',
+        tipo: 'fisico',
+        cliente: 'empresas',
+        ciudad: 'León',
+        whatsapp: null,
+        perfil: { queVende: 'Maquila de playeras para marcas' },
+      },
+    });
+    const todas = { ...CONSTRUCTORAS_REDES, ...CONSTRUCTORAS_GOOGLE, ...CONSTRUCTORAS_PUBLICIDAD };
+    const textos: Record<string, string> = {};
+    for (const tipo of ['semana1', 'perfiles_redes', 'ficha_google', 'respuestas_resenas', 'texto_asistentes', 'anuncios'] as const) {
+      const res = await todas[tipo]!(arnes.contextoConstruccion(tipo, { activos: [], hallazgos: [] }));
+      textos[tipo] = JSON.stringify({ vista: res.vista, contenido: res.contenido });
+      // "Maquila de playeras para marcas" ya dice con quién trabaja.
+      expect(textos[tipo], tipo).not.toMatch(/Trabaja(mos)? con marcas/);
+      // Ni "Mándanos cantidad… Mándanos mensaje" ni "Escríbenos hoy… Escríbenos por WhatsApp" en la misma frase.
+      expect(textos[tipo], tipo).not.toMatch(/Mándanos [^."]*\. Mándanos|Escríbenos hoy/);
+    }
+    // Reseñas: sin "marcas y empresas contentos" y sin mandarlo a un WhatsApp que no tiene.
+    expect(textos.respuestas_resenas).toContain('que ya confían en ti');
+    expect(textos.respuestas_resenas).not.toMatch(/contentos|Por WhatsApp/);
+    // Anuncio "Cómo cotizar": empieza por cómo contactar, no por el paso 2.
+    expect(textos.anuncios).toContain('Mándanos mensaje hoy. Te enviamos tu cotización con tiempos y arrancamos tu pedido.');
+  }, 120_000);
+
+  it('H-46: Visibilidad no repite la pregunta de la ficha; si la revisión ya la pidió, mis constructoras no agregan otra', async () => {
+    const arnes = crearArnes({
+      carpeta: 'F2-test-h46',
+      lecturas: {},
+      negocio: { nombre: 'Pastelería Doña Chela', frase: 'Hago pasteles para bodas en Puebla', giro: null, tipo: null, cliente: null, ciudad: 'Puebla', whatsapp: '2221234567', perfil: { queVende: 'Pasteles para bodas' } } as never,
+    });
+    const tipos = ['ficha_google', 'respuestas_resenas', 'qr_resenas', 'tabla_correcciones', 'busquedas_objetivo', 'texto_asistentes'] as const;
+    const contar = async (yaPidio: boolean) => {
+      let total = 0;
+      for (const tipo of tipos) {
+        const ctx = arnes.contextoConstruccion(tipo, { activos: [], hallazgos: [] });
+        const camaras = ctx.camaras.map((c) =>
+          yaPidio && (c.clave === 'visibilidad.ficha' || c.clave === 'visibilidad.resenas')
+            ? { ...c, semaforo: 'gris' as const, necesita: { tipo: 'dato' as const, texto: 'Pásame el enlace de tu ficha de Google Maps (o una captura de ella)' } }
+            : { ...c, necesita: null },
+        );
+        const res = await CONSTRUCTORAS_GOOGLE[tipo]!({ ...ctx, camaras });
+        total += res.preguntas?.length ?? 0;
+      }
+      return total;
+    };
+    expect(await contar(true)).toBe(0);
+    expect(await contar(false)).toBe(1);
   }, 180_000);
 });

@@ -461,6 +461,66 @@ describe('B2 · datos limpios sin IA', () => {
     }
   });
 
+  it('B3: "No entiendo" no es un "no": se le explica qué es registrar su marca, sin decirle que no se le entendió', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Hago muebles de madera a la medida, se llama Roble Fino');
+    const ent = entorno(iaSimulada);
+    await turnoGerenta(m, trabajo(id), ent);
+    await llegarA(m, id, ent, (t) => t.includes('marca está registrada'));
+    m.dueno(id, 'gerenta', 'No entiendo');
+    await turnoGerenta(m, trabajo(id), ent);
+    expect(m.perfil(id).marcaRegistrada).toBeUndefined();
+    const otraVez = m.hilo(id, 'gerenta').at(-1)!;
+    expect(otraVez.texto).toContain('registrar tu marca es apartar su nombre para que nadie más lo use');
+    expect(otraVez.texto).toContain('marca está registrada');
+    expect(otraVez.texto).not.toContain('no te entendí');
+    expect(otraVez.botones.map((b) => b.texto)).toContain('Después');
+    // Luego "No sé": se guarda y sigue con lo demás.
+    m.dueno(id, 'gerenta', 'No sé');
+    await turnoGerenta(m, trabajo(id), ent);
+    expect(m.perfil(id).marcaRegistrada).toBe('no_se');
+    expect(m.hilo(id, 'gerenta').at(-1)!.texto).not.toContain('marca está registrada');
+    // "No sé qué es eso", "¿Mande?" o "No entiendo" nunca se guardan como dato (ni como giro, ni como "no tengo WhatsApp").
+    const m2 = crearMemoria();
+    const id2 = m2.crear('Hago muebles de madera a la medida, se llama Roble Fino');
+    await turnoGerenta(m2, trabajo(id2), ent);
+    await llegarA(m2, id2, ent, (t) => t.includes('marca está registrada'));
+    m2.dueno(id2, 'gerenta', 'No sé qué es eso');
+    await turnoGerenta(m2, trabajo(id2), ent);
+    expect(m2.perfil(id2).marcaRegistrada).toBeUndefined();
+    expect(m2.hilo(id2, 'gerenta').at(-1)!.texto).toMatch(/^No te preocupes: registrar tu marca es apartar su nombre.*marca está registrada/);
+    await llegarA(m2, id2, ent, (t) => t.includes('WhatsApp'));
+    m2.dueno(id2, 'gerenta', '¿Mande?');
+    await turnoGerenta(m2, trabajo(id2), ent);
+    expect(m2.perfil(id2).notas?.omitido_whatsapp).toBeUndefined();
+    expect(m2.hilo(id2, 'gerenta').at(-1)!.texto).toMatch(/^Te lo pregunto de otra forma: /);
+  });
+
+  it('B3: volver a preguntar lo que no se entendió no gasta el tope: un dueño confundido llega a la del WhatsApp', async () => {
+    const m = crearMemoria();
+    const id = m.crear('Hola, tengo un negocio en Puebla');
+    const ent = entorno(iaSimulada);
+    await turnoGerenta(m, trabajo(id), ent);
+    const vistas: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const ultimo = m.hilo(id, 'gerenta').at(-1)!;
+      vistas.push(ultimo.texto);
+      if ((await m.nucleo.leerNegocio(id))?.etapa !== 'platica' || /WhatsApp te escriben/.test(ultimo.texto)) break;
+      // A cada pregunta nueva contesta primero "¿Mande?"; a la segunda, toca el primer botón o lo deja para después.
+      const repetida = /otra forma|no te entendí|apartar su nombre/.test(ultimo.texto);
+      if (!repetida) m.dueno(id, 'gerenta', '¿Mande?');
+      else if (ultimo.botones.length) tocarBoton(m, id);
+      else m.dueno(id, 'gerenta', DEJAR_PARA_DESPUES);
+      await turnoGerenta(m, trabajo(id), ent);
+    }
+    expect(vistas.some((t) => /WhatsApp te escriben/.test(t))).toBe(true);
+    expect(vistas.filter((t) => t.startsWith('Te lo pregunto de otra forma')).length).toBeGreaterThan(2);
+    // Nada de lo que no contestó quedó guardado como dato.
+    const negocio = await m.nucleo.leerNegocio(id);
+    expect(String(negocio?.giro ?? '')).not.toMatch(/mande/i);
+    expect(String(negocio?.nombre ?? '')).not.toMatch(/mande/i);
+  });
+
   it('un tema de asesor a media plática se anota, se le dice y sigue la plática', async () => {
     const m = crearMemoria();
     const id = m.crear('Hago muebles de madera a la medida, se llama Roble Fino');

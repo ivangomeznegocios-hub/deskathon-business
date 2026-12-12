@@ -68,7 +68,7 @@ export const GIROS: Giro[] = [
       secundario: c('Piloncillo', '#4A2C17', 'Fondos con peso y encabezados'),
       acento: c('Miel de Horno', '#E9B44C', 'Etiquetas, sellos y detalles'),
       fondo: c('Harina', '#FBF5EC', 'Fondo suave y cálido'),
-      texto: c('Cacao', '#2E1C10', 'Textos claros'),
+      texto: c('Cacao', '#2E1C10', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Fraunces', cuerpo: 'Nunito' },
     alternas: ['DM Serif Display', 'Josefin Sans', 'Playfair Display'],
@@ -84,7 +84,7 @@ export const GIROS: Giro[] = [
       secundario: c('Vino Ciruela', '#5B1A3A', 'Fondos elegantes, encabezados y portadas'),
       acento: c('Dorado Champaña', '#C9973F', 'Sellos, líneas finas y detalles especiales'),
       fondo: c('Crema Vainilla', '#FFF6EF', 'Fondo suave y cálido para página y tarjetas'),
-      texto: c('Cacao Oscuro', '#341322', 'Textos claros y fáciles de leer'),
+      texto: c('Cacao Oscuro', '#341322', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Playfair Display', cuerpo: 'Nunito' },
     alternas: ['Fraunces', 'Josefin Sans', 'DM Serif Display'],
@@ -116,7 +116,7 @@ export const GIROS: Giro[] = [
       secundario: c('Verde Nopal', '#1F4D3A', 'Fondos, menús y encabezados'),
       acento: c('Amarillo Maíz', '#F2A93B', 'Promociones, etiquetas y detalles'),
       fondo: c('Masa', '#FFF7EC', 'Fondo cálido y limpio'),
-      texto: c('Comal', '#2A1A12', 'Textos claros'),
+      texto: c('Comal', '#2A1A12', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'DM Serif Display', cuerpo: 'Nunito' },
     alternas: ['Bebas Neue', 'Fraunces', 'Poppins'],
@@ -126,14 +126,14 @@ export const GIROS: Giro[] = [
     // Tamales, tortas, pozole, quesadillas…: comida mexicana que no son tacos (sin dibujo de taco al frente).
     clave: 'antojitos',
     etiqueta: 'Antojitos y comida mexicana',
-    patron: /antojit|fonda|pozol|torta|tamal|gordit|quesadill|cocina mexicana|comida mexicana|elote|esquite|sopes?\b|tlayud|pambazo|chilaquil|enchilad|flautas?\b|huarache|menudo|barbacoa|cocina econ|comida casera|tlacoyo|garnacha|\bmole\b/,
+    patron: /antojit|fonda|pozol|torta|tortill|tamal|gordit|quesadill|cocina mexicana|comida mexicana|elote|esquite|sopes?\b|tlayud|pambazo|chilaquil|enchilad|flautas?\b|huarache|menudo|barbacoa|cocina econ|comida casera|tlacoyo|garnacha|\bmole\b/,
     iconos: ['tazon', 'gorro_chef', 'campana', 'taza'],
     paleta: {
       primario: c('Rojo Chile', '#B8321A', 'Color principal: antojo y sabor'),
       secundario: c('Verde Nopal', '#1F4D3A', 'Fondos, menús y encabezados'),
       acento: c('Amarillo Maíz', '#F2A93B', 'Promociones, etiquetas y detalles'),
       fondo: c('Masa', '#FFF7EC', 'Fondo cálido y limpio'),
-      texto: c('Comal', '#2A1A12', 'Textos claros'),
+      texto: c('Comal', '#2A1A12', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'DM Serif Display', cuerpo: 'Nunito' },
     alternas: ['Bebas Neue', 'Fraunces', 'Poppins'],
@@ -142,7 +142,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'restaurante',
     etiqueta: 'Restaurante',
-    patron: /restaur|cocina|comida|marisc|pizza|hamburg|catering|chef|bistro|banquet|alimento|sushi|parrill/,
+    patron: /restaur|cocina(?!s? integral)|comida|marisc|pizz|hamburg|catering|chef|bistro|banquet|alimento|sushi|parrill/,
     iconos: ['campana', 'tazon', 'gorro_chef', 'taco'],
     paleta: {
       primario: c('Terracota', '#B0441F', 'Color principal: apetitoso y memorable'),
@@ -174,14 +174,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'estetica',
     etiqueta: 'Estética y belleza',
-    patron: /estet|salon|bellez|uñas|unas|spa|maquill|cabello|peluqu|ceja|pestañ|pestan|cosmet|manicur|depila|facial/,
+    patron: /estet|salon(?! de (fiestas|eventos|juegos|usos multiples))|bellez|^unas\b|\bunas$|\bde unas\b|\bunas (acrilic|de gel|esculpid|postiz|decorad|y |a domicilio)|(hago|pongo|aplico|decoro) unas(?=$|,|\.| a domicilio| y | en )|\bspa\b|maquill|cabello|peluqu|ceja|pestañ|pestan|cosmet|manicur|depila|facial/,
     iconos: ['tijeras', 'espejo', 'frasco', 'flor'],
     paleta: {
       primario: c('Malva', '#9E4F7C', 'Color principal suave y elegante'),
       secundario: c('Berenjena', '#3D1F33', 'Fondos y encabezados con elegancia'),
       acento: c('Durazno', '#D99A82', 'Detalles cálidos y botones secundarios'),
       fondo: c('Rosa Polvo', '#FBF5F4', 'Fondo luminoso'),
-      texto: c('Ciruela Oscura', '#2B1724', 'Textos claros'),
+      texto: c('Ciruela Oscura', '#2B1724', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Playfair Display', cuerpo: 'Quicksand' },
     alternas: ['Josefin Sans', 'Raleway', 'Lora'],
@@ -190,14 +190,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'joyeria',
     etiqueta: 'Joyería y accesorios',
-    patron: /joyer|plateri|anillo|arete|collar|bisuter|accesori/,
+    patron: /joyer|\bjoyas?\b|plateri|anillo|arete|collar|bisuter|accesori(?!os? (para|de) (celular|telefon|auto|carro|moto|comput|laptop))/,
     iconos: ['destello', 'estrella', 'bolsa', 'flor'],
     paleta: {
       primario: c('Azul Zafiro', '#22385A', 'Color principal elegante'),
       secundario: c('Medianoche', '#0F1A24', 'Fondos con lujo'),
       acento: c('Oro', '#C9A227', 'Detalles y brillos'),
       fondo: c('Perla', '#FAF8F3', 'Fondo limpio'),
-      texto: c('Tinta Fina', '#141C24', 'Textos claros'),
+      texto: c('Tinta Fina', '#141C24', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Playfair Display', cuerpo: 'Raleway' },
     alternas: ['Josefin Sans', 'Libre Baskerville', 'DM Serif Display'],
@@ -213,7 +213,7 @@ export const GIROS: Giro[] = [
       secundario: c('Ciruela Noche', '#4B3F72', 'Fondos y encabezados'),
       acento: c('Camel', '#D99A4E', 'Etiquetas, precios y detalles'),
       fondo: c('Lino', '#FAF7F2', 'Fondo limpio'),
-      texto: c('Tinta', '#1E1B2E', 'Textos claros'),
+      texto: c('Tinta', '#1E1B2E', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Josefin Sans', cuerpo: 'Raleway' },
     alternas: ['Playfair Display', 'Montserrat', 'DM Serif Display'],
@@ -222,14 +222,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'floreria',
     etiqueta: 'Florería',
-    patron: /flor|ramo|arreglos? floral|vivero|plantas/,
+    patron: /flor|\bramos?\b|arreglos? floral|vivero|plantas/,
     iconos: ['flor', 'hoja', 'corazon', 'destello'],
     paleta: {
       primario: c('Rosa Peonía', '#B5446E', 'Color principal romántico'),
       secundario: c('Verde Tallo', '#2F4A3A', 'Fondos y encabezados'),
       acento: c('Girasol', '#E8B04B', 'Detalles y etiquetas'),
       fondo: c('Pétalo', '#FBF6F2', 'Fondo suave'),
-      texto: c('Tierra', '#2A1E22', 'Textos claros'),
+      texto: c('Tierra', '#2A1E22', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Fraunces', cuerpo: 'Nunito' },
     alternas: ['Playfair Display', 'Josefin Sans', 'Lora'],
@@ -238,7 +238,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'dental',
     etiqueta: 'Consultorio dental',
-    patron: /dental|dentist|odont|ortodon|sonrisa/,
+    patron: /dental|dentist|odont|ortodon|sonrisa (perfecta|sana|bonita|brillante|blanca)|diseno de sonrisa|blanqueamiento/,
     iconos: ['diente', 'destello', 'cruz', 'corazon'],
     paleta: {
       primario: c('Turquesa Clínico', '#16707F', 'Color principal: limpieza y confianza'),
@@ -261,7 +261,7 @@ export const GIROS: Giro[] = [
       secundario: c('Pino', '#12332E', 'Fondos y encabezados'),
       acento: c('Naranja Croqueta', '#F29E4C', 'Detalles alegres'),
       fondo: c('Hueso', '#F7F8F4', 'Fondo limpio'),
-      texto: c('Tinta Verde', '#14231F', 'Textos claros'),
+      texto: c('Tinta Verde', '#14231F', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Poppins', cuerpo: 'Nunito' },
     alternas: ['Quicksand', 'Fraunces', 'Montserrat'],
@@ -286,7 +286,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'salud',
     etiqueta: 'Salud y bienestar',
-    patron: /salud|bienest|medic|clinic|nutri|psicol|terap|fisio|enfermer|farmac|doctor|consultori|masaj|acupunt/,
+    patron: /salud|bienest|medic(?!ion)|clinic|nutri|psicol|terap|fisio|enfermer|farmac|doctor|consultorio|masaj|acupunt|(?<!fibra )\boptica|optometr/,
     iconos: ['corazon', 'hoja', 'cruz', 'destello'],
     paleta: {
       primario: c('Verde Salvia', '#2B7A63', 'Color principal: calma y confianza'),
@@ -302,7 +302,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'mecanica',
     etiqueta: 'Mecánica automotriz',
-    patron: /mecanic|automot|autos?\b|carro|llanta|refacci|hojalat|vulcaniz|afinaci|frenos|motor/,
+    patron: /mecanic|automot|autos?\b|carro|llanta|refacci|hojalat|vulcaniz|afinaci|frenos|motor|autolav|lavado de (autos|carros)|\bmotos?\b|motociclet/,
     iconos: ['auto', 'llave', 'engrane', 'tuerca'],
     paleta: {
       primario: c('Rojo Motor', '#B8322A', 'Color principal con fuerza'),
@@ -318,7 +318,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'taller',
     etiqueta: 'Taller y manufactura',
-    patron: /taller|manuf|maquil|industr|metal|herrer|soldad|carpint|torno|cnc|plomer|electricist|fabrica|ensambl|tornill/,
+    patron: /taller|manuf|maquil|industr|metal|herrer|soldad|carpint|\btorno|cocinas? integral|cnc|plomer|electricist|fabrica|ensambl|tornill/,
     iconos: ['engrane', 'llave', 'tuerca', 'cubo'],
     paleta: {
       primario: c('Acero Azul', '#1E3A5F', 'Color principal: sólido y profesional'),
@@ -334,14 +334,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'musica',
     etiqueta: 'Música',
-    patron: /music|guitarr|instrum|audio|sonido|grabaci|bateri|piano|dj\b|banda|mariachi|canto|violin/,
+    patron: /music|guitarr|instrum|audio|sonido|grabaci|bateri|piano|dj\b|banda|mariachi|\bcanto|violin/,
     iconos: ['guitarra', 'nota', 'audifonos', 'destello'],
     paleta: {
       primario: c('Morado Escenario', '#5B2A86', 'Color principal con personalidad'),
       secundario: c('Noche de Concierto', '#1A1027', 'Fondos y portadas'),
       acento: c('Reflector', '#F2B33D', 'Detalles y avisos'),
       fondo: c('Blanco Lila', '#F8F5FB', 'Fondo limpio'),
-      texto: c('Tinta', '#1C1426', 'Textos claros'),
+      texto: c('Tinta', '#1C1426', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Bebas Neue', cuerpo: 'Montserrat' },
     alternas: ['Oswald', 'Poppins', 'Josefin Sans'],
@@ -350,7 +350,7 @@ export const GIROS: Giro[] = [
   {
     clave: 'tecnologia',
     etiqueta: 'Tecnología',
-    patron: /3d|impresion|tecnolog|softw|comput|digital|celular|robot|electronic|app\b|sistemas|gadget|program|ciberseg|redes de datos/,
+    patron: /\b3d\b|impresion|tecnolog|softw|comput|(?<!marketing )digital|celular|robot|electronic|app\b|sistemas|gadget|program|ciberseg|redes de datos/,
     iconos: ['laptop', 'chip', 'cubo', 'destello'],
     paleta: {
       primario: c('Azul Eléctrico', '#3446C4', 'Color principal moderno'),
@@ -366,14 +366,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'inmobiliaria',
     etiqueta: 'Inmobiliaria y construcción',
-    patron: /inmobil|bienes raic|depart|arquitect|construc|remodel|casas?\b|terreno/,
+    patron: /inmobil|bienes raic|depart|arquitect|construc|remodel|casas?\b|terreno|interiorism|diseno de interiores/,
     iconos: ['casa', 'documento', 'llave', 'destello'],
     paleta: {
       primario: c('Verde Pino', '#2F5D50', 'Color principal confiable'),
       secundario: c('Bosque', '#1B2E28', 'Fondos y encabezados'),
       acento: c('Ladrillo', '#D4884A', 'Detalles y botones'),
       fondo: c('Cal', '#F7F5F0', 'Fondo limpio'),
-      texto: c('Tinta', '#1A2421', 'Textos claros'),
+      texto: c('Tinta', '#1A2421', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Libre Baskerville', cuerpo: 'Inter' },
     alternas: ['Montserrat', 'Lora', 'Raleway'],
@@ -382,14 +382,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'consultoria',
     etiqueta: 'Consultoría y servicios',
-    patron: /consult|despach|contab|abogad|legal|notari|asesor|finanz|seguros|b2b|recursos humanos|marketing|agencia|fiscal|gestori/,
+    patron: /consult|despach|contab|contador|abogad|legal|notari|asesor|finanz|seguros|b2b|recursos humanos|marketing|agencia|fiscal|gestori/,
     iconos: ['maletin', 'grafica', 'documento', 'chat'],
     paleta: {
       primario: c('Petróleo', '#1F4E5F', 'Color principal serio y confiable'),
       secundario: c('Azul Pizarra', '#0F2A33', 'Fondos y encabezados'),
       acento: c('Mostaza', '#E0A43A', 'Detalles y llamados'),
       fondo: c('Papel', '#F7F6F2', 'Fondo limpio'),
-      texto: c('Tinta', '#15232A', 'Textos claros'),
+      texto: c('Tinta', '#15232A', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Libre Baskerville', cuerpo: 'Inter' },
     alternas: ['Montserrat', 'Lora', 'Raleway'],
@@ -405,7 +405,7 @@ export const GIROS: Giro[] = [
       secundario: c('Bosque', '#1B3A2E', 'Fondos y encabezados'),
       acento: c('Amarillo Lápiz', '#F2B134', 'Detalles y avisos'),
       fondo: c('Cuaderno', '#FAF8F1', 'Fondo limpio'),
-      texto: c('Tinta', '#1A2620', 'Textos claros'),
+      texto: c('Tinta', '#1A2620', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Poppins', cuerpo: 'Nunito' },
     alternas: ['Fraunces', 'Quicksand', 'Montserrat'],
@@ -414,14 +414,14 @@ export const GIROS: Giro[] = [
   {
     clave: 'fotografia',
     etiqueta: 'Fotografía y eventos',
-    patron: /fotograf|video|eventos|wedding planner|organizaci[oó]n de eventos|banquetes/,
+    patron: /fotograf|video|eventos|wedding planner|organizaci[oó]n de eventos|banquetes|salon de (fiestas|eventos)|jardin de (fiestas|eventos)|fiestas infantiles/,
     iconos: ['camara', 'destello', 'corazon', 'estrella'],
     paleta: {
       primario: c('Negro Lente', '#232831', 'Color principal elegante'),
       secundario: c('Grafito', '#3A3F47', 'Fondos y portadas'),
       acento: c('Luz Dorada', '#E3A857', 'Detalles y brillos'),
       fondo: c('Papel Foto', '#F7F5F2', 'Fondo limpio'),
-      texto: c('Tinta', '#1B1E23', 'Textos claros'),
+      texto: c('Tinta', '#1B1E23', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Josefin Sans', cuerpo: 'Raleway' },
     alternas: ['Playfair Display', 'Montserrat', 'Lora'],
@@ -437,7 +437,7 @@ export const GIROS: Giro[] = [
       secundario: c('Verde Noche', '#12302A', 'Fondos y encabezados'),
       acento: c('Naranja Oferta', '#F0913A', 'Avisos y botones'),
       fondo: c('Papel Kraft', '#FAF6EF', 'Fondo cálido'),
-      texto: c('Tinta', '#18231F', 'Textos claros'),
+      texto: c('Tinta', '#18231F', 'Letras de tus textos: se leen fácil'),
     },
     tipografias: { titulos: 'Poppins', cuerpo: 'Plus Jakarta Sans' },
     alternas: ['Montserrat', 'Fraunces', 'Josefin Sans'],
@@ -470,6 +470,23 @@ export function normalizarGiro(texto: string | null | undefined): string {
     .replace(/ñ/g, 'n');
 }
 
+/**
+ * Frases compuestas que deciden el giro antes que la tabla. La tabla va en orden y una palabra suelta
+ * de un renglón de arriba le gana a la de abajo ("Seguros de auto" caería en mecánica, "Estética canina"
+ * en estética, "Clínica de celulares" en salud).
+ */
+const FRASES_QUE_DECIDEN: { patron: RegExp; clave: string }[] = [
+  {
+    patron: /para (tus? |su |sus )?(mascotas?|perr[oa]s?|perrit[oa]s?|gat[oa]s?|gatit[oa]s?|lomitos?|michis?)\b|\b(canin[oa]s?|felin[oa]s?)\b/,
+    clave: 'mascotas',
+  },
+  { patron: /clinica (de|para) (celular|telefon|comput|laptop|tablet|consola)/, clave: 'tecnologia' },
+  {
+    patron: /(agente|agencia|venta|asesor[a-z]*) de seguros|aseguradora|seguros? (de|para) (autos?|vida|gastos|casas?|hogar|negocios?|empresas?)/,
+    clave: 'consultoria',
+  },
+];
+
 /** Encuentra el giro que mejor describe el texto (giro, frase, qué vende). Cae a `general`. */
 export function giroDe(...textos: (string | null | undefined)[]): Giro {
   for (const t of textos) {
@@ -477,6 +494,9 @@ export function giroDe(...textos: (string | null | undefined)[]): Giro {
     if (!n.trim()) continue;
     const exacto = GIROS.find((g) => g.clave === n.trim());
     if (exacto) return exacto;
+    const frase = FRASES_QUE_DECIDEN.find((f) => f.patron.test(n));
+    const porFrase = frase ? GIROS.find((g) => g.clave === frase.clave) : undefined;
+    if (porFrase) return porFrase;
     const porPatron = GIROS.find((g) => g.patron.test(n));
     if (porPatron) return porPatron;
   }

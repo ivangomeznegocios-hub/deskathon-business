@@ -8,6 +8,7 @@ import { revisarDominio, type EstadoDominio } from '../../herramientas/dominio';
 import type { Constructora, ContextoConstruccion, ResultadoConstruccion } from '../../tipos';
 import { EsquemaDominiosIA, type ContenidoDominios, type SugerenciaDominio } from './esquema';
 import { kitParaPagina } from './estilo';
+import { sinPreguntasRepetidas } from './preguntas';
 import { generarMiniaturaDominios } from './recursos-visuales';
 import { slugSeguro } from './seguridad';
 import { limpiarCiudad, limpiarFrase, queVendeComoNombre, tituloCorto } from './textos';
@@ -344,7 +345,8 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
     archivos: [archivoResumen],
     miniatura,
     salidas: { descargar: true, conectar: 'no' },
-    preguntas:
+    // Sin insistir: si ya se le preguntó en esta plática, no se repite al rehacerlos.
+    preguntas: sinPreguntasRepetidas(
       ocupados.length > 0
         ? [
             {
@@ -356,5 +358,7 @@ export const construirDominios: Constructora = async (ctx: ContextoConstruccion)
             },
           ]
         : [],
+      ctx.hilo,
+    ),
   };
 };

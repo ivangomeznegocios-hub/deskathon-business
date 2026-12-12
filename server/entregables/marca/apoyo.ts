@@ -260,6 +260,13 @@ export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
 }
 
 /**
+ * Frases que presentan un color como del dueño ("tu color de siempre", "el que ya reconocen", "respeta tus colores"):
+ * solo valen si de verdad se leyeron sus colores (`coloresDetectados`).
+ */
+export const AFIRMA_COLOR_PROPIO =
+  /de siempre|ya (te )?reconoc|ya (lo |la |los |las )?usas?\b|ya conocen|que ya tienes|tu color actual|tus colores actuales|(respet|conserv|mantien|manten)[a-z]* (tus|sus) colores/i;
+
+/**
  * Colores que el negocio YA usa: los que se leyeron de su página y los de su marca detectada (origen `detectada`,
  * que también sale de su página). Nunca los de una marca que propusimos nosotros (`propuesta`), la que el dueño
  * aprobó de lo que propusimos (`aprobada`) ni la neutra del sistema: esos no son "sus colores de siempre" (H-38).

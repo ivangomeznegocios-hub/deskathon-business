@@ -380,16 +380,19 @@ export function boton(c: Contexto, texto: string, sup: Superficie, tam: number, 
   const flecha = Math.round(tam * 0.95);
   const padX = Math.round(tam * 1.05);
   const gap = Math.round(tam * 0.5);
-  const aj = ajustarTexto(texto, {
+  const opciones = {
     familia: c.cuerpo.familia,
-    peso: 700,
+    peso: 700 as const,
     anchoMax: Math.max(60, anchoMax - padX * 2 - flecha - gap),
     altoMax: tam * 2.5,
     tamMax: tam,
     tamMin: tam * 0.78,
     interlineado: 1.18,
-    maxLineas: 2,
-  });
+  };
+  // Un botón se ve como botón en un solo renglón: primero se prueba así (con la letra hasta 78 %) y solo si
+  // no cabe se parte en dos renglones.
+  let aj = ajustarTexto(texto, { ...opciones, maxLineas: 1 });
+  if (aj.recortado) aj = ajustarTexto(texto, { ...opciones, maxLineas: 2 });
   const padY = Math.round(tam * 0.62);
   const alto = Math.round(aj.alto + padY * 2);
   const ancho = Math.round(aj.ancho + padX * 2 + flecha + gap);

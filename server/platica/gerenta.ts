@@ -40,6 +40,7 @@ import {
   esParaDespues,
   interpretar,
   leerBoton,
+  noEntiende,
   pendientes,
   revisarDecisiones,
   revisarTexto,
@@ -67,7 +68,7 @@ export const SISTEMA_GERENTA = `Eres la Gerenta de DeskANT: una hormiguita con c
 Tú platicas con el dueño, lo buscas en internet, confirmas con él qué es suyo, preguntas solo lo indispensable y llamas a las hormiguitas que sí necesita hoy.
 
 <equipo>
-- marca: nombre contra marcas conocidas, logo, colores y tipografías, eslogan y textos, manual de marca, pasos para registrar su marca (IMPI).
+- marca: nombre contra marcas conocidas, logo, colores y tipografías, eslogan y textos, manual de marca, pasos para registrar su marca (IMPI). No propone nombres: si el negocio todavía no tiene nombre, está bien, pero no le prometas que le ayudamos a elegirlo; dile que cuando lo tenga, va en su logo y su página.
 - redes: qué redes le convienen (de 1 a 4, con su porqué), calendario y 7 publicaciones de su primera semana, perfiles completos.
 - visibilidad: ficha de Google Maps, reseñas y cómo pedirlas, datos iguales en todos lados, que aparezca en Google y en asistentes de IA.
 - infraestructura: su página con cotizador y botón de WhatsApp, liga única para sus perfiles, dominio.
@@ -143,12 +144,28 @@ export function huellaActivos(activos: Activo[]): string {
   return h.toString(36);
 }
 
-/** Preguntas que ya hizo la Gerenta (mensajes suyos con "?" después del primero). */
 /** Cómo recibe la Gerenta (sin IA) lo que el dueño contestó, antes de la siguiente pregunta. */
 const ACUSES = ['¡Gracias! ', 'Anotado. ', 'Perfecto. ', 'Muy bien. '];
 
+/** Preguntas que ya hizo la Gerenta (mensajes suyos con "?" después del primero). */
 export function preguntasHechas(hilo: MensajeVisible[]): number {
   return hilo.filter((m) => m.autor === 'hormiga' && m.texto.includes('?') && m.tarjetas.length === 0).length;
+}
+
+/**
+ * Preguntas que cuentan para el tope: una por tema. Volver a preguntar lo mismo porque no se entendió ("Te lo pregunto
+ * de otra forma…") no gasta otra, para que un dueño que se confunde no se quede sin la del WhatsApp o la del logo.
+ */
+export function preguntasParaElTope(hilo: MensajeVisible[]): number {
+  const temas = new Set<string>();
+  let sueltas = 0;
+  for (const m of hilo) {
+    if (m.autor !== 'hormiga' || !m.texto.includes('?') || m.tarjetas.length) continue;
+    const clave = m.botones.map((bt) => leerBoton(bt.valor)?.clave).find(Boolean) ?? claveDePeticion(m.pide);
+    if (clave) temas.add(clave);
+    else sueltas++;
+  }
+  return temas.size + sueltas;
 }
 
 function sinDato(v: unknown): string {
@@ -193,7 +210,7 @@ function indicacion(e: EstadoTurno, lista: Pendiente[], hechas: number): string 
 export function armarEntrada(e: EstadoTurno): string {
   const n = e.negocio;
   const lista = pendientes(n, e.activos);
-  const hechas = preguntasHechas(e.hilo);
+  const hechas = preguntasParaElTope(e.hilo);
   const nuevos = e.nuevos.map((m) => mensajeParaIA(m, botonDe(m, e.hilo), preguntaDe(m, e.hilo), e.guardado.get(m.id))).join('\n');
   return `<turno>
 <datos_del_negocio>
@@ -542,6 +559,15 @@ const OTRA_VEZ: Record<ClavePendiente, string> = {
   contrasenas: '¿Quién entra a tus redes y a tu página para cambiarlas: tú u otra persona?',
   logo: 'Si tienes tu logo, súbelo con el botón de abajo. Si no, no pasa nada.',
 };
+/**
+ * Si dice que no entiende o pregunta qué es ("No sé qué es eso", "No entiendo"), nada se guarda (`interpretar`) y, sin
+ * IA, se le explica en una frase antes de volver a preguntarle (la IA ya lo explica sola). Sin explicación aquí, se le
+ * pregunta de otra forma (`OTRA_VEZ`).
+ */
+const QUE_ES: Partial<Record<ClavePendiente, string>> = {
+  marca_registrada: 'No te preocupes: registrar tu marca es apartar su nombre para que nadie más lo use. ',
+};
+
 /** "¿Para qué quieres saber eso?", "¿por qué?", "¿y eso?" (sin \b: no funciona después de una "é"). */
 const PREGUNTA_PARA_QUE = /^[\s¿¡]*(?:y\s+)?(?:para\s+qu[eé]|por\s*qu[eé]|y\s+eso|eso\s+para\s+qu[eé])(?![a-záéíóúñ])/i;
 
@@ -583,6 +609,7 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
   let conImagen = false;
   const sinEntender = new Set<ClavePendiente>();
   const preguntoParaQue = new Set<ClavePendiente>();
+  const noEntendio = new Set<ClavePendiente>();
   for (const m of e.nuevos) {
     const boton = leerBoton(botonDe(m, e.hilo));
     const clave = boton?.clave ?? preguntaDe(m, e.hilo);
@@ -602,6 +629,7 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
     }
     if (clave && !parche && !enlaces.length && !imagenes.length && !fuera && !(e.primerTurno && m === e.nuevos[0])) {
       if (PREGUNTA_PARA_QUE.test(m.texto)) preguntoParaQue.add(clave);
+      else if (noEntiende(m.texto)) noEntendio.add(clave);
       else sinEntender.add(clave);
     }
   }
@@ -640,7 +668,7 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
   let lista = pendientes(negocio, activos);
   let prefijo = '';
   let texto: string | null = null;
-  const dudosa = lista.find((x) => sinEntender.has(x.clave) || preguntoParaQue.has(x.clave));
+  const dudosa = lista.find((x) => sinEntender.has(x.clave) || preguntoParaQue.has(x.clave) || noEntendio.has(x.clave));
   if (dudosa) {
     lista = [dudosa, ...lista.filter((x) => x !== dudosa)];
     if (preguntoParaQue.has(dudosa.clave)) {
@@ -649,13 +677,17 @@ async function guionReglas(deps: Deps, e: EstadoTurno, usar: Usar): Promise<stri
       await aplicarParche(deps, id, { perfil: { notas: { [`omitido_${dudosa.clave}`]: 'despues' } } });
       lista = lista.slice(1);
       prefijo = 'No te preocupes, eso lo vemos después. ';
+    } else if (noEntendio.has(dudosa.clave)) {
+      // Dijo que no entiende o preguntó qué es: se le explica (o se le pregunta de otra forma), sin decirle que no se le entendió.
+      prefijo = QUE_ES[dudosa.clave] ?? 'Te lo pregunto de otra forma: ';
+      if (!QUE_ES[dudosa.clave]) texto = OTRA_VEZ[dudosa.clave];
     } else {
       prefijo = 'Perdón, no te entendí bien. ';
       texto = OTRA_VEZ[dudosa.clave];
     }
   }
   if (fueraDeAlcance) prefijo = `Eso lo ve mejor un asesor de Punto Empresarios: ya te lo dejé anotado. ${prefijo}`;
-  if (lista.length && preguntasHechas(e.hilo) < MAX_PREGUNTAS) {
+  if (lista.length && preguntasParaElTope(e.hilo) < MAX_PREGUNTAS) {
     const p = lista[0];
     const ultimo = e.nuevos.at(-1);
     const omitio = !!ultimo && esParaDespues(botonDe(ultimo, e.hilo), ultimo.texto);
@@ -699,8 +731,9 @@ export async function turnoGerenta(deps: Deps, trabajo: Trabajo, entorno: Entorn
 
   const estado: EstadoTurno = { negocio, hilo, activos, historial, nuevos, primerTurno, huella, simulada: entorno.ia.modo === 'simulada', guardado };
 
-  // Tope duro: si ya van dos preguntas de más sin llamar al equipo, las reglas guardan lo último y llaman.
-  if (negocio.etapa === 'platica' && !primerTurno && preguntasHechas(hilo) >= MAX_PREGUNTAS + 2) {
+  // Tope duro: si ya van dos preguntas de más sin llamar al equipo (o demasiados mensajes con pregunta, aunque se
+  // repitan: cada tema se pregunta a lo más dos veces), las reglas guardan lo último y llaman.
+  if (negocio.etapa === 'platica' && !primerTurno && (preguntasParaElTope(hilo) >= MAX_PREGUNTAS + 2 || preguntasHechas(hilo) >= MAX_PREGUNTAS * 2 + 2)) {
     entorno.bitacora('gerenta: tope de preguntas; llamo al equipo con las reglas');
     await respaldo(deps, estado, entorno, historial);
     return;

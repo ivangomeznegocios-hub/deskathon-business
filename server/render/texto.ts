@@ -164,7 +164,13 @@ export function ajustarTexto(texto: string, o: OpcionesAjuste): TextoAjustado {
     const caben = Math.max(1, Math.min(o.maxLineas ?? 99, Math.floor((o.altoMax + 0.5) / (t * o.interlineado))));
     if (lineas.length > caben) {
       lineas = lineas.slice(0, caben);
-      let ultima = lineas[caben - 1].replace(/[\s.,;:¡!¿?-]+$/, '');
+      // Se quitan palabras completas (nunca media palabra) y no se deja "de", "y" o "para" colgando al final.
+      const conectora = /^(de|del|la|las|el|los|y|e|o|a|en|con|para|por|tu|tus|su|sus|un|una)$/i;
+      const palabrasUltima = lineas[caben - 1].replace(/[\s.,;:¡!¿?-]+$/, '').split(' ');
+      while (palabrasUltima.length > 1 && (medir(`${palabrasUltima.join(' ')}…`) > anchoUtil || conectora.test(palabrasUltima[palabrasUltima.length - 1]))) {
+        palabrasUltima.pop();
+      }
+      let ultima = palabrasUltima.join(' ').replace(/[\s.,;:-]+$/, '');
       while (ultima.length > 1 && medir(`${ultima}…`) > anchoUtil) {
         ultima = ultima.slice(0, -1).replace(/[\s.,;:-]+$/, '');
       }

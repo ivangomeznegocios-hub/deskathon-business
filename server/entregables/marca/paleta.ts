@@ -23,6 +23,7 @@ import { motorPlantillas } from '../../render';
 import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
+  AFIRMA_COLOR_PROPIO,
   REGLAS_MARCA_COMUNES,
   avisoSinNombre,
   coloresDetectados,
@@ -155,8 +156,6 @@ function estiloConGiro(estilo: string, giro: Giro): string {
   return `${giro.etiqueta.toLowerCase()} · ${limpio}`;
 }
 
-/** Frases que presentan un color como del dueño ("tu color de siempre", "el que ya reconocen"): solo valen si se leyó. */
-const AFIRMA_COLOR_PROPIO = /de siempre|ya (te )?reconoc|ya (lo |la |los |las )?usas?\b|ya conocen|que ya tienes|tu color actual|tus colores actuales/i;
 
 /** Revisa lo que propuso la IA campo por campo; lo que no sirva se toma del respaldo. */
 function sanearPropuesta(dato: PropuestaPaleta, respaldo: PropuestaPaleta, hayColoresSuyos = true): PropuestaPaleta {

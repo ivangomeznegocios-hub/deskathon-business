@@ -220,6 +220,30 @@ describe('sí / no', () => {
     expect(siNo('pues no sé, mi sobrino lo hizo')).toBe('no_se');
     expect(siNo('Mi sobrino la tiene')).toBeNull();
   });
+
+  it('B3: "Tengo un negocio" no dice el giro', () => {
+    expect(giroDeFrase('Tengo un negocio')).toBeNull();
+    expect(giroDeFrase('Hola, tengo un pequeño negocio en Puebla')).toBeNull();
+    expect(giroDeFrase('Tengo un negocio de pasteles')?.giro).toBe('Pasteles');
+    expect(giroDeFrase('Tengo una empresa de limpieza')?.giro).toBe('Limpieza');
+  });
+
+  it('B3: "No tengo", "Aún no" o "No tiene" a "¿Qué vendes?" no son un giro', () => {
+    for (const x of ['No tengo', 'Aún no', 'No tiene', 'Todavía no tiene nombre', 'Ninguno']) expect(limpiarGiro(x), x).toBeNull();
+    expect(limpiarGiro('Nopales y tortillas')).toBe('Nopales y tortillas');
+    expect(limpiarGiro('Novias y XV años')).toBe('Novias y XV años');
+  });
+
+  it('B3: "No entiendo" no es un "no" (no contestó)', () => {
+    expect(siNo('No entiendo')).toBeNull();
+    expect(siNo('no le entiendo')).toBeNull();
+    expect(siNo('No comprendo, ¿qué es?')).toBeNull();
+    expect(siNo('No me queda claro')).toBeNull();
+    expect(siNo('¿Qué es eso?')).toBeNull();
+    expect(siNo('No sé qué es eso')).toBe('no_se');
+    expect(siNo('No, no está registrada')).toBe('no');
+    expect(siNo('No')).toBe('no');
+  });
 });
 
 describe('candado de lo que la IA quiere guardar', () => {

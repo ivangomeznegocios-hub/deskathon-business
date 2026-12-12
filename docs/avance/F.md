@@ -1,5 +1,46 @@
 # Carril F · avance
-Actualizado: 21:33 (F5)
+Actualizado: 22:11 (F5)
+
+## F5 · 22:11 · recorrido completo en mi servidor (IA simulada)
+- `pruebas/recorrido.ts` contra mi servidor local (8788, datos en memoria) con la pastelería de H ("Tengo una pastelería
+  en Puebla, se llama Pastelería Doña Chela…", sin redes): mis 11 soluciones de Redes y Visibilidad salen **listas** en
+  18–32 s (Publicidad no entra sola). **H-46 visto en el flujo real:** en el hilo de Visibilidad hay un solo mensaje (la
+  pregunta de C); ninguna de mis constructoras agregó otra. Registro: `tmp/F2/recorrido.log`, estado en
+  `tmp/F2/estado-recorrido.json`. (El recorrido no "llega al resumen" sin `--aprobar` porque todo queda esperando el visto
+  bueno; el cierre sí se escribe. No es falla.)
+- Arreglado de paso: el texto para asistentes decía "Para pedir o pedir informes"; ahora "Para hacer un pedido o pedir
+  informes" (y "inscribirse", no "inscribirte", porque ahí se habla del negocio). `asistentes.ts`.
+- Le pasé a B3 (pedidos) que sin IA su respuesta a "Después te las paso" sale como si hubiera mandado algo.
+- Tipos limpios; Google y segunda vuelta 22/22 en verde. Servidor apagado al terminar.
+
+## F5 · 21:53 · tercer negocio (maquila que le vende a empresas)
+- Corrí **Textiles Ordaz** (maquila de playeras para marcas, solo Facebook, sin WhatsApp) en las 12 constructoras con
+  IA simulada: ninguna falla, semana 1 en 6 s y las demás en menos de 1 s. Revisé cada texto y las imágenes.
+- Arreglado lo que se leía mal:
+  - el viernes decía "Mándanos cantidad… Mándanos mensaje"; ahora "Dinos cantidad, diseño y fecha de entrega" (`semana1.ts`)
+  - bio, ficha y texto para asistentes ya no repiten "Trabajamos con marcas y empresas" cuando lo que hace ya lo dice
+    (`yaDiceConQuien` en `negocio.ts`)
+  - reseñas: "Escríbele hoy a 5 marcas y empresas contentos" sin WhatsApp → "…que ya confían en ti", con el canal que
+    sí tiene y el momento según el giro (`resenas.ts`)
+  - el anuncio "Cómo cotizar" empezaba por el paso 2; ahora "Mándanos mensaje hoy. Te enviamos tu cotización con tiempos
+    y arrancamos tu pedido." (`anuncios.ts`)
+  - el título genérico "Escríbenos hoy" (chocaba con "Escríbenos por WhatsApp") → "Estamos para ayudarte"
+- Prueba nueva en `segunda-vuelta.test.ts` con ese negocio. Tipos limpios y 33 pruebas en verde.
+
+## F5 · 21:43 · H-33 y repaso de lo pedido
+- **H-33, lo de F:** el tiempo sin publicar se dice como persona: "más de 3 años y medio", "casi 4 años" (3.96 años),
+  nunca "44 meses" (`haceCuantoTiempo` en `comun.ts`). La frase de la cámara es de C.
+- H-05 y H-06 siguen arreglados (lo vi en las imágenes); H-37 no es de F y en mis textos de tamales no sale nada de
+  tacos. Contestado todo en `docs/pedidos.md` (líneas `[F5 → H]`).
+- Tipos limpios y **32/32 pruebas en verde** en mis tres carpetas (21:43).
+
+## F5 · 21:39 · H-46 (una sola pregunta en Visibilidad)
+- De mis constructoras de Visibilidad sale a lo más **una** pregunta y **ninguna** si la revisión ya pidió la ficha
+  (`yaSePidioLaFicha` en `fichaPropia.ts`: su cámara con `necesita`). `ficha.ts` junta teléfono y pendientes en una;
+  `resenas.ts` pide captura solo con ficha confirmada y reseñas sin leer; `qr.ts` y `correcciones.ts` ya no preguntan.
+  Ojo: cada constructora solo ve su propia cámara (`grupoDe` en la orquesta), por eso la de la ficha es la que decide.
+- Prueba nueva en `segunda-vuelta.test.ts`. Tipos limpios y 31/31 pruebas en verde.
+- No levanté el producto completo para verlo en la interfaz: hay ~1.1 GB libres; lo prueba H de punta a punta.
 
 ## F5 · 21:33 · nada cortado con "…"
 - **Perfiles e historias con IA real** (Dulce Lupita): 6 s y 21 s, bien escritos y sin datos inventados; la portada

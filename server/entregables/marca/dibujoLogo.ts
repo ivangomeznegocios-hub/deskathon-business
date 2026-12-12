@@ -79,7 +79,10 @@ function luminanciaBaja(hex: string): boolean {
   return !esClaro(hex) && contraste(hex, '#FFFFFF') >= 7;
 }
 
-/** Divide un nombre largo en dos renglones parejos. */
+/** Palabras que van pegadas a la siguiente: un renglón no debe terminar en ellas ("Doña / Lupita", "de / Puebla"). */
+const PEGADA_A_LA_SIGUIENTE = /^(de|del|la|las|el|los|y|e|&|doña|don|san|santa|mi|tu|su)$/i;
+
+/** Divide un nombre largo en dos renglones parejos, sin separar "Doña" de "Lupita" ni dejar un "de" al final. */
 function dosRenglones(nombre: string): [string, string] | null {
   const palabras = nombre.split(/\s+/).filter(Boolean);
   if (palabras.length < 3 || nombre.length < 19) return null;
@@ -88,8 +91,9 @@ function dosRenglones(nombre: string): [string, string] | null {
   for (let i = 1; i < palabras.length; i++) {
     const a = palabras.slice(0, i).join(' ');
     const b = palabras.slice(i).join(' ');
-    if (Math.abs(a.length - b.length) < dif) {
-      dif = Math.abs(a.length - b.length);
+    const d = Math.abs(a.length - b.length) + (PEGADA_A_LA_SIGUIENTE.test(palabras[i - 1]) ? 12 : 0);
+    if (d < dif) {
+      dif = d;
       mejor = [a, b];
     }
   }
@@ -192,6 +196,30 @@ function horizontal(d: DatosLogo, modo: 'color' | 'blanco'): string {
 
 /* ═══════════════════════════ Sello ═══════════════════════════ */
 
+/** Grados máximos de cada arco: así el texto nunca llega a las estrellitas de los lados (a 90°), H-39. */
+const ARCO_ARRIBA_MAX = 158;
+const ARCO_ABAJO_MAX = 146;
+
+/** Parte un nombre en dos (arriba más largo o igual), entre palabras y lo más parejo posible. */
+function partirEnDos(nombre: string): [string, string] | null {
+  const palabras = nombre.split(/\s+/).filter(Boolean);
+  if (palabras.length < 2) return null;
+  let mejor: [string, string] | null = null;
+  let dif = Infinity;
+  for (let i = 1; i < palabras.length; i++) {
+    const a = palabras.slice(0, i).join(' ');
+    const b = palabras.slice(i).join(' ');
+    // Una palabrita suelta abajo ("DE", "Y") no se ve bien: se queda con la de arriba.
+    if (/^(de|del|la|las|el|los|y|e)$/i.test(palabras[i - 1]) && i < palabras.length) continue;
+    const d = Math.abs(a.length - b.length) + (a.length < b.length ? 2 : 0);
+    if (d < dif) {
+      dif = d;
+      mejor = [a, b];
+    }
+  }
+  return mejor;
+}
+
 function sello(d: DatosLogo, mono: string | null): string {
   const tc = tintas(d);
   const R = 300;
@@ -200,20 +228,49 @@ function sello(d: DatosLogo, mono: string | null): string {
   const tinta = mono ?? tc.nombre;
   const acento = mono ?? tc.acento;
   const nombre = d.nombre.toLocaleUpperCase('es-MX');
-  // El nombre en arco arriba: se achica hasta que cabe en 200°; si no, va derecho al centro.
+  // Arriba la línea base va en 212: así los acentos de las mayúsculas (Í, É, Ñ) no tocan el anillo delgado (r 276).
+  const enArco = (texto: string, tam: number, abajo: boolean, familia = d.fuenteNombre, track = 0.12) =>
+    textoEnArco(texto, familia, 700, tam, abajo ? { radio: 262, abajo: true, tracking: tam * track, fill: tinta } : { radio: 212, tracking: tam * track, fill: tinta });
+
+  // 1) El nombre completo en el arco de arriba, de 58 a 40 px, sin pasar de ARCO_ARRIBA_MAX.
   let tam = 58;
-  let arriba = textoEnArco(nombre, d.fuenteNombre, 700, tam, { radio: 222, tracking: tam * 0.12, fill: tinta });
-  while (arriba.grados > 200 && tam > 36) {
-    tam -= 3;
-    arriba = textoEnArco(nombre, d.fuenteNombre, 700, tam, { radio: 222, tracking: tam * 0.12, fill: tinta });
+  let arriba = enArco(nombre, tam, false);
+  while (arriba.grados > ARCO_ARRIBA_MAX && tam > 40) {
+    tam -= 2;
+    arriba = enArco(nombre, tam, false);
   }
-  const nombreEnArco = arriba.grados <= 200;
-  const textoAbajo = d.subtitulo ? d.subtitulo.toLocaleUpperCase('es-MX') : nombreEnArco ? '' : nombre;
-  let tamAbajo = 38;
-  let abajo = textoAbajo ? textoEnArco(textoAbajo, d.fuenteApoyo, 700, tamAbajo, { radio: 262, abajo: true, tracking: tamAbajo * 0.16, fill: tinta }) : null;
-  while (abajo && abajo.grados > 150 && tamAbajo > 24) {
-    tamAbajo -= 2;
-    abajo = textoEnArco(textoAbajo, d.fuenteApoyo, 700, tamAbajo, { radio: 262, abajo: true, tracking: tamAbajo * 0.16, fill: tinta });
+  let nombreEnArco = arriba.grados <= ARCO_ARRIBA_MAX;
+  let abajo: { svg: string; grados: number } | null = null;
+
+  if (nombreEnArco) {
+    // 2) Abajo, la línea de apoyo (giro · ciudad), si hay.
+    const textoAbajo = d.subtitulo ? d.subtitulo.toLocaleUpperCase('es-MX') : '';
+    let tamAbajo = 38;
+    abajo = textoAbajo ? enArco(textoAbajo, tamAbajo, true, d.fuenteApoyo, 0.16) : null;
+    while (abajo && abajo.grados > ARCO_ABAJO_MAX && tamAbajo > 22) {
+      tamAbajo -= 2;
+      abajo = enArco(textoAbajo, tamAbajo, true, d.fuenteApoyo, 0.16);
+    }
+    if (abajo && abajo.grados > ARCO_ABAJO_MAX) abajo = null;
+  } else {
+    // 3) Nombre largo: se parte entre el arco de arriba y el de abajo (como los sellos de siempre), con la misma
+    //    letra y el mismo tamaño en los dos; la línea de apoyo ya no cabe y se omite.
+    const partes = partirEnDos(nombre);
+    if (partes) {
+      let t = 54;
+      let a = enArco(partes[0], t, false, d.fuenteNombre, 0.1);
+      let b = enArco(partes[1], t, true, d.fuenteNombre, 0.1);
+      while ((a.grados > ARCO_ARRIBA_MAX || b.grados > ARCO_ABAJO_MAX) && t > 30) {
+        t -= 2;
+        a = enArco(partes[0], t, false, d.fuenteNombre, 0.1);
+        b = enArco(partes[1], t, true, d.fuenteNombre, 0.1);
+      }
+      if (a.grados <= ARCO_ARRIBA_MAX && b.grados <= ARCO_ABAJO_MAX) {
+        arriba = a;
+        abajo = b;
+        nombreEnArco = true;
+      }
+    }
   }
   let cuerpo = `<g transform="translate(${C} ${C})">`;
   cuerpo += `<circle r="${R - 6}" fill="none" stroke="${anillo}" stroke-width="12"/>`;
