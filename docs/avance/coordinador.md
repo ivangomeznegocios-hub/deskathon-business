@@ -1,5 +1,25 @@
 # Coordinador · avance
-Actualizado: 21:38
+Actualizado: sábado 07:30
+
+## Sábado 07:30 · publicación de la vuelta del dueño
+- **En producción desde las 07:24** (<https://deskant.vercel.app>, commit `4a04a61`): todo lo que los carriles
+  K, B3, A4, A5, R, CF/CF2 y D5 dejaron en el disco hasta las 03:37. Antes de publicar: tipos limpios en todo el
+  proyecto (`tsc` salida 0) y `npx vitest run pruebas` 39/39.
+- **Panel reconstruido y validado** a las 07:24 contra producción (HormigIA 1.0.0). La carpeta `panel/` ya va
+  dentro del repositorio.
+- **Visto en el navegador contra producción:** la pantalla de inicio (con micrófono), la demostración
+  (`?simulado`: Gerenta en una tarjeta, presentación de Marca, "Avance del equipo", "Salud digital") y un negocio
+  creado ANTES de esta versión (abre bien con la interfaz nueva: estrellas "Terminada", avance 100 %). Sin
+  errores en la consola.
+- **Lo que falló en la noche (mío):** mi tarea se detuvo cerca de la 1:00 y no volvió a correr hasta las 07:10.
+  No salieron las publicaciones de 1:30, 3:30 y 5:30, ni hubo guardián de memoria después de la 1:22. Windows se
+  reinició a las 03:39 (sin memoria); los carriles volvieron a las 07:05, pasado el congelado, y no cambiaron código.
+- **Disco:** C: llegó a 0.7 GB libres. Causa: 163 perfiles de navegador de prueba en `tmp/A4` (11.7 GB), ya
+  borrados, y el archivo de paginación de Windows (15 GB, lo maneja el sistema). Quedaron 12 GB libres.
+- **Sin integrar:** el arreglo que B3 dejó listo en `tmp/B3/` (en "Tu competencia", una respuesta que empieza con
+  "No sé, creo que…" no rehace la comparación). No inventa ni rompe nada; se quedó fuera por el congelado.
+
+## Viernes 21:38 (lo de abajo es la bitácora anterior)
 
 ## Ya funciona (probado)
 - **La columna del servidor completa**: base de datos, núcleo, fila de trabajos, orquesta, rutas de la API,

@@ -12,6 +12,16 @@ tenga. Un equipo de agentes de IA, que se ven como hormiguitas en un hormiguero 
 
 Nada se publica ni se conecta sin la aprobación del dueño. Nunca se inventan datos.
 
+## Pruébalo
+
+| Dónde | Cómo |
+| --- | --- |
+| **Web** | <https://deskant.vercel.app> — escribe a qué se dedica tu negocio y pega los enlaces que tengas. Funciona en celular y en computadora. |
+| **Demostración sin costo** | <https://deskant.vercel.app/?simulado> — el mismo recorrido con un negocio de ejemplo, sin IA ni servidor (`&velocidad=5` lo acelera, `&auto` contesta solo). |
+| **Panel de la comunidad de Deska** | La carpeta [`panel/`](panel/) ya está compilada (se llama **HormigIA**). En Deska: *Biblioteca de paneles → Build a panel → Load a folder* y elige esa carpeta. Es la misma interfaz, hablando con el mismo servidor. |
+
+Para volver a compilar el panel: `VITE_API=https://deskant.vercel.app npm run build:panel && npm run validar:panel`.
+
 ## El equipo
 
 | Hormiguita | Qué hace |
