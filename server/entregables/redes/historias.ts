@@ -19,9 +19,10 @@ import {
   pedidoDelDueno,
   redesElegidasDelNegocio,
 } from './comun';
+import { avisoDeCambios, direccionParaGuardar, direccionVisual, disenoPara } from './direccion';
 import { estiloDeImagenes, ilustracionDelGiro } from './estilo';
 import { componerImagenMarca, crearMiniaturaMarca } from './imagenes';
-import { type DatosBase, datosBase, ofertaBreve } from './negocio';
+import { type DatosBase, datosBase, normalizar, ofertaBreve } from './negocio';
 import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto, primeraQueQuepa } from './seguro';
 
 const EsquemaHistoriasGuiones = z.object({
@@ -64,6 +65,10 @@ function encuestaDe(base: DatosBase): { titulo: string; sticker: string } {
     case 'a_pedido':
       return { titulo: '¿Para qué ocasión nos pedirías?', sticker: 'Encuesta: "Cumpleaños" / "Otra fiesta"' };
     case 'belleza':
+      // Estética de mascotas: a quien se consiente es al peludo.
+      if (/perr|canin|mascot|gato|felin|peludo/.test(normalizar(base.oferta))) {
+        return { titulo: '¿Cada cuánto consientes a tu peludo?', sticker: 'Encuesta: "Cada mes" / "En ocasiones"' };
+      }
       return { titulo: '¿Cada cuánto te consientes?', sticker: 'Encuesta: "Cada mes" / "En ocasiones"' };
     case 'salud':
       return { titulo: '¿Cuándo fue tu última revisión?', sticker: 'Encuesta: "Este año" / "Ya ni me acuerdo"' };
@@ -278,10 +283,13 @@ ${REGLAS_COMUNES_F}`;
   const usar = preferido.elegido ? preferido.estilo : fotosReales.length ? 'fotos' : 'colores';
   const fotoPara = async (k: number) => (usar === 'fotos' ? (fotosReales[k] ?? null) : usar === 'ilustraciones' ? await ilustracionDelGiro(ctx, k) : null);
   const fotoDe = [await fotoPara(0), null, await fotoPara(1)];
+  // Dirección visual (F6): colores y letras con lo que pidió al rehacer; la variante de cada historia según el negocio
+  // y la versión (antes las mismas tres maquetas para todos).
+  const direccion = direccionVisual(ctx, 'historias');
   const disenos: Array<{ plantilla: string; variante: number }> = [
-    { plantilla: fotoDe[0] ? 'foto_franja' : 'tipografia', variante: 1 },
-    { plantilla: 'tip', variante: 2 },
-    { plantilla: 'promocion', variante: 1 },
+    disenoPara([fotoDe[0] ? 'foto_franja' : 'tipografia'], direccion, 0),
+    disenoPara(['tip'], direccion, 1),
+    disenoPara(['promocion'], direccion, 2),
   ];
   const usoAmbientacion = false;
 
@@ -291,7 +299,7 @@ ${REGLAS_COMUNES_F}`;
       const img = await componerImagenMarca({
         formato: 'historia',
         plantilla: disenos[i].plantilla as Parameters<typeof componerImagenMarca>[0]['plantilla'],
-        kit: ctx.kit,
+        kit: direccion.kit,
         titulo: hist.tituloImagen,
         texto: hist.subtituloImagen,
         etiqueta: hist.etiquetaImagen,
@@ -338,6 +346,8 @@ ${REGLAS_COMUNES_F}`;
     },
   ];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  const cambiosImagen = avisoDeCambios(direccion);
+  if (cambiosImagen) vista.push({ tipo: 'aviso', tono: 'info', texto: cambiosImagen });
   if (fotosReales.length === 0 && usar === 'colores') {
     vista.push({
       tipo: 'aviso',
@@ -381,7 +391,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tus historias y guiones',
-    contenido: { ...dato, usoAmbientacion, deIA: ia.deIA, salirACuadro: cuadro },
+    contenido: { ...dato, usoAmbientacion, deIA: ia.deIA, salirACuadro: cuadro, direccion: direccionParaGuardar(direccion) },
     vista,
     archivos,
     miniatura,

@@ -25,6 +25,13 @@ const CORS: Record<string, string> = {
   'access-control-max-age': '86400',
 };
 
+/**
+ * Lo que solo lee (el sondeo de la interfaz, la foto del estado, los archivos y los recursos) no necesita las
+ * piezas de los carriles: así una función recién despierta contesta sin cargar la IA ni el dibujo de imágenes.
+ * Los trabajos las cargan solos antes de correr (`listo` en server/registro.ts). Carril AH.
+ */
+const SOLO_LECTURA = /^\/(?:api\/negocios\/[^/]+(?:\/eventos)?|f\/[^/]+\/[^/]+|recursos\/.+)$/;
+
 app.use('*', async (c, next) => {
   const anfitrion = c.req.header('x-forwarded-host') ?? c.req.header('host');
   if (anfitrion) {
@@ -32,7 +39,7 @@ app.use('*', async (c, next) => {
     fijarOrigen(`${protocolo}://${anfitrion}`);
   }
   if (c.req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-  await prepararRegistro();
+  if (!((c.req.method === 'GET' || c.req.method === 'HEAD') && SOLO_LECTURA.test(c.req.path))) await prepararRegistro();
   await next();
   for (const [nombre, valor] of Object.entries(CORS)) c.res.headers.set(nombre, valor);
   if (c.req.path.startsWith('/api/')) c.res.headers.set('cache-control', 'no-store');

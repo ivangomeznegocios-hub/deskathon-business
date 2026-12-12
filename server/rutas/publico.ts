@@ -138,7 +138,7 @@ export function crearRutasPublicas(obtenerNucleo: ProveedorNucleoPublico): Hono 
       status: 200,
       headers: {
         'Content-Type': mime,
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
         'Access-Control-Allow-Origin': '*',
         'X-Content-Type-Options': 'nosniff',
       },

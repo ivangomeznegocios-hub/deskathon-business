@@ -9,7 +9,7 @@ import { KIT_DEMO } from '../arnes';
 import { iaSimulada } from '../ia/simulador';
 import type { IA } from '../ia/tipos';
 import type { ContextoConstruccion, EntornoTrabajo, PeticionPlantilla, Trabajo } from '../tipos';
-import { aMediaFrase, construirEncargo, loQueFalta, sinInventar, tituloDePedido, type DatoEncargo } from './encargo';
+import { aMediaFrase, construirEncargo, depurarPendientes, loQueFalta, necesidadDe, pospuestos, sinInventar, sinPedirDeNuevo, tituloDePedido, type DatoEncargo } from './encargo';
 import { dibujante, esOtroPedido, estiloDeEstaVez, estiloDeTexto, formatoDePedido, fueraDelEncargo, nombreDeLaPieza, ocasionDe, pideLogo, pidePieza } from './encargo-imagen';
 import { turnoHormiga } from './hormiga';
 import { crearMemoria, type Memoria } from './memoria';
@@ -732,5 +732,118 @@ describe('B3 · fotos que manda el dueño y tareas de su "Trabajo personalizado"
     await turnoHormiga(m, trabajoHormiga(id, 'marca'), { ia, limite, quedaMs: () => limite - Date.now(), bitacora: () => undefined });
     expect(contesto).toContain('ya se está rehaciendo');
     expect(rehechas(m)).toHaveLength(0);
+  });
+});
+
+describe('B4 · lo que falta se pide una sola vez y nunca lo que ya dio (A6 10:05)', () => {
+  /** Lo que contestó la IA de verdad al pedirle un volante (prueba de A6 con un negocio sin WhatsApp). */
+  const comoLaIA = (o: { texto?: string; llamada?: string | null } = {}): DatoEncargo => ({
+    titulo: 'Volante de tu pastelería',
+    queEs: 'Te dejo tu volante listo para compartir. Cuando me pases tu WhatsApp, lo agrego.',
+    piezas: [{ titulo: 'Texto para WhatsApp', texto: o.texto ?? 'Pasteles hechos a mano para tus fiestas.\nPídelo por WhatsApp: [tu número de WhatsApp]' }],
+    pasos: [{ titulo: 'Descárgalo y compártelo con tus clientes' }],
+    tareas: [
+      { titulo: 'Decide cómo te van a contactar tus clientes', detalle: 'Puede ser un número, una red social o tu local; así lo agregamos al volante.' },
+      { titulo: 'Revisa los textos antes de publicarlos' },
+      { titulo: 'Pásame tu número de WhatsApp', detalle: 'Es lo único que falta para que tus clientes te escriban.' },
+    ],
+    faltan: ['tu número de WhatsApp'],
+    imagen: { titulo: 'Pasteles para tus fiestas', texto: null, etiqueta: null, llamada: o.llamada ?? null },
+  });
+  // Sin dibujar de verdad (la imagen no es lo que se prueba aquí).
+  const original = { ...dibujante };
+  beforeAll(() => {
+    dibujante.arte = async () => null;
+    dibujante.componer = async (p) => ({ bytes: new Uint8Array([137, 80, 78, 71]), mime: 'image/png', ancho: 1080, alto: 1350, plantilla: p.plantilla ?? 'auto' });
+  });
+  afterAll(() => {
+    Object.assign(dibujante, original);
+  });
+  const sinDibujo = (ctx: ContextoConstruccion) => ctx;
+
+  it('el caso de A6, sin WhatsApp: el dato va una sola vez, como pregunta, y no quedan tareas que lo repitan', async () => {
+    const r = await construirEncargo(sinDibujo(contexto({ instruccion: 'Hazme un volante', ia: iaQueContesta(comoLaIA()) })));
+    expect(r.tareas ?? []).toHaveLength(0);
+    expect(r.preguntas).toHaveLength(1);
+    expect(r.preguntas![0].texto).toBe('Para dejarlo completo me falta tu número de WhatsApp. ¿Me lo pasas?');
+    expect((r.contenido as { faltan: string[] }).faltan).toEqual(['tu número de WhatsApp']);
+    // Lo que falta se dice en la ficha una vez, y sin inventar un número.
+    const vista = JSON.stringify(r.vista);
+    expect(vista.match(/me falta/g)).toHaveLength(1);
+    expect(vista).toContain('[tu número de WhatsApp]');
+    // Lo que falta no se repite en "qué es" (ya lo dicen el aviso y la pregunta).
+    expect(r.vista[0]).toMatchObject({ tipo: 'aviso', texto: 'Te dejo tu volante listo para compartir.' });
+  });
+
+  it('con su WhatsApp confirmado: se usa (en el texto y en la imagen) y no se pide ni como tarea ni como pregunta', async () => {
+    const ia = iaQueContesta(comoLaIA({ llamada: 'Pídelo al [tu número]' }));
+    const r = await construirEncargo(sinDibujo(contexto({ instruccion: 'Hazme un volante', ia, whatsapp: '522221234567' })));
+    expect(r.tareas ?? []).toHaveLength(0);
+    expect(r.preguntas ?? []).toHaveLength(0);
+    const vista = JSON.stringify(r.vista);
+    expect(vista).toContain('Pídelo por WhatsApp: 222 123 4567');
+    expect(vista).not.toMatch(/\[tu número|me falta/);
+    expect((r.contenido as { imagen: { llamada: string | null } }).imagen.llamada).toBe('Pídelo al 222 123 4567');
+  });
+
+  it('con su WhatsApp: un número inventado por la IA se cambia por el suyo, no por un espacio que habría que pedir', async () => {
+    const ia = iaQueContesta({ ...comoLaIA({ texto: 'Pide al 55 1111 2222.' }), tareas: [], faltan: [] });
+    const r = await construirEncargo(sinDibujo(contexto({ instruccion: 'Hazme una tarjeta de presentación', ia, whatsapp: '522221234567' })));
+    expect(JSON.stringify(r.vista)).toContain('Pide al 222 123 4567.');
+    expect(JSON.stringify(r.vista)).not.toContain('55 1111 2222');
+    expect(r.preguntas ?? []).toHaveLength(0);
+  });
+
+  it('una tarea que pide un dato que no estaba en lo que falta pasa a ser la pregunta (no las dos)', async () => {
+    const ia = iaQueContesta({ ...comoLaIA({ texto: 'Pasteles hechos a mano.' }), faltan: [], tareas: [{ titulo: 'Pásame tu horario de los sábados' }, { titulo: 'Lleva el volante a imprimir' }] });
+    const r = await construirEncargo(sinDibujo(contexto({ instruccion: 'Hazme un volante', ia })));
+    expect(r.tareas?.map((t) => t.titulo)).toEqual(['Lleva el volante a imprimir']);
+    expect(r.preguntas).toHaveLength(1);
+    expect(r.preguntas![0].texto).toBe('Para dejarlo completo me falta tu horario de los sábados. ¿Me lo pasas?');
+    expect((r.contenido as { faltan: string[] }).faltan).toEqual(['tu horario de los sábados']);
+  });
+
+  it('si ya lo dejó para después, no se le vuelve a preguntar (la ficha sí dice qué falta)', async () => {
+    const ctx = sinDibujo(contexto({ instruccion: 'Hazme una tarjeta de presentación', ia: iaQueContesta(comoLaIA()) }));
+    const msj = (autor: 'hormiga' | 'dueno', texto: string, i: number) => ({ id: `h${i}`, hilo: 'marca', autor, texto, botones: [], tarjetas: [], adjuntos: [], pide: null, camaraId: null, creadoEn: '' });
+    (ctx as { hilo: unknown[] }).hilo = [msj('hormiga', 'Para dejarlo completo me falta tu WhatsApp. ¿Me lo pasas?', 1), msj('dueno', 'Después', 2)];
+    const r = await construirEncargo(ctx);
+    expect(r.preguntas ?? []).toHaveLength(0);
+    expect(r.tareas ?? []).toHaveLength(0);
+    expect(JSON.stringify(r.vista)).toContain('me falta tu número de WhatsApp');
+  });
+
+  it('reglas: mismo dato con otras palabras, tareas que piden datos y lo que ya dio', () => {
+    expect(necesidadDe('Decide cómo te van a contactar tus clientes')).toBe('contacto');
+    expect(necesidadDe('tu número')).toBe('contacto');
+    expect(necesidadDe('tu número de piezas mínimo')).toBeNull();
+    expect(necesidadDe('si haces entrega a domicilio')).toBeNull();
+    expect(necesidadDe('Elige la fecha de tu promoción')).toBe('fecha');
+    expect(necesidadDe('tu precio con descuento')).toBe('precio');
+    const nada = () => null;
+    const r = depurarPendientes(
+      ['tu precio por pieza', 'Tu precio', 'la fecha límite'],
+      [
+        { titulo: 'Dime el precio de tu pastel' },
+        { titulo: 'Comparte el volante en tus estados de WhatsApp' },
+        { titulo: 'Comparte el volante en tus estados de WhatsApp' },
+        { titulo: 'Checa el volante antes de imprimirlo' },
+        { titulo: 'Revisa tus reseñas cada semana' },
+        { titulo: 'Elige la fecha de tu promoción' },
+      ],
+      nada,
+    );
+    expect(r.faltan).toEqual(['tu precio por pieza', 'la fecha límite']);
+    expect(r.tareas.map((t) => t.titulo)).toEqual(['Comparte el volante en tus estados de WhatsApp', 'Revisa tus reseñas cada semana']);
+    // Lo que ya dio no se pide; "tu WhatsApp" con solo un teléfono fijo, sí.
+    const conTelefono = (t: string) => (/whats/i.test(t) ? null : necesidadDe(t) === 'contacto' ? '222 123 4567' : null);
+    expect(depurarPendientes(['tu número', 'tu WhatsApp'], [], conTelefono).faltan).toEqual(['tu WhatsApp']);
+    const hilo = [
+      { autor: 'hormiga', texto: 'Para dejarlo completo me faltan tu precio y la fecha. ¿Me lo pasas?' },
+      { autor: 'dueno', texto: 'después' },
+    ] as unknown as ContextoConstruccion['hilo'];
+    expect([...pospuestos(hilo)]).toEqual(['precio']);
+    expect(sinPedirDeNuevo('Tu tarjeta, lista para imprimir. Cuando me pases tu dirección y tu horario, los agrego.')).toBe('Tu tarjeta, lista para imprimir.');
+    expect(sinPedirDeNuevo('Si me pasas tu horario, lo pongo.')).toBe('Si me pasas tu horario, lo pongo.');
   });
 });

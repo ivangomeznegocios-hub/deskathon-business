@@ -27,6 +27,7 @@ import {
   redesElegidasDelNegocio,
   slugLimpio,
 } from './comun';
+import { composicionDe, direccionParaGuardar, direccionVisual, elegirDisenos, type Diseno } from './direccion';
 import { bloqueEstilo, estiloDeImagenes, ilustracionDelGiro, type EstiloImagen } from './estilo';
 import { componerImagenMarca, crearMiniaturaPublicaciones, crearVistaPerfil, generarFotoSegura } from './imagenes';
 import { type DatosBase, cortarNatural, datosBase, hashtagDe, hashtagNatural, invitacionCorta, normalizar, ofertaBreve, tituloLimpio } from './negocio';
@@ -35,21 +36,19 @@ import { AVISO_RESPALDO, generarConRespaldo, limpiarHashtags, limpiarTexto, reco
 
 type ClaveRanura = 'presentacion' | 'estrella' | 'proceso' | 'consejo' | 'invitacion' | 'resena' | 'horario' | 'como_pedir' | 'conversacion';
 
-interface Diseno {
-  plantilla: string;
-  variante: number;
-}
-
 interface Ranura {
   clave: ClaveRanura;
   /** Lo que se lee en el calendario. */
   calendario: string;
   /** Qué debe lograr la publicación (para la IA). */
   objetivo: string;
-  /** Diseño sin foto (tipográfico con la marca). */
-  sinFoto: Diseno;
-  /** Diseño si hay foto real del dueño; si no hay, esta ranura no usa foto. */
-  conFoto?: Diseno;
+  /**
+   * Plantillas que sirven sin foto (tipográficas con la marca). La variante y cuál de ellas, las decide la dirección
+   * visual de la versión (`./direccion.ts`): cambia por negocio y al rehacer.
+   */
+  sinFoto: string[];
+  /** Plantillas si hay foto real del dueño o ilustración; si no hay, esta ranura no usa foto. */
+  conFoto?: string[];
 }
 
 interface Publicacion {
@@ -104,49 +103,48 @@ function resenaCitable(ctx: ContextoConstruccion): ResenaCitable | null {
  */
 function planSemana(base: DatosBase, resena: ResenaCitable | null): Ranura[] {
   const sabado: Ranura = resena
-    ? { clave: 'resena', calendario: 'Lo que dicen de ti', objetivo: 'Agradecer la reseña real que te doy y animar a escribir.', sinFoto: { plantilla: 'cita', variante: 0 } }
+    ? { clave: 'resena', calendario: 'Lo que dicen de ti', objetivo: 'Agradecer la reseña real que te doy y animar a escribir.', sinFoto: ['cita'] }
     : base.horario
-      ? { clave: 'horario', calendario: 'Cuándo encontrarte', objetivo: `Compartir el horario confirmado (${base.horario}) e invitar a visitar o escribir.`, sinFoto: { plantilla: 'fecha_horario', variante: 0 } }
-      : { clave: 'como_pedir', calendario: base.vocab.comoPedir, objetivo: `Explicar en 3 pasos sencillos cómo ${base.vocab.verbo}. textoImagen: "1. … 2. … 3. …" (máx 150 caracteres).`, sinFoto: { plantilla: 'tip', variante: 0 } };
+      ? { clave: 'horario', calendario: 'Cuándo encontrarte', objetivo: `Compartir el horario confirmado (${base.horario}) e invitar a visitar o escribir.`, sinFoto: ['fecha_horario'] }
+      : { clave: 'como_pedir', calendario: base.vocab.comoPedir, objetivo: `Explicar en 3 pasos sencillos cómo ${base.vocab.verbo}. textoImagen: "1. … 2. … 3. …" (máx 150 caracteres).`, sinFoto: ['tip'] };
   // Sin foto, `foto_marco` dibuja arte del giro con los colores de la marca (motor de E2): el martes
   // "Lo que haces" se ve de producto y no de calendario (antes salía `fecha_horario` con renglones vacíos).
-  const martesSinFoto: Diseno = { plantilla: 'foto_marco', variante: 1 };
   return [
     {
       clave: 'presentacion',
       calendario: 'Preséntate',
       objetivo: 'Presentar el negocio: quiénes son y qué hacen, que se entienda a la primera.',
-      sinFoto: { plantilla: 'tipografia', variante: 0 },
-      conFoto: { plantilla: 'foto_franja', variante: 0 },
+      sinFoto: ['tipografia'],
+      conFoto: ['foto_franja'],
     },
     {
       clave: 'estrella',
       calendario: base.productos.length > 0 ? `Muestra: ${recortarFrase(base.productos[0], 22)}` : 'Lo que haces',
       objetivo: base.productos.length > 0 ? `Mostrar "${base.productos[0]}" (confirmado) y por qué conviene.` : `Mostrar lo que hacen (${base.oferta}) con un beneficio claro y verdadero.`,
-      sinFoto: martesSinFoto,
-      conFoto: { plantilla: 'foto_marco', variante: 1 },
+      sinFoto: ['foto_marco'],
+      conFoto: ['foto_marco', 'foto_franja'],
     },
     {
       clave: 'proceso',
       calendario: 'Así trabajas',
       objetivo: 'Contar cómo trabajan en dos momentos. textoImagen DEBE ser "ANTES → DESPUÉS": dos frases cortas (máx 45 caracteres cada una) unidas por " → ".',
-      sinFoto: { plantilla: 'antes_despues', variante: 2 },
+      sinFoto: ['antes_despues'],
     },
     {
       clave: 'consejo',
       calendario: 'Consejo útil',
       objetivo: 'Un consejo útil y verdadero de su giro que ayude aunque no compren. textoImagen: tres puntos "1. … 2. … 3. …" (máx 150 caracteres).',
-      sinFoto: { plantilla: 'tip', variante: 1 },
+      sinFoto: ['tip'],
     },
     {
       clave: 'invitacion',
       calendario: `Invita a ${base.vocab.verbo}`,
       objetivo: `Invitación directa a ${base.vocab.verbo} esta semana, sin promociones inventadas.`,
-      sinFoto: { plantilla: 'promocion', variante: 1 },
-      conFoto: { plantilla: 'promocion', variante: 1 },
+      sinFoto: ['promocion', 'tipografia'],
+      conFoto: ['promocion', 'foto_franja'],
     },
     sabado,
-    { clave: 'conversacion', calendario: 'Platica con tu gente', objetivo: 'Una pregunta sencilla para que la gente comente.', sinFoto: { plantilla: 'tipografia', variante: 2 } },
+    { clave: 'conversacion', calendario: 'Platica con tu gente', objetivo: 'Una pregunta sencilla para que la gente comente.', sinFoto: ['tipografia'] },
   ];
 }
 
@@ -539,14 +537,31 @@ ${listaRanuras}${notaResena}`,
     }
   }
 
+  // Dirección visual (F6): el kit del dueño (con lo que pidió al rehacer: colores, letra, tono) y una composición que
+  // depende del negocio y de la versión, para que la semana no sea la misma plantilla para todos ni al rehacer.
+  const direccion = direccionVisual(ctx, 'semana1');
+  const opcionesDe = (i: number, conFoto: boolean) => (conFoto && plan[i].conFoto ? (plan[i].conFoto as string[]) : plan[i].sinFoto);
+  const disenos: Diseno[] = composicionDe(
+    ctx,
+    direccion,
+    plan.map((_, i) => opcionesDe(i, fotoDe.has(i))),
+  );
+  // Para las vistas previas de los otros estilos (con o sin foto en la ranura de muestra).
+  const disenosOtroEstilo = elegirDisenos(
+    plan.map((_, i) => opcionesDe(i, !fotoDe.has(i))),
+    direccion.familia,
+    direccion.semilla,
+  );
+
   const componerDia = (i: number, foto: { bytes: Uint8Array; mime: string } | null) => {
     const ranura = plan[i];
     const pub = publicaciones[i];
-    const diseno = foto && ranura.conFoto ? ranura.conFoto : ranura.sinFoto;
+    const conFoto = Boolean(foto && ranura.conFoto);
+    const diseno = conFoto === (fotoDe.has(i) && Boolean(ranura.conFoto)) ? disenos[i] : disenosOtroEstilo[i];
     return componerImagenMarca({
       formato: 'cuadrado',
       plantilla: diseno.plantilla,
-      kit: ctx.kit,
+      kit: direccion.kit,
       titulo: pub.tituloImagen,
       texto: pub.textoImagen,
       etiqueta: pub.etiquetaImagen,
@@ -588,14 +603,17 @@ ${listaRanuras}${notaResena}`,
   const calendarioDias = plan.map((r, i) => ({ dia: dias[i].dia, fecha: dias[i].fecha, red, titulo: r.calendario, hora: horas[i] }));
 
   const fotosPerfil = imagenes.map((x) => ({ bytes: x.bytes, mime: x.mime }));
+  // La vista del perfil y la miniatura van con los colores y letras de esta versión (lo que pidió al rehacer).
+  const ctxVersion: ContextoConstruccion = { ...ctx, kit: direccion.kit };
   const [miniatura, perfil] = await Promise.all([
-    crearMiniaturaPublicaciones(ctx, 'miniatura-semana1.png', fotosPerfil),
-    crearVistaPerfil(ctx, 'asi-se-vera-tu-perfil.png', fotosPerfil, {
+    crearMiniaturaPublicaciones(ctxVersion, 'miniatura-semana1.png', fotosPerfil),
+    crearVistaPerfil(ctxVersion, 'asi-se-vera-tu-perfil.png', fotosPerfil, {
       red: red.split(' y ')[0],
       // Sin nombre, el nombre provisional ya es lo que vende: la bio no lo repite.
       bio: base.tieneNombre ? `${base.ofertaTitulo}${base.enCiudad}` : base.ciudad ? `En ${base.ciudad} · ${invitacionCorta(base)}` : invitacionCorta(base),
-      // Fotos reales que no se usaron en la semana: se ven como publicaciones anteriores.
-      anteriores: fotosReales.slice(ranurasConFoto.length).map((f) => ({ bytes: f.bytes, mime: f.mime })),
+      // Fotos reales que no se usaron en la semana: se ven como publicaciones anteriores. Si pidió otro estilo ("sin
+      // fotos"), solo las de sus publicaciones de verdad, no las que subió para usarse.
+      anteriores: (estilo === 'fotos' ? fotosReales.slice(ranurasConFoto.length) : fotosReales.filter((f) => f.fuente === 'publicacion')).map((f) => ({ bytes: f.bytes, mime: f.mime })),
     }).catch((e) => {
       ctx.bitacora('no se pudo armar la vista del perfil', e instanceof Error ? e.message : String(e));
       return null;
@@ -625,6 +643,9 @@ ${listaRanuras}${notaResena}`,
 
   const vista: BloqueVista[] = [];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  if (direccion.cambios.length > 0) {
+    vista.push({ tipo: 'aviso', tono: 'info', texto: `Cambié las imágenes como me pediste: ${direccion.cambios.join(', ')}. Tu logo y tus datos siguen igual.` });
+  }
   if (fotosReales.length === 0 && estilo === 'fotos') {
     vista.push({
       tipo: 'aviso',
@@ -681,6 +702,9 @@ ${listaRanuras}${notaResena}`,
       plan: plan.map((r) => r.clave),
       fotosRealesUsadas: estilo === 'fotos' ? Math.min(fotosReales.length, ranurasConFoto.length) : 0,
       estilo,
+      // Para que al rehacer se recuerde lo pedido y la composición nueva se note distinta (ver `./direccion.ts`).
+      direccion: direccionParaGuardar(direccion),
+      composicion: disenos,
       deIA: ia.deIA,
       usoFotoIA,
       usoAmbientacion: usoFotoIA,

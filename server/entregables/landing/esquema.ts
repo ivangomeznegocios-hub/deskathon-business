@@ -243,7 +243,10 @@ export interface ContenidoLanding {
   variante: VarianteLanding;
   /** Lo que el dueño pidió para el estilo al rehacer ("más oscura"): se guarda para conservarlo. Sin él, clara. */
   tema?: 'claro' | 'oscuro';
-  /** Familia de composición que pidió ("más elegante" → empresa). Sin ella, la que toca por su giro. */
+  /**
+   * Familia de composición: la que pidió ("más elegante" → empresa), otra al rehacer sin comentario, o la que sugiere
+   * su marca en giros sin familia propia. Sin ella, la que toca por su giro.
+   */
   estilo?: 'calido' | 'creativo' | 'oficio' | 'empresa' | 'industrial' | 'tienda';
   seo: { titulo: string; descripcion: string };
   heroe: {

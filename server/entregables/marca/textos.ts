@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import { imagen } from '../../ia/tipos';
-import { motorPlantillas } from '../../render';
+import { disenoVariado, motorPlantillas } from '../../render';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   REGLAS_MARCA_COMUNES,
@@ -14,9 +14,11 @@ import {
   guardarMiniaturaMarca,
   nombreNegocio,
   nombreReal,
+  anteriorVisto,
   pedidoDelDueno,
   queHaceNegocio,
   resumenNegocioConfirmado,
+  semillaDiseno,
   slugificar,
   vozNegocio,
 } from './apoyo';
@@ -154,13 +156,33 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
     .join('\n\n');
 
   const respaldo = textosSimulados(ctx);
+  // Al rehacer, la IA ve lo que el dueño ya leyó y no le convenció: así no le devuelve el mismo eslogan.
+  const visto = anteriorVisto(ctx);
+  const esloganVisto = typeof visto?.eslogan === 'string' ? visto.eslogan.trim() : '';
+  const textoVisto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const entrada = [
+    resumenNegocioConfirmado(ctx),
+    ...(visto
+      ? [
+          '',
+          'VERSIÓN QUE YA VIO Y NO LE CONVENCIÓ (escribe otra claramente distinta: otro eslogan, otras frases, otra forma de empezar):',
+          ...[
+            ['Eslogan', esloganVisto],
+            ['Descripción corta', textoVisto(visto.descripcionCorta)],
+            ['Bio para redes', textoVisto(visto.bioRedes)],
+          ]
+            .filter(([, v]) => v)
+            .map(([k, v]) => `- ${k}: «${v}»`),
+        ]
+      : []),
+  ].join('\n');
   let dato: PropuestaTextos;
   let sinIA = false;
   try {
     const r = await ctx.ia.generarEstructurado({
       rol: 'constructora',
       sistema,
-      entrada: resumenNegocioConfirmado(ctx),
+      entrada,
       esquema: EsquemaTextosMarca,
       esfuerzo: 'medium',
       limite: Math.min(ctx.limite - 60_000, Date.now() + 90_000),
@@ -168,6 +190,10 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
       simulado: respaldo,
     });
     dato = sanear(r.dato, respaldo);
+    // Si aun así repitió el eslogan que ya vio, va el de respaldo (que también cambia al rehacer).
+    if (esloganVisto && dato.eslogan.trim().toLowerCase() === esloganVisto.toLowerCase() && respaldo.eslogan.trim().toLowerCase() !== esloganVisto.toLowerCase()) {
+      dato = { ...dato, eslogan: respaldo.eslogan };
+    }
   } catch {
     dato = respaldo;
     sinIA = true;
@@ -200,7 +226,8 @@ export const construirTextosMarca: Constructora = async (ctx): Promise<Resultado
     etiqueta: 'Eslogan de marca',
     titulo: eslogan,
     texto: descripcionCorta,
-    variante: 0,
+    // Cada negocio con su composición de la tarjeta, y otra al rehacer.
+    variante: disenoVariado('cita', semillaDiseno(ctx)),
     salida: 'png',
   });
 

@@ -43,12 +43,15 @@ function franjaVisible(el: HTMLElement): number | null {
   return franja > 0 ? franja : null;
 }
 
-function etiquetaCamara(c: Camara): string {
+function etiquetaCamara(c: Camara, conTarea = false): string {
+  // Aprobada pero con una tarea tuya pendiente: dice lo mismo que su "?" y que su ficha, no "Terminada".
+  if (conTarea && c.estado === 'listo') return `${c.titulo}. Ya casi: te falta algo por hacer aquí`;
   // Trabajo personalizado que espera: lo mismo que dice su letrero ("+ Pídeme algo"), no "Revisado".
   if (esAlTerminar(c.clave) && c.estado === 'semaforo' && !c.entregableId) return `${c.titulo}. Pídeme lo que quieras y te lo dejo hecho`;
   // Con un encargo ya entregado sigue abierta: no dice "Terminada", invita a pedir otro.
   if (esAlTerminar(c.clave) && (c.estado === 'listo' || c.estado === 'semaforo')) return `${c.titulo}. Pídeme otra cosa cuando quieras`;
   const partes = [c.titulo, TEXTO_ESTADO_CAMARA[c.estado]];
+  if (conTarea) partes.push('Tienes algo por hacer aquí');
   if (c.semaforo && (c.estado === 'semaforo' || c.estado === 'construyendo' || c.estado === 'esperando_visto_bueno')) partes.push(TEXTO_SEMAFORO[c.semaforo]);
   if (c.etiqueta && (c.estado === 'revisando' || c.estado === 'construyendo')) partes.push(c.etiqueta);
   if (c.necesita && c.estado !== 'omitido' && c.estado !== 'listo') partes.push(`Te necesita: ${c.necesita.texto}`);
@@ -606,7 +609,7 @@ function BotonCamara({ u, c, s, seleccionada, pista, conTarea }: { u: CamaraUbic
       type="button"
       className={['hg-camara', `hg-camara--${c.estado}`, seleccionada ? 'hg-camara--elegida' : ''].filter(Boolean).join(' ')}
       style={{ ...posicion(caja, s), ['--hg-sala-arriba' as string]: `${salaArriba}px` }}
-      aria-label={etiquetaCamara(c)}
+      aria-label={etiquetaCamara(c, conTarea)}
       aria-pressed={seleccionada}
       onClick={() => accionesVista.abrirCamara(c.id)}
     >

@@ -328,7 +328,9 @@ export async function prepararContexto(p: PeticionPlantilla): Promise<Contexto> 
   const conocido = hayFoto ? reconocerArte(p.foto) : null;
   // El estilo visual va primero: la paleta le pone el giro al frente ("tecnología · …"), y el nombre puede engañar
   // ("Clínica del Celular" no es salud).
-  const giro = giroSeguroDe(kit.estiloVisual, kit.nombre, kit.eslogan, p.titulo, p.texto, p.etiqueta);
+  // La marca manda: solo si ella no dice el giro se busca en la etiqueta y el título (el texto largo no cuenta: «también
+  // en el celular» ponía un chip de computadora en la muestra de una venta de miel).
+  const giro = giroSeguroDe(kit.estiloVisual, kit.nombre, kit.eslogan) ?? giroSeguroDe(p.etiqueta, p.titulo);
   const foto = hayFoto && !conocido ? bytesADataUri(p.foto as Uint8Array, mimeDe(p.foto as Uint8Array, p.fotoMime)) : null;
   return {
     formato: p.formato,

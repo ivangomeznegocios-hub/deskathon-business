@@ -9,7 +9,7 @@ import { motorPlantillas } from '../../render';
 import { resolverFuenteCuerpo } from '../../render/fuentes';
 import { medirTexto } from '../../render/texto';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import { avisoSinNombre, datoPropio, fichaGoogleConfirmada, giroDelNegocio, guardarMiniaturaMarca, kitParaMostrar, nombreNegocio, nombreReal, queHaceNegocio, slugificar, vozNegocio } from './apoyo';
+import { avisoSinNombre, datoPropio, fichaGoogleConfirmada, giroDelNegocio, guardarMiniaturaMarca, kitParaMostrar, nombreNegocio, nombreReal, queHaceNegocio, semillaDiseno, slugificar, vozNegocio } from './apoyo';
 
 interface Pieza {
   archivo: string;
@@ -120,10 +120,12 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
   const opinion = opinionReal(ctx);
   const horario = datoPropio(ctx, 'horario');
 
+  // Cada negocio arranca con sus propias composiciones y arte, y al rehacer cambian (misma marca, otro acomodo).
+  const semilla = semillaDiseno(ctx);
   const [arte0, arte1, arte2] = await Promise.all([
-    motorPlantillas.arteDe(giro.clave, 0),
-    motorPlantillas.arteDe(giro.clave, 1),
-    motorPlantillas.arteDe(giro.clave, 2),
+    motorPlantillas.arteDe(giro.clave, semilla),
+    motorPlantillas.arteDe(giro.clave, semilla + 1),
+    motorPlantillas.arteDe(giro.clave, semilla + 2),
   ]);
 
   const asi = asiDeFacil(ctx);
@@ -243,7 +245,7 @@ export const construirPlantillasMarca: Constructora = async (ctx): Promise<Resul
         texto: pieza.texto,
         llamada: pieza.llamada,
         foto: pieza.foto,
-        variante: pieza.variante,
+        variante: pieza.variante + semilla,
         salida: 'png',
       }),
     ),

@@ -27,7 +27,7 @@ export {
   type InfoFuente,
   type EstiloFuente,
 } from './fuentes';
-export { DIMENSIONES_FORMATO, LISTA_PLANTILLAS, type InfoPlantilla } from './plantillas';
+export { DIMENSIONES_FORMATO, LISTA_PLANTILLAS, COMPOSICIONES, TEXTURAS, semillaDeTexto, varianteCon, disenoVariado, type InfoPlantilla } from './plantillas';
 export { GIROS_ARTE, resolverGiroArte, type GiroArte } from './arte';
 export {
   contraste,

@@ -998,6 +998,28 @@
   width: 100%;
   background: #fff;
 }
+/* Panel de Deska: mientras la página no cabe completa a la vista se suelta (se dibujaría encima del dock) y en su
+   lugar queda este aviso, al lado del lienzo y nunca dentro. */
+.navegador__zona {
+  position: relative;
+}
+.navegador__pausa {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: start center;
+  justify-items: center;
+  gap: 12px;
+  padding: 56px 16px 16px;
+  text-align: center;
+  background: var(--fondo-suave);
+}
+.navegador__pausa p {
+  margin: 0;
+  max-width: 24em;
+  color: var(--texto-2);
+  font-size: 15px;
+}
 .navegador__sin-vista {
   display: grid;
   justify-items: center;

@@ -46,6 +46,12 @@ describe('reglas de dibujo de las fichas', () => {
     expect(pedirMasTrasTerminar(con(todas), todas[0])).toBeNull();
     // En el propio "Trabajo personalizado", tampoco.
     expect(pedirMasTrasTerminar(con([...todas, personalizado]), personalizado)).toBeNull();
+    // Con una tarea tuya pendiente en otra de sus habitaciones (o en su encargo), todavía no terminó todas.
+    const tarea = { id: 'tar-1', camaraId: todas[1].id, hormiga: 'marca' as const, titulo: 'Sube tu logo', detalle: null, red: null, pide: null, estado: 'pendiente' as const, respuesta: null, actualizadaEn: '2026-12-12T10:00:00Z' };
+    expect(pedirMasTrasTerminar({ ...con([...todas, personalizado]), tareas: [tarea] }, todas[0])).toBeNull();
+    expect(pedirMasTrasTerminar({ ...con([...todas, personalizado]), tareas: [{ ...tarea, camaraId: personalizado.id }] }, todas[0])).toBeNull();
+    // Si la dejó para después, ya no la detiene.
+    expect(pedirMasTrasTerminar({ ...con([...todas, personalizado]), tareas: [{ ...tarea, estado: 'despues' as const }] }, todas[0])?.id).toBe('cam-marca.personalizado');
   });
   it('de dónde salió la evidencia, sin "Lo medimos en" y con "tu" en minúscula a media frase', () => {
     expect(fuenteDeEvidencia('medicion', 'Búsqueda en Google')).toBe('Búsqueda en Google');

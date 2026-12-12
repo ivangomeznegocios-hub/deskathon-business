@@ -37,6 +37,15 @@ const TIPO_POR_EXTENSION: Record<string, string> = {
  */
 const CANDADO = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
 
+/**
+ * La red de Vercel solo guarda lo que contesta una función si trae `s-maxage` (con `max-age` solo lo guarda el
+ * navegador). Un archivo `/f/<id>/…` nunca cambia (cada versión tiene su id): se guarda un año y así ver una
+ * imagen ya no despierta a la función. Un 404 no trae esta cabecera y no se guarda. Carril AH.
+ */
+export const CACHE_ARCHIVO = 'public, max-age=31536000, s-maxage=31536000, immutable';
+/** Fuentes y arte: cambian solo al publicar, y cada publicación tiene su propia memoria en la red. */
+export const CACHE_RECURSO = 'public, max-age=86400, s-maxage=86400';
+
 rutasArchivos.get('/f/:id/:nombre', async (c) => {
   const archivo = await leerArchivoPublico(c.req.param('id'));
   if (!archivo) throw new ErrorNucleo('no_existe', 'Ese archivo ya no existe.', 404);
@@ -46,7 +55,7 @@ rutasArchivos.get('/f/:id/:nombre', async (c) => {
     headers: {
       'content-type': archivo.mime.startsWith('text/') && !archivo.mime.includes('charset') ? `${archivo.mime}; charset=utf-8` : archivo.mime,
       'content-length': String(cuerpo.byteLength),
-      'cache-control': 'public, max-age=31536000, immutable',
+      'cache-control': CACHE_ARCHIVO,
       'content-security-policy': CANDADO,
       'x-content-type-options': 'nosniff',
       'cross-origin-resource-policy': 'cross-origin',
@@ -68,7 +77,7 @@ rutasArchivos.get('/recursos/*', (c) => {
     headers: {
       'content-type': TIPO_POR_EXTENSION[path.extname(destino).toLowerCase()] ?? 'application/octet-stream',
       'content-length': String(cuerpo.byteLength),
-      'cache-control': 'public, max-age=86400',
+      'cache-control': CACHE_RECURSO,
       'x-content-type-options': 'nosniff',
       'cross-origin-resource-policy': 'cross-origin',
     },

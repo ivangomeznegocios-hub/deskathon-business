@@ -1,0 +1,14 @@
+# Lo que NO entra a la imagen (se usa con: docker build -f respaldo/Dockerfile .)
+node_modules
+.git
+.datos
+.vercel
+tmp
+dist
+dist-servidor
+web/dist
+panel
+.env
+.env.*
+*.key
+*.pem

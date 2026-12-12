@@ -86,6 +86,53 @@ export function estiloPedidoPorElDueno(comentario: string | null | undefined): {
   return r;
 }
 
+/** «Hazlo de nuevo» sin comentario: es la instrucción con que la orquesta pide otra propuesta. */
+export function pideOtraPropuesta(comentario: string | null | undefined): boolean {
+  return /otra propuesta distinta/.test(normalizar(comentario ?? ''));
+}
+
+/**
+ * Composiciones que también le quedan a cada familia, siempre con otra clase de portada (clara con degradado,
+ * clara con puntos, de su color o profunda): empresa e industria comparten la profunda y casi no se distinguen, así
+ * que nunca se alternan entre sí. Sin la tienda: su catálogo solo luce con productos de venta.
+ */
+const ALTERNAS: Record<EstiloLanding, EstiloLanding[]> = {
+  calido: ['oficio', 'empresa', 'creativo'],
+  creativo: ['oficio', 'calido', 'empresa'],
+  tienda: ['oficio', 'empresa', 'calido'],
+  oficio: ['empresa', 'calido', 'creativo'],
+  empresa: ['oficio', 'calido', 'creativo'],
+  industrial: ['oficio', 'calido', 'creativo'],
+};
+
+/**
+ * «Hazlo de nuevo» sin comentario: otra composición, nunca la que ya está viendo ni la de su primera versión,
+ * y distinta en cada vuelta (`version` es el número de la versión nueva).
+ */
+export function otraFamilia(actual: EstiloLanding, original: EstiloLanding, version: number): EstiloLanding {
+  const opciones = (ALTERNAS[original] ?? ALTERNAS.oficio).filter((f) => f !== actual);
+  return opciones[Math.max(0, version - 2) % opciones.length] ?? (actual === 'empresa' ? 'oficio' : 'empresa');
+}
+
+/**
+ * La familia que sugiere su marca (cómo se ve y cómo habla, del kit) para los giros que no traen una propia
+ * (variante general). Con la marca neutra no hay de dónde: null.
+ */
+export function familiaPorMarca(kit: KitMarca): EstiloLanding | null {
+  if (kit.origen === 'neutra') return null;
+  const de = (texto: string | null | undefined): EstiloLanding | null => {
+    const t = normalizar(texto ?? '');
+    if (!t.trim()) return null;
+    if (/industrial|robust|\brud[oa]s?\b|metal|mecanic|urban|potente|fuert/.test(t)) return 'industrial';
+    if (/elegan|sobri[oa]|\bseri[oa]\b|formal|\blujo|premium|sofistic|refinad|profesional|corporativ|clasic/.test(t)) return 'empresa';
+    if (/calid[oa]|artesanal|caser[oa]|acogedor|alegre|divertid|romantic|dulce|familiar|tradicional|cercan/.test(t)) return 'calido';
+    if (/creativ|artistic|juguet|colorid|vibrante|atrevid|original/.test(t)) return 'creativo';
+    return null;
+  };
+  // Cómo se ve manda sobre cómo habla.
+  return de(kit.estiloVisual) ?? de(kit.voz?.tono);
+}
+
 /* ═══════════════════════════ Marca neutra → paleta del giro ═══════════════════════════ */
 
 interface PaletaGiro {

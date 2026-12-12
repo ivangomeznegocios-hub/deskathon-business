@@ -27,9 +27,13 @@ export function estiloDeOpcion(id: string | null | undefined): EstiloImagen | nu
 /** Lo que pidió con palabras al rehacer ("con fotos reales", "con dibujitos", "solo mis colores"). */
 export function estiloDeTexto(t: string | null | undefined): EstiloImagen | null {
   const s = (t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (/solo (con )?(mis |sus )?colores|sin fotos|sin dibujos|sin ilustraciones|nada mas (con )?(mis )?colores/.test(s)) return 'colores';
-  if (/dibuj|ilustraci|caricatur/.test(s)) return 'ilustraciones';
-  if (/fotos? (reales|mias|nuestras|de verdad)|con (mis |nuestras |las )?fotos/.test(s)) return 'fotos';
+  const sinDibujos = /sin (dibujos|dibujitos|ilustraciones|caricaturas)|nada de (dibujos|ilustraciones)/.test(s);
+  const sinFotos = /sin fotos?\b|nada de fotos/.test(s);
+  if (/solo (con )?(mis |sus )?colores|nada mas (con )?(mis )?colores/.test(s)) return 'colores';
+  // "Sin fotos, solo ilustraci\u00f3n" es ilustraci\u00f3n (antes el "sin fotos" ganaba y sal\u00eda solo color).
+  if (!sinDibujos && /dibuj|ilustraci|caricatur/.test(s)) return 'ilustraciones';
+  if (!sinFotos && /fotos? (reales|mias|nuestras|de verdad)|con (mis |nuestras |las )?fotos/.test(s)) return 'fotos';
+  if (sinFotos || sinDibujos) return 'colores';
   return null;
 }
 

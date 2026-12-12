@@ -10,7 +10,7 @@
  */
 import satori from 'satori';
 import type { ImagenCompuesta, PeticionPlantilla } from '../tipos';
-import { aclarar, asegurarContraste, contraste, hexARgba, mezclarHex, oscurecer, textoSobre } from './color';
+import { aclarar, asegurarContraste, contraste, esClaro, hexARgba, mezclarHex, oscurecer, textoSobre } from './color';
 import { arteSvg } from './arte';
 import { cargarFuentesSatori } from './fuentes';
 import {
@@ -54,6 +54,58 @@ export const LISTA_PLANTILLAS: InfoPlantilla[] = [
   { nombre: 'tipografia', descripcion: 'Solo letra: título grande con un detalle de color y el ícono del giro.' },
 ];
 
+/** Cuántas composiciones distintas trae cada plantilla (la plantilla usa `variante % n`). */
+export const COMPOSICIONES: Readonly<Record<string, number>> = {
+  foto_franja: 3,
+  foto_marco: 3,
+  cita: 3,
+  tip: 4,
+  promocion: 3,
+  antes_despues: 3,
+  fecha_horario: 3,
+  tipografia: 5,
+};
+
+/** Texturas de fondo (`Math.floor(variante / 10) % TEXTURAS`): 0 nada, 1 círculo, 2 banda diagonal, 3 marco fino. */
+export const TEXTURAS = 4;
+
+/** Semilla estable a partir de un texto (id, slug o nombre del negocio): dos negocios no arrancan con el mismo diseño. */
+export function semillaDeTexto(texto: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < texto.length; i++) {
+    h ^= texto.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h % 9973;
+}
+
+/**
+ * La `variante` para `componer` con la composición y la textura que se piden (las dos dimensiones de la variedad).
+ * `composicion` y `textura` se toman en círculo; el resultado cumple `v % COMPOSICIONES[plantilla] === composición`.
+ */
+export function varianteCon(plantilla: string, composicion: number, textura = 0): number {
+  const n = COMPOSICIONES[plantilla] ?? 3;
+  const comp = ((Math.trunc(composicion) % n) + n) % n;
+  const t = ((Math.trunc(textura) % TEXTURAS) + TEXTURAS) % TEXTURAS;
+  const base = 10 * t;
+  return base + ((comp - (base % n) + n) % n);
+}
+
+/**
+ * Para series (la semana 1 de redes, anuncios, historias): la variante de la pieza `i` de un negocio. Con la misma
+ * semilla y versión sale siempre igual; otra semilla (otro negocio) u otra versión (al rehacer) cambia composición y
+ * textura. Dos piezas de la misma serie con la misma plantilla nunca comparten composición (mientras `i` no le dé la
+ * vuelta a las composiciones de esa plantilla).
+ *
+ *   const semilla = semillaDeTexto(ctx.negocio.id);
+ *   motorPlantillas.componer({ ..., plantilla: 'tip', variante: disenoVariado('tip', semilla, i, ctx.version) });
+ */
+export function disenoVariado(plantilla: string, semilla: number, i = 0, version = 1): number {
+  const v = Math.max(0, Math.trunc(version) - 1);
+  const s = Math.abs(Math.trunc(semilla));
+  return varianteCon(plantilla, s + i + v, Math.floor(s / 7) + i + v);
+}
+
 /* ═══════════════════════════ Medidas y piezas comunes ═══════════════════════════ */
 
 interface Medidas {
@@ -82,7 +134,34 @@ function medidas(c: Contexto): Medidas {
 const abs = (estilo: Estilo, ...hijos: (Hijo | Hijo[])[]) => div({ position: 'absolute', ...estilo }, ...hijos);
 
 function raiz(c: Contexto, fondo: string, ...hijos: (Hijo | Hijo[])[]): NodoSatori {
-  return div({ position: 'relative', width: c.W, height: c.H, backgroundColor: fondo, overflow: 'hidden', fontFamily: c.cuerpo.familia }, ...hijos);
+  return div({ position: 'relative', width: c.W, height: c.H, backgroundColor: fondo, overflow: 'hidden', fontFamily: c.cuerpo.familia }, texturaDeFondo(c, fondo), ...hijos);
+}
+
+/**
+ * Textura de fondo, la segunda dimensión de la variedad: `variante % n` elige la composición de cada plantilla y
+ * `Math.floor(variante / 10) % 4` elige esta textura (0 nada, 1 círculo grande, 2 banda diagonal, 3 marco fino
+ * a todo lo ancho). Va DETRÁS de todo y es muy tenue (7 %), así que no le quita contraste al texto. Con variantes de 0 a 9
+ * (lo que ya se pedía) todo se ve como antes. Ver `disenoVariado`.
+ */
+function texturaDeFondo(c: Contexto, fondo: string): Hijo[] {
+  const t = Math.floor(c.variante / 10) % 4;
+  if (t === 0 || !/^#[0-9a-f]{6}$/i.test(fondo)) return [];
+  const tono = esClaro(fondo) ? hexARgba(c.paleta.primario, 0.07) : 'rgba(255,255,255,0.07)';
+  const m = Math.min(c.W, c.H);
+  if (t === 1) return [circulo(c.W - m * 0.5, -m * 0.32, m * 0.95, tono)];
+  if (t === 2) return [abs({ left: -Math.round(c.W * 0.25), top: Math.round(c.H * 0.58), width: Math.round(c.W * 1.5), height: Math.round(m * 0.24), backgroundColor: tono, transform: 'rotate(-12deg)' })];
+  // Marco fino en el margen (el contenido respeta su margen seguro, así que no lo cruza).
+  const borde = Math.round(m * 0.034);
+  return [
+    abs({
+      left: borde,
+      top: borde,
+      width: c.W - borde * 2,
+      height: c.H - borde * 2,
+      borderRadius: Math.round(m * 0.03),
+      border: `${Math.max(2, Math.round(3 * c.u))}px solid ${esClaro(fondo) ? hexARgba(c.paleta.primario, 0.22) : 'rgba(255,255,255,0.22)'}`,
+    }),
+  ];
 }
 
 interface OpcionesBloque {
@@ -117,7 +196,10 @@ function bloqueTexto(c: Contexto, o: OpcionesBloque): { nodo: NodoSatori; alto: 
       ? etiquetaNodo(c, c.etiqueta, sup.enfasis, M.tamK, o.ancho, { pildora: o.etiqueta === 'pildora' ? o.pildora : undefined, raya: o.etiqueta !== 'pildora' && !centro, centrar: centro })
       : null;
   const bt = o.boton !== false && c.llamada ? boton(c, c.llamada, sup, M.tamBtn, o.ancho) : null;
-  const fijo = (et ? et.alto + gapK : 0) + (bt ? bt.alto + gapC : 0);
+  // Letras manuscritas (Pacifico, Caveat): sus colas («g», «y», «j») bajan más que su renglón y se encimaban con el
+  // texto de abajo. Se les deja aire extra debajo del título, ya contado al medir (el título se ajusta a lo que queda).
+  const colaManuscrita = c.titulos.estilo === 'manuscrita' ? Math.round((o.titMax ?? M.titMax) * 0.2) : 0;
+  const fijo = (et ? et.alto + gapK : 0) + (bt ? bt.alto + gapC : 0) + (bt ? colaManuscrita : 0);
   // El título manda: si no cabe completo, primero se acorta el texto de apoyo (a su primera frase) y
   // si aún no cabe, se quita. Nunca se corta el título a media frase si se puede evitar.
   const textoCompleto = o.cuerpo !== false ? c.texto : '';
@@ -142,7 +224,7 @@ function bloqueTexto(c: Contexto, o: OpcionesBloque): { nodo: NodoSatori; alto: 
       if (aj.recortado && i < intentos.length - 1) continue;
       if (aj.lineas.length > 0) {
         cuerpo = aj;
-        usado += aj.alto + gapT;
+        usado += aj.alto + gapT + (bt ? 0 : colaManuscrita);
       }
     }
     const altoTit = Math.max(M.titMax * 0.6, o.alto - usado);
@@ -162,8 +244,8 @@ function bloqueTexto(c: Contexto, o: OpcionesBloque): { nodo: NodoSatori; alto: 
       { flexDirection: 'column', alignItems: centro ? 'center' : 'flex-start', width: o.ancho, flexShrink: 0 },
       et ? div({ marginBottom: gapK, alignSelf: centro ? 'center' : 'flex-start' }, et.nodo) : null,
       nodoTit,
-      cuerpo ? div({ marginTop: gapT }, nodoTexto(cuerpo, { color: sup.apoyo, alinear: o.alinear })) : null,
-      bt ? div({ marginTop: gapC, alignSelf: centro ? 'center' : 'flex-start' }, bt.nodo) : null,
+      cuerpo ? div({ marginTop: gapT + colaManuscrita }, nodoTexto(cuerpo, { color: sup.apoyo, alinear: o.alinear })) : null,
+      bt ? div({ marginTop: gapC + (cuerpo ? 0 : colaManuscrita), alignSelf: centro ? 'center' : 'flex-start' }, bt.nodo) : null,
     ),
   };
 }
@@ -232,7 +314,9 @@ function plantillaTipografia(c: Contexto): NodoSatori {
   }
 
   const portada = c.formato === 'portada';
-  const anchoTexto = c.ancho ? (c.W - c.m.izq - c.m.der) * (portada ? 0.7 : 0.66) : (c.W - c.m.izq - c.m.der) * (v === 3 ? 0.86 : 0.92);
+  // Con dibujo arriba a la derecha (1, 3 y 4), el texto no llega hasta debajo de él: un título largo se le encimaba.
+  const dibujoArriba = v === 1 || v === 3 || v === 4;
+  const anchoTexto = c.ancho ? (c.W - c.m.izq - c.m.der) * (portada ? 0.7 : 0.66) : (c.W - c.m.izq - c.m.der) * (dibujoArriba ? 0.72 : 0.92);
   const altoCaja = c.H - c.m.arriba - c.m.abajo;
   const fir = firma(c, sup, M.firmaH, anchoTexto * 0.6);
   const altoBloque = altoCaja - fir.alto - M.gap * 2.2;

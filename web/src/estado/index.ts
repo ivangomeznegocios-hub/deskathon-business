@@ -32,6 +32,7 @@ import type {
 import { aplicarEvento, normalizarEstado } from '../../../shared/reductor';
 import { plataforma } from '../plataforma';
 import { clienteHttp } from './http';
+import { RAPIDO_MS, SIMULADO_MS, esperaSiguiente, hayAlgoVivo, tocaFoto } from './ritmo';
 import { clienteSimulado } from './simulado';
 
 /* ───────────── Modo ───────────── */
@@ -117,67 +118,131 @@ export function alEvento(oyente: (ev: Evento) => void): () => void {
   };
 }
 
-function recibir(eventos: Evento[]): void {
-  if (eventos.length === 0) return;
+/** Aplica los eventos nuevos. Devuelve si hubo alguno (una novedad: el ritmo vuelve a rápido). */
+function recibir(eventos: Evento[]): boolean {
+  if (eventos.length === 0) return false;
   const actual = almacenEstado.leer();
-  if (!actual) return;
+  if (!actual) return false;
   const nuevos = eventos.filter((e) => e.id > actual.ultimoEvento);
-  if (nuevos.length === 0) return;
+  if (nuevos.length === 0) return false;
   almacenEstado.poner(nuevos.reduce(aplicarEvento, actual));
   for (const ev of nuevos) oyentesEvento.forEach((o) => o(ev));
+  return true;
 }
 
 /* ───────────── Sincronía con el servidor (sondeo) ───────────── */
+// Lo publicado paga cada pregunta. El ritmo vive en ./ritmo (funciones puras con pruebas): rápido mientras hay
+// algo vivo o justo después de una acción del dueño; quieto, cada vez más espaciado; oculto, más despacio (8 s
+// con algo vivo, 30 s o más quieto) y en pausa solo tras 30 min quieto. Oculto nunca congela de golpe: hay
+// navegadores (el de Deska, el panel) que dicen «oculto» mientras el dueño sí está viendo.
 
-const CADA_MS = ES_SIMULADO ? 300 : 1500;
-const FOTO_CADA_MS = 20_000;
 let idNegocio: string | null = null;
 let reloj: ReturnType<typeof setTimeout> | null = null;
+/** Cuándo toca la siguiente pregunta (Infinity = en pausa). */
+let proximo = Infinity;
+/** Hay una pregunta en camino; `otraVez`: alguien pidió preguntar mientras tanto. */
+let enCamino = false;
+let otraVez = false;
+/** La siguiente pregunta trae la foto completa (al volver a la pantalla o tras un fallo). */
+let fotoPedida = false;
 let ultimaFoto = 0;
-let fallos = 0;
-/** Con la ventana oculta se sigue preguntando, pero despacio: nada se queda congelado si el navegador
- *  avisa mal que está oculto, y al volver ya está al día. */
-const OCULTO_CADA_MS = 8000;
 let ultimoSondeo = 0;
+/** Última acción del dueño o última novedad del servidor: de aquí se mide qué tan quieto está todo. */
+let ultimaNovedad = 0;
+/** Último toque del dueño en la pantalla (dedo, ratón o teclado). */
+let ultimoToque = 0;
+let fallos = 0;
+/** Si el dueño tocó la pantalla hace menos de esto, se está viendo aunque el navegador diga que no. */
+const TOQUE_VISTA_MS = 60_000;
+
+function programar(ms: number | null): void {
+  if (reloj) clearTimeout(reloj);
+  reloj = null;
+  proximo = ms == null ? Infinity : Date.now() + ms;
+  if (ms != null && idNegocio) reloj = setTimeout(latido, ms);
+}
+
+/** Pregunta ya (si hay una pregunta en camino, en cuanto vuelva). `foto`: trae el estado completo. */
+function preguntarYa(foto = false): void {
+  if (foto) fotoPedida = true;
+  if (!idNegocio) return;
+  if (enCamino) otraVez = true;
+  else programar(0);
+}
+
+/** El dueño hizo algo que cambia cosas: ritmo rápido mientras se hace y, al terminar, se pregunta de inmediato. */
+function trasAccion<T>(promesa: Promise<T>): Promise<T> {
+  ultimaNovedad = Date.now();
+  return promesa.finally(() => {
+    ultimaNovedad = Date.now();
+    preguntarYa();
+  });
+}
+
+function aLaVista(): boolean {
+  return plataforma.visible() || Date.now() - ultimoToque < TOQUE_VISTA_MS;
+}
 
 async function latido(): Promise<void> {
   reloj = null;
   const id = idNegocio;
   if (!id) return;
-  if (plataforma.visible() || (!ES_SIMULADO && Date.now() - ultimoSondeo >= OCULTO_CADA_MS)) {
+  if (enCamino) {
+    otraVez = true;
+    return;
+  }
+  const visible = aLaVista();
+  // Si el reloj sonó, se pregunta: la cadencia (también oculto) la decide `esperaSiguiente`.
+  // Solo el simulado conserva lo de antes: oculto no pregunta (no cuesta nada y no hay navegador que engañe).
+  if (visible || !ES_SIMULADO) {
+    enCamino = true;
     ultimoSondeo = Date.now();
     try {
       const actual = almacenEstado.leer();
-      if (!actual || Date.now() - ultimaFoto > FOTO_CADA_MS) {
-        // Foto completa cada tanto: si se escapó un evento, aquí se corrige solo.
+      if (!actual || tocaFoto({ simulado: ES_SIMULADO, hayEstado: true, msDesdeFoto: Date.now() - ultimaFoto, pedida: fotoPedida })) {
+        // Foto completa solo cuando hace falta: si se escapó un evento, aquí se corrige solo.
+        fotoPedida = false;
         const foto = normalizarEstado(await cliente.leerEstado(id));
         ultimaFoto = Date.now();
         const previo = almacenEstado.leer();
-        if (idNegocio === id && (!previo || foto.ultimoEvento >= previo.ultimoEvento)) almacenEstado.poner(foto);
+        if (idNegocio === id && (!previo || foto.ultimoEvento >= previo.ultimoEvento)) {
+          if (previo && foto.ultimoEvento > previo.ultimoEvento) ultimaNovedad = Date.now();
+          almacenEstado.poner(foto);
+        }
       } else {
         const { eventos } = await cliente.leerEventos(id, actual.ultimoEvento);
-        if (idNegocio === id) recibir(eventos);
+        if (idNegocio === id && recibir(eventos)) ultimaNovedad = Date.now();
       }
       fallos = 0;
       if (almacenSesion.leer().sinConexion) almacenSesion.poner((s) => ({ ...s, sinConexion: false }));
     } catch {
       fallos++;
+      fotoPedida = true;
       if (fallos >= 3) almacenSesion.poner((s) => ({ ...s, sinConexion: true }));
+    } finally {
+      enCamino = false;
     }
   }
-  if (idNegocio === id) reloj = setTimeout(latido, Math.min(CADA_MS * (1 + fallos), 10_000));
+  if (otraVez) {
+    otraVez = false;
+    programar(0);
+    return;
+  }
+  if (idNegocio !== id) return;
+  const estado = almacenEstado.leer();
+  programar(esperaSiguiente({ simulado: ES_SIMULADO, visible, vivo: !!estado && hayAlgoVivo(estado, Date.now()), msDesdeNovedad: Date.now() - ultimaNovedad, fallos }));
 }
 
 function arrancar(id: string, crudo: EstadoNegocio): void {
   const estado = normalizarEstado(crudo);
   idNegocio = id;
   ultimaFoto = Date.now();
+  ultimaNovedad = Date.now();
   fallos = 0;
   almacenEstado.poner(estado);
   almacenSesion.poner({ fase: 'activo', error: null, sinConexion: false });
   if (estado.negocio.etapa !== 'platica' && estado.camaras.length > 0) almacenVista.poner((v) => ({ ...v, bajo: true }));
-  if (reloj) clearTimeout(reloj);
-  reloj = setTimeout(latido, CADA_MS);
+  programar(ES_SIMULADO ? SIMULADO_MS : RAPIDO_MS);
   void plataforma.guardar('negocio', id);
   if (plataforma.nombre === 'web' && !ES_SIMULADO) {
     const url = new URL(window.location.href);
@@ -186,9 +251,19 @@ function arrancar(id: string, crudo: EstadoNegocio): void {
   }
 }
 
+// Al volver a la pantalla se pone al día de inmediato (con la foto completa: pudo pasar mucho mientras no se veía).
 plataforma.alCambiarVisibilidad((visible) => {
-  if (visible && idNegocio && !reloj) reloj = setTimeout(latido, 50);
+  if (visible) preguntarYa(!ES_SIMULADO);
 });
+
+// El dueño toca la pantalla después de un rato quieta (o el navegador decía que no se veía): se pone al día ya.
+function alTocar(): void {
+  const ahora = Date.now();
+  ultimoToque = ahora;
+  // Si estaba en pausa (oculto y quieto mucho rato), trae la foto completa: pudo pasar mucho.
+  if (idNegocio && !enCamino && proximo - ahora > 5000 && ahora - ultimoSondeo > 10_000) preguntarYa(proximo === Infinity && !ES_SIMULADO);
+}
+for (const tipo of ['pointerdown', 'keydown', 'wheel', 'touchstart']) globalThis.addEventListener?.(tipo, alTocar, { passive: true, capture: true });
 
 function mensajeDe(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Algo no salió bien. Vuelve a intentar en un momento.';
@@ -237,8 +312,7 @@ export const acciones = {
   /** Olvida el negocio abierto y vuelve a la escena 0. */
   async empezarDeNuevo(): Promise<void> {
     idNegocio = null;
-    if (reloj) clearTimeout(reloj);
-    reloj = null;
+    programar(null);
     await plataforma.guardar('negocio', null);
     almacenEstado.poner(null);
     almacenSesion.poner({ fase: 'inicio', error: null, sinConexion: false });
@@ -247,7 +321,7 @@ export const acciones = {
 
   async enviarMensaje(hilo: ClaveHormiga, texto: string, extra: { boton?: string; adjuntos?: ArchivoRef[]; camaraId?: string | null } = {}): Promise<boolean> {
     try {
-      const { mensaje } = await cliente.enviarMensaje(id(), { hilo, texto, boton: extra.boton, adjuntos: extra.adjuntos?.map((a) => a.id), camaraId: extra.camaraId ?? null });
+      const { mensaje } = await trasAccion(cliente.enviarMensaje(id(), { hilo, texto, boton: extra.boton, adjuntos: extra.adjuntos?.map((a) => a.id), camaraId: extra.camaraId ?? null }));
       const actual = almacenEstado.leer();
       if (actual && !actual.mensajes.some((m) => m.id === mensaje.id)) almacenEstado.poner({ ...actual, mensajes: [...actual.mensajes, mensaje] });
       // Una respuesta rápida o una tarjeta no deben borrar lo que el dueño estaba escribiendo.
@@ -271,7 +345,7 @@ export const acciones = {
   async continuarLista(respuestas: { activoId: string; confirmado: 'si' | 'no' }[]): Promise<boolean> {
     try {
       // Una sola llamada: los renglones tocados y el "Continuar" (antes eran una por renglón).
-      const { mensaje } = await cliente.continuarLista(id(), respuestas);
+      const { mensaje } = await trasAccion(cliente.continuarLista(id(), respuestas));
       const actual = almacenEstado.leer();
       if (mensaje && actual && !actual.mensajes.some((m) => m.id === mensaje.id)) almacenEstado.poner({ ...actual, mensajes: [...actual.mensajes, mensaje] });
       return true;
@@ -284,7 +358,7 @@ export const acciones = {
   /** Sube una foto, captura o archivo. Devuelve su referencia o null si falló. */
   async subirArchivo(archivo: Blob, nombre: string): Promise<ArchivoRef | null> {
     try {
-      return await cliente.subirArchivo(id(), archivo, nombre);
+      return await trasAccion(cliente.subirArchivo(id(), archivo, nombre));
     } catch (e) {
       almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
       return null;
@@ -311,7 +385,7 @@ export const acciones = {
   /** Tarea del dueño (acuerdo D): "Ya lo hice" (`hecha`, con su usuario o enlace si lo `pide`) · "No lo quiero" (`descartada`) · "Después" (`despues`). */
   async cambiarTarea(tareaId: string, c: CambioTarea): Promise<boolean> {
     try {
-      await cliente.cambiarTarea(id(), tareaId, c);
+      await trasAccion(cliente.cambiarTarea(id(), tareaId, c));
       return true;
     } catch (e) {
       almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
@@ -327,7 +401,7 @@ export const acciones = {
   /** Próxima revisión (acuerdo F): "AAAA-MM-DD", o null para quitarla. */
   async programarRevision(fecha: string | null): Promise<boolean> {
     try {
-      await cliente.programarRevision(id(), fecha);
+      await trasAccion(cliente.programarRevision(id(), fecha));
       return true;
     } catch (e) {
       almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
@@ -350,7 +424,7 @@ export const acciones = {
       } else {
         return false;
       }
-      void cliente.accionEntregable(id(), e.id, { accion: 'descargado' }).catch(() => undefined);
+      void trasAccion(cliente.accionEntregable(id(), e.id, { accion: 'descargado' })).catch(() => undefined);
       return true;
     } catch (err) {
       almacenSesion.poner((s) => ({ ...s, error: mensajeDe(err) }));
@@ -376,9 +450,10 @@ export const acciones = {
   },
 };
 
+/** Acciones del dueño que cambian algo en el servidor: al terminar se pregunta de inmediato (`trasAccion`). */
 async function intentar(hacer: () => Promise<unknown>): Promise<void> {
   try {
-    await hacer();
+    await trasAccion(hacer());
   } catch (e) {
     almacenSesion.poner((s) => ({ ...s, error: mensajeDe(e) }));
   }

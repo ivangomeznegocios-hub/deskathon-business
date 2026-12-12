@@ -23,7 +23,7 @@ import { leerFuenteTtf, resolverFuente, resolverFuenteCuerpo } from '../../rende
 import { renderizarArbolSatori, satoriDiv, satoriImg } from '../../render/plantillas';
 import { svgAPng } from '../../render/svg';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
-import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, nombreReal, queHaceNegocio, slugificar, vozNegocio } from './apoyo';
+import { giroDelNegocio, guardarMiniaturaMarca, nombreNegocio, nombreReal, pedidoDelDueno, queHaceNegocio, semillaDiseno, slugificar, vozNegocio } from './apoyo';
 import { renderizarSvgsLogo, type ConceptoLogo } from './logo';
 
 /** Corta entre palabras (para la vista previa): sin dejar "de", "y" o "para" colgando al final. */
@@ -144,7 +144,7 @@ function dibujarBloqueTexto(
   return opts.y - lineas.length * opts.interlineado;
 }
 
-async function obtenerPngsLogo(
+export async function obtenerPngsLogo(
   ctx: ContextoConstruccion,
   nombre: string,
   kit: KitMarca,
@@ -166,7 +166,23 @@ async function obtenerPngsLogo(
     return { color: leidoColor, blanco: leidoBlanco, icono: leidoIcono };
   }
 
-  // Respaldo limpio a trazos si el manual corre antes de que el dueño confirme el logo
+  // Si no se pudieron leer los tres archivos, los tres se vuelven a dibujar del MISMO logo (el que eligió el dueño o,
+  // si aún no elige, la primera propuesta, que es la que ya trae su marca): nunca un manual con el logo a color de
+  // uno y el blanco o el ícono de otro.
+  const guardado = ctx.otros.find((o) => o.tipo === 'logo')?.contenido as { conceptos?: ConceptoLogo[]; elegida?: string | null } | undefined;
+  const conceptos = Array.isArray(guardado?.conceptos) ? guardado.conceptos.filter((x) => x && typeof x === 'object' && typeof x.id === 'string') : [];
+  const delLogo = conceptos.find((x) => x.id === guardado?.elegida) ?? conceptos[0];
+  if (delLogo) {
+    try {
+      const svgs = renderizarSvgsLogo(nombre, delLogo, kit);
+      const [color, blanco, icono] = await Promise.all([svgAPng(svgs.color, 960), svgAPng(svgs.blanco, 960), svgAPng(svgs.icono, 512)]);
+      return { color, blanco, icono };
+    } catch {
+      // Lo guardado no se pudo dibujar: sigue el respaldo de abajo.
+    }
+  }
+
+  // Respaldo limpio a trazos si el manual corre antes de que exista cualquier propuesta de logo
   const giro = giroDelNegocio(ctx);
   const respaldoConcepto: ConceptoLogo = {
     id: 'a',
@@ -199,6 +215,61 @@ interface DatosManual {
   palabrasSi: string[];
   palabrasNo: string[];
   reglas: string[];
+  /** Acomodo del encabezado (cambia de un negocio a otro y al rehacer). Falta en manuales guardados antes: `banda`. */
+  estilo?: EstiloManual;
+}
+
+/**
+ * El encabezado del manual no es una maqueta idéntica con otros colores: cada negocio arranca con uno de tres
+ * acomodos (banda oscura, banda de su color principal o encabezado claro con franja lateral), «Hazlo de nuevo» pasa
+ * al siguiente y un pedido («más oscuro», «más sencillo», «más colorido») elige el que lo cumple.
+ */
+export type EstiloManual = 'banda' | 'color' | 'claro';
+const ESTILOS_MANUAL: EstiloManual[] = ['banda', 'color', 'claro'];
+
+export function estiloManual(ctx: ContextoConstruccion): EstiloManual {
+  const pedido = pedidoDelDueno(ctx);
+  if (/oscur|elegant|seri[oa]|sobri|formal/.test(pedido)) return 'banda';
+  if (/clar[oa]|sencill|limpi|minimal|blanc|liger/.test(pedido)) return 'claro';
+  if (/colorid|color|alegr|viv[oa]|llamativ|divertid/.test(pedido)) return 'color';
+  return ESTILOS_MANUAL[semillaDiseno(ctx) % ESTILOS_MANUAL.length];
+}
+
+interface ColoresCabecera {
+  fondo: string;
+  nombre: string;
+  eslogan: string;
+  etiqueta: string;
+  franja: string;
+  lado: 'arriba' | 'abajo' | 'izquierda';
+}
+
+/** Colores del encabezado según su acomodo, con contraste comprobado. */
+function coloresCabecera(estilo: EstiloManual | undefined, c: KitMarca['colores']): ColoresCabecera {
+  const fondoOscuro = esClaro(c.secundario) ? oscurecer(c.primario, 0.55) : c.secundario;
+  if (estilo === 'color') {
+    let fondo = c.primario;
+    for (let i = 0; i < 8 && contraste('#FFFFFF', fondo) < 4.5; i++) fondo = oscurecer(fondo, 0.12);
+    return { fondo, nombre: '#FFFFFF', eslogan: mezclarHex('#FFFFFF', fondo, 0.12), etiqueta: mezclarHex('#FFFFFF', fondo, 0.22), franja: c.acento, lado: 'abajo' };
+  }
+  if (estilo === 'claro') {
+    const fondo = mezclarHex(c.fondo, c.primario, 0.08);
+    const nombre = asegurarContraste(c.secundario, fondo, 7);
+    return {
+      fondo,
+      nombre,
+      eslogan: asegurarContraste(mezclarHex(c.texto, fondo, 0.2), fondo, 4.5),
+      etiqueta: asegurarContraste(c.primario, fondo, 4.5),
+      franja: c.primario,
+      lado: 'izquierda',
+    };
+  }
+  return { fondo: fondoOscuro, nombre: '#FFFFFF', eslogan: '#E8E4E6', etiqueta: asegurarContraste(c.acento, fondoOscuro, 3.2), franja: c.acento, lado: 'arriba' };
+}
+
+/** Letras manuscritas (Pacifico, Caveat): sus colas bajan mucho y necesitan más aire debajo. */
+function esManuscrita(familia: string): boolean {
+  return resolverFuente(familia).estilo === 'manuscrita';
 }
 
 function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosManual {
@@ -258,6 +329,7 @@ function recopilarDatosManual(ctx: ContextoConstruccion, kit: KitMarca): DatosMa
       'Deja siempre espacio libre alrededor del logo; nunca lo estires, gires ni cambies de color.',
       'Usa el ícono cuadrado como foto de perfil en WhatsApp, Instagram, Facebook y Google.',
     ],
+    estilo: estiloManual(ctx),
   };
 }
 
@@ -297,15 +369,18 @@ async function construirPdfManual(
 
   // ── 1. Encabezado (y = 688..792) ──
   const altoCab = 104;
-  page.drawRectangle({ x: 0, y: H - altoCab, width: W, height: altoCab, color: hexAPdfColor(fondoOscuro) });
-  page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: hexAPdfColor(c.acento) });
+  const cab = coloresCabecera(datos.estilo, c);
+  page.drawRectangle({ x: 0, y: H - altoCab, width: W, height: altoCab, color: hexAPdfColor(cab.fondo) });
+  if (cab.lado === 'arriba') page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: hexAPdfColor(cab.franja) });
+  else if (cab.lado === 'abajo') page.drawRectangle({ x: 0, y: H - altoCab, width: W, height: 6, color: hexAPdfColor(cab.franja) });
+  else page.drawRectangle({ x: 0, y: H - altoCab, width: 8, height: altoCab, color: hexAPdfColor(cab.franja) });
 
   page.drawText(limpiarParaPdf('MANUAL DE MARCA · UNA PÁGINA', fCueBold), {
     x: M,
     y: H - 30,
     size: 8.5,
     font: fCueBold,
-    color: hexAPdfColor(asegurarContraste(c.acento, fondoOscuro, 3.2)),
+    color: hexAPdfColor(cab.etiqueta),
   });
 
   // El nombre completo, en un renglón que no choque con el ícono de la derecha (se encoge si es largo).
@@ -316,7 +391,7 @@ async function construirPdfManual(
     y: H - 62,
     size: nombreCabe.tam,
     font: fTitBold,
-    color: rgb(1, 1, 1),
+    color: hexAPdfColor(cab.nombre),
   });
 
   dibujarBloqueTexto(page, datos.eslogan, {
@@ -327,7 +402,7 @@ async function construirPdfManual(
     interlineado: 13,
     maxLineas: 1,
     fuente: fCueReg,
-    color: '#E8E4E6',
+    color: cab.eslogan,
   });
 
   // Mini ícono en cabecera derecha
@@ -728,6 +803,7 @@ async function construirVistaPreviaManualPng(
 ): Promise<Uint8Array> {
   const c = sanearColoresKit(kit.colores);
   const fondoOscuro = esClaro(c.secundario) ? oscurecer(c.primario, 0.55) : c.secundario;
+  const cab = coloresCabecera(datos.estilo, c);
   const tinta = textoSobre(c.fondo, [c.texto, '#1A1618'], 7.0);
   const acento = asegurarContraste(c.primario, c.fondo, 4.5);
 
@@ -764,8 +840,12 @@ async function construirVistaPreviaManualPng(
     satoriDiv(
       {
         width: 1200,
-        backgroundColor: fondoOscuro,
-        borderTop: `12px solid ${c.acento}`,
+        backgroundColor: cab.fondo,
+        ...(cab.lado === 'arriba'
+          ? { borderTop: `12px solid ${cab.franja}` }
+          : cab.lado === 'abajo'
+            ? { borderBottom: `12px solid ${cab.franja}` }
+            : { borderLeft: `16px solid ${cab.franja}` }),
         paddingTop: 36,
         paddingBottom: 36,
         paddingLeft: 64,
@@ -777,15 +857,15 @@ async function construirVistaPreviaManualPng(
       satoriDiv(
         { flexDirection: 'column', gap: 8, maxWidth: 900 },
         satoriDiv(
-          { fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, letterSpacing: '0.12em', color: asegurarContraste(c.acento, fondoOscuro, 3.2) },
+          { fontFamily: datos.cuerpo, fontWeight: 700, fontSize: 15, letterSpacing: '0.12em', color: cab.etiqueta },
           'MANUAL DE MARCA · UNA PÁGINA',
         ),
         satoriDiv(
-          { fontFamily: datos.titulos, fontWeight: 700, fontSize: datos.nombre.length > 34 ? 34 : datos.nombre.length > 24 ? 40 : 48, color: '#FFFFFF', lineHeight: 1.08 },
+          { fontFamily: datos.titulos, fontWeight: 700, fontSize: datos.nombre.length > 34 ? 34 : datos.nombre.length > 24 ? 40 : 48, color: cab.nombre, lineHeight: esManuscrita(datos.titulos) ? 1.45 : 1.08 },
           datos.nombre,
         ),
         satoriDiv(
-          { fontFamily: datos.cuerpo, fontSize: 20, color: '#E8E4E6' },
+          { fontFamily: datos.cuerpo, fontSize: 20, color: cab.eslogan },
           recortarPalabra(datos.eslogan, 80),
         ),
       ),

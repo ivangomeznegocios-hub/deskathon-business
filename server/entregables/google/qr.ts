@@ -23,7 +23,8 @@ import {
   nombreNegocio,
   paletaSegura,
 } from '../redes/comun';
-import { crearMiniaturaMarca, svgAPngSeguro } from '../redes/imagenes';
+import { avisoDeCambios, direccionParaGuardar, direccionVisual } from '../redes/direccion';
+import { crearMiniaturaMarca, svgAPngSeguro, textoSinEmojis } from '../redes/imagenes';
 import { describirFichaParecida, enlacesMapsDelDueno, esEnlaceDeResena, fichaSinConfirmar } from '../redes/fichaPropia';
 import { datosBase, loQueRecibio, preguntaResena } from '../redes/negocio';
 import { AVISO_RESPALDO, ajustarSinCorte, generarConRespaldo, limpiarTexto } from '../redes/seguro';
@@ -404,7 +405,9 @@ export const construirQrResenas: Constructora = async (ctx) => {
 
   const nombre = nombreNegocio(ctx);
   const { destino, tipoDestino } = resolverDestinoResena(ctx);
-  const col = paletaSegura(ctx.kit);
+  // Dirección visual (F6): la tarjeta va con los colores y letras de su marca y con lo que pidió al rehacer.
+  const direccion = direccionVisual(ctx, 'qr');
+  const col = paletaSegura(direccion.kit);
 
   const sistema = `Eres la hormiguita de Visibilidad de DeskANT.
 Tu tarea: escribir los textos breves y cálidos para la tarjeta imprimible con QR de reseñas y el mensaje de WhatsApp para pedir reseñas a clientes felices.
@@ -470,10 +473,10 @@ ${REGLAS_COMUNES_F}`;
   const qrBytes = new Uint8Array(qrBuffer);
 
   const tarjetaPng = await renderizarTarjetaPng(
-    ctx.kit,
+    direccion.kit,
     nombre,
-    ajustarSinCorte(dato.tituloTarjeta, 56),
-    ajustarSinCorte(dato.subtituloTarjeta, 108),
+    ajustarSinCorte(textoSinEmojis(dato.tituloTarjeta), 56),
+    ajustarSinCorte(textoSinEmojis(dato.subtituloTarjeta), 108),
     qrBytes,
   );
   const tarjetaPdf = await construirTarjetaPdf(tarjetaPng, nombre);
@@ -530,6 +533,8 @@ ${REGLAS_COMUNES_F}`;
     },
   ];
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  const cambiosImagen = avisoDeCambios(direccion);
+  if (cambiosImagen) vista.push({ tipo: 'aviso', tono: 'info', texto: cambiosImagen });
 
   if (tipoDestino === 'ficha') {
     vista.push({
@@ -575,7 +580,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tu QR para pedir reseñas',
-    contenido: { ...dato, destino, tipoDestino, mensajeFinal, deIA: ia.deIA },
+    contenido: { ...dato, destino, tipoDestino, mensajeFinal, deIA: ia.deIA, direccion: direccionParaGuardar(direccion) },
     vista,
     archivos: [archQr, archTarjetaPng, archTarjetaPdf, archTxt],
     miniatura,

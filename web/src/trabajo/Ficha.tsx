@@ -203,7 +203,13 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
     >
       <div className="ficha" ref={raiz}>
         {otroTrabajo ? (
-          <PideAlgo camara={camara} otro anteriores={<TrabajosAnteriores entregable={entregable} />} />
+          <>
+            {/* Lo que dejó el encargo (sus tareas o su pregunta) va primero: su sala dice "?" y antes aquí solo se
+                invitaba a pedir otro (con IA real el encargo dejó 3 tareas y una pregunta escondidas abajo). */}
+            {pendienteAqui && <FaltaAlgo tareas={faltan} pregunta={preguntaAqui} alVer={() => verEnPropuesta('.tareas')} />}
+            {preguntaAqui && <TarjetaActual hilo={camara.hormiga} camaraId={camara.id} />}
+            <PideAlgo camara={camara} otro anteriores={<TrabajosAnteriores entregable={entregable} />} />
+          </>
         ) : (
           camara.estado === 'listo' &&
           !encargo &&
@@ -213,7 +219,7 @@ export function Ficha({ camara, amplio }: { camara: Camara; amplio: boolean }) {
             <Terminada camara={camara} entregable={entregable} estado={estado} />
           ))
         )}
-        {preguntaAqui && <TarjetaActual hilo={camara.hormiga} camaraId={camara.id} />}
+        {preguntaAqui && !otroTrabajo && <TarjetaActual hilo={camara.hormiga} camaraId={camara.id} />}
 
         <ol className="pasos-ficha" aria-label="Pasos de esta habitación">
           {pasos.map((t, i) => (
@@ -301,8 +307,9 @@ function EstadoFicha({ camara, entregable, faltan = 0 }: { camara: Camara; entre
   const resuelta = camara.estado === 'listo' || publicado || entregable?.estado === 'aprobado';
   const semaforo = camara.semaforo && !(resuelta && camara.semaforo === 'gris') ? camara.semaforo : null;
   // "Trabajo personalizado" esperando que le pidas algo: lo mismo que dice en el hormiguero. Y con un trabajo ya
-  // aprobado tampoco dice "Terminada": esta habitación siempre puede con otro.
-  if (esAlTerminar(camara.clave) && ((camara.estado === 'semaforo' && !entregable) || camara.estado === 'listo')) {
+  // aprobado tampoco dice "Terminada": esta habitación siempre puede con otro. Si su encargo te dejó tareas, dice
+  // cuántas (como el "?" de su sala), igual que las demás habitaciones.
+  if (esAlTerminar(camara.clave) && ((camara.estado === 'semaforo' && !entregable) || (camara.estado === 'listo' && faltan === 0))) {
     return (
       <span className="ficha__estado">
         <span className="insignia insignia--chica insignia--pideme">{entregable ? '+ Pídeme otro' : '+ Pídeme algo'}</span>
@@ -774,7 +781,7 @@ function Version({ entregable }: { entregable: Entregable }) {
     <>
       <p className="ficha__version">
         Versión {entregable.version}
-        {vigente?.comentarioDueno ? <> · con lo que pediste: “{vigente.comentarioDueno}”</> : null}
+        {vigente?.comentarioDueno ? <> · con lo que pediste: «{vigente.comentarioDueno}»</> : null}
       </p>
       {igual && (
         <p className="ficha__version ficha__version--igual" role="status">

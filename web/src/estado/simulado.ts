@@ -509,6 +509,16 @@ function construir(clave: string, version: number, comentario: string | null, op
       const principal = camara(`cam-${clave}`) ?? grupo[0];
       Object.assign(entregable, D.encargoDemo(clave, principal?.id ?? `cam-${clave}`, principal?.hormiga ?? 'marca', comentario, version));
     }
+    // Como el servidor: cada versión conserva lo que pidió el dueño para ella («Trabajos anteriores» los enlista).
+    const previo = estado?.entregables.find((x) => x.id === entregable.id);
+    if (previo) entregable.versiones = entregable.versiones.map((v) => (v.numero === version ? v : (previo.versiones.find((p) => p.numero === v.numero) ?? v)));
+    // La demostración no rehace de verdad: la versión nueva lo dice (sin esto, la ficha decía "quedó igual a la anterior").
+    if (version > 1 && tipo !== 'encargo') {
+      const aviso = comentario
+        ? `Esto es una demostración: con tu negocio de verdad, esta versión ya viene con lo que pediste («${comentario}»).`
+        : 'Esto es una demostración: con tu negocio de verdad, aquí te queda otra propuesta distinta.';
+      entregable.vista = [{ tipo: 'aviso', tono: 'info', texto: aviso }, ...entregable.vista];
+    }
     if (opcion) {
       entregable.vista = entregable.vista.map((b) => (b.tipo === 'opciones' ? { ...b, elegida: opcion } : b));
       // Con la propuesta elegida, los archivos ya son el logo final (claro, oscuro e ícono).

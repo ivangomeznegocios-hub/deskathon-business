@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { ArchivoRef, BloqueVista } from '../../../shared/contrato';
 import type { Constructora, ContextoConstruccion, TareaNueva } from '../../tipos';
 import { REGLAS_COMUNES_F, cargarFotosReales, construirResumenDatos, enlaceWhatsapp, urlPrincipalNegocio } from '../redes/comun';
+import { avisoDeCambios, direccionParaGuardar, direccionVisual, disenoPara } from '../redes/direccion';
 import { bloqueEstilo, estiloDeImagenes, ilustracionDelGiro, type EstiloImagen } from '../redes/estilo';
 import { componerImagenMarca, crearMiniaturaMarca } from '../redes/imagenes';
 import { datosBase, ofertaBreve } from '../redes/negocio';
@@ -244,16 +245,16 @@ ${REGLAS_COMUNES_F}`;
   const fotosReales = await cargarFotosReales(ctx, 3);
   const { estilo } = estiloDeImagenes(ctx, fotosReales.length > 0);
   const fotoPara = async (e: EstiloImagen, k: number) => (e === 'fotos' ? (fotosReales[k] ?? null) : e === 'ilustraciones' ? await ilustracionDelGiro(ctx, k) : null);
+  // Dirección visual (F6): colores y letras de su marca con lo que pidió al rehacer, y la variante de cada anuncio
+  // según el negocio y la versión (antes era la misma maqueta para todos).
+  const direccion = direccionVisual(ctx, `anuncios-${para}`);
   const componerAnuncio = (an: Anuncio, k: number, foto: { bytes: Uint8Array; mime: string } | null, esLista: boolean) => {
-    const diseno = esLista
-      ? { plantilla: 'tip', variante: 1 }
-      : foto
-        ? { plantilla: k === 0 ? 'foto_franja' : 'promocion', variante: k }
-        : { plantilla: k === 0 ? 'tipografia' : 'promocion', variante: k === 0 ? 0 : 1 };
+    const opciones = esLista ? ['tip'] : foto ? (k === 0 ? ['foto_franja'] : ['promocion', 'foto_franja']) : k === 0 ? ['tipografia'] : ['promocion', 'tipografia'];
+    const diseno = disenoPara(opciones, direccion, k);
     return componerImagenMarca({
       formato: 'cuadrado',
       plantilla: diseno.plantilla,
-      kit: ctx.kit,
+      kit: direccion.kit,
       titulo: an.tituloImagen,
       texto: an.subtituloImagen,
       etiqueta: an.etiquetaImagen,
@@ -329,6 +330,8 @@ ${REGLAS_COMUNES_F}`;
     });
   }
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  const cambiosImagen = avisoDeCambios(direccion);
+  if (cambiosImagen) vista.push({ tipo: 'aviso', tono: 'info', texto: cambiosImagen });
   vista.push({
     tipo: 'aviso',
     tono: 'info',
@@ -382,7 +385,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tus anuncios listos',
-    contenido: { ...dato, usoAmbientacion, estilo, deIA: ia.deIA },
+    contenido: { ...dato, usoAmbientacion, estilo, deIA: ia.deIA, direccion: direccionParaGuardar(direccion) },
     vista,
     archivos,
     miniatura,

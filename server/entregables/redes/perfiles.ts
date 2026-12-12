@@ -17,6 +17,7 @@ import {
   unirListaEs,
   urlPrincipalNegocio,
 } from './comun';
+import { avisoDeCambios, direccionParaGuardar, direccionVisual, disenoPara } from './direccion';
 import { estiloDeImagenes, ilustracionDelGiro } from './estilo';
 import { componerImagenMarca, crearFotoPerfilMarca, crearMiniaturaMarca } from './imagenes';
 import { categoriaGoogleSugerida, datosBase, invitacionCorta, normalizar, ofertaBreve, telefonoDelDueno, yaDiceConQuien } from './negocio';
@@ -245,6 +246,9 @@ ${REGLAS_COMUNES_F}`;
   const mimePortada = fondoPortada?.mime;
   const usoAmbientacion = false;
 
+  // Dirección visual (F6): colores y letras con lo que pidió al rehacer; la portada cambia de variante por negocio y versión.
+  const direccion = direccionVisual(ctx, 'perfiles');
+  const disenoPortada = disenoPara([fotoPortada ? 'foto_franja' : 'promocion'], direccion, 0);
   const fotoPerfilExistente = ctx.kit.logo.iconoId || ctx.kit.logo.colorId;
   const obtenerFotoPerfil = async (): Promise<ArchivoRef> => {
     if (fotoPerfilExistente) {
@@ -259,21 +263,21 @@ ${REGLAS_COMUNES_F}`;
         });
       }
     }
-    return crearFotoPerfilMarca(ctx, 'foto-perfil-redes.png');
+    return crearFotoPerfilMarca({ ...ctx, kit: direccion.kit }, 'foto-perfil-redes.png');
   };
 
   const [fotoPerfil, portadaCompuesta] = await Promise.all([
     obtenerFotoPerfil(),
     componerImagenMarca({
       formato: 'portada',
-      plantilla: fotoPortada ? 'foto_franja' : 'promocion',
-      kit: ctx.kit,
+      plantilla: disenoPortada.plantilla,
+      kit: direccion.kit,
       titulo: dato.portadaTitulo,
       texto: dato.portadaSubtitulo,
       llamada: base.contacto.corta,
       foto: fotoPortada,
       fotoMime: mimePortada,
-      variante: 0,
+      variante: disenoPortada.variante,
       salida: fotoPortada ? 'jpeg' : 'png',
     }),
   ]);
@@ -328,6 +332,8 @@ ${REGLAS_COMUNES_F}`;
     ],
   });
   if (ia.fallo) vista.push({ tipo: 'aviso', tono: 'info', texto: AVISO_RESPALDO });
+  const cambiosImagen = avisoDeCambios(direccion);
+  if (cambiosImagen) vista.push({ tipo: 'aviso', tono: 'info', texto: cambiosImagen });
   // Si eligió "Solo mis colores" a propósito, no se le insiste con fotos.
   if (!fotoPortada && !(preferido.elegido && usar === 'colores')) {
     vista.push({
@@ -372,7 +378,7 @@ ${REGLAS_COMUNES_F}`;
 
   return {
     titulo: 'Tus perfiles listos',
-    contenido: { ...dato, perfiles: perfilesSaneados, enlace: destino?.url ?? null, usoAmbientacion, deIA: ia.deIA },
+    contenido: { ...dato, perfiles: perfilesSaneados, enlace: destino?.url ?? null, usoAmbientacion, deIA: ia.deIA, direccion: direccionParaGuardar(direccion) },
     vista,
     archivos,
     miniatura,

@@ -380,7 +380,9 @@ export function cabecerasSeguridadHtml(opciones: { borrador: boolean; incrustabl
     headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';
     headers['Cache-Control'] = 'no-store, max-age=0';
   } else {
-    headers['Cache-Control'] = 'public, max-age=60, stale-while-revalidate=300';
+    // La red la guarda (s-maxage) para no despertar al servidor en cada visita; poco tiempo, para que al volver a
+    // publicar el dueño vea su página nueva casi enseguida. Los borradores, los 404 y los 503 no se guardan.
+    headers['Cache-Control'] = 'public, max-age=30, s-maxage=30, stale-while-revalidate=60';
   }
 
   return headers;

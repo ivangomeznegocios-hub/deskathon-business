@@ -261,7 +261,10 @@ export function dibujarLanding(
 
   const kit = kitParaPagina(kitOriginal, `${negocio.giro ?? ''} ${negocio.frase ?? ''}`);
   const c = paletaPagina(kit, contenido.tema);
-  const forma: FormaEstilo = contenido.estilo ? formaDeEstilo(contenido.estilo) : estiloDe(contenido.variante);
+  const formaBase: FormaEstilo = contenido.estilo ? formaDeEstilo(contenido.estilo) : estiloDe(contenido.variante);
+  // En oscuro, la portada «sólida» (del color del botón, que ahí es el más claro) sería lo más brillante de la
+  // página: va sobre el tono profundo de su marca.
+  const forma: FormaEstilo = contenido.tema === 'oscuro' && formaBase.heroe === 'solido' ? { ...formaBase, heroe: 'oscuro' } : formaBase;
   const claseTema = contenido.tema === 'oscuro' ? ' tema-oscuro' : '';
   const fuentes = resolverFuentesMarca(kit.tipografias.titulos, kit.tipografias.cuerpo);
 
@@ -431,9 +434,18 @@ export function dibujarLanding(
       ? `<span class="sello-svg" aria-hidden="true">${logoSvgLimpio}</span>`
       : `<span class="sello-monograma" aria-hidden="true">${escaparHtml(iniciales)}</span>`;
 
+  // Con foto, cada familia compone su portada a su modo: a todo lo ancho con velo (cálido), dividida en diagonal
+  // (empresa e industria) o enmarcada junto al texto, sobre su propio fondo (oficio, tienda y creativo).
+  const fotoEnMarco = modoHeroe === 'foto' && portada !== null && (forma.estilo === 'oficio' || forma.estilo === 'tienda' || forma.estilo === 'creativo');
+
   let visualHtml = '';
   if (modoHeroe === 'foto') {
-    visualHtml = '';
+    visualHtml = fotoEnMarco && portada
+      ? `<div class="visual-ilustracion visual-foto">
+          <img class="ilustracion" src="${escaparAtributo(portada.src)}" alt="${escaparAtributo(portada.alt)}"${medidasAtrib(portada)}${focoAtrib(portada)} fetchpriority="high" decoding="async">
+          <span class="vi-sello">${selloHtml}</span>
+        </div>`
+      : '';
   } else if (modoHeroe === 'ilustrado') {
     visualHtml = `<div class="visual-ilustracion">
           ${ilustracionSvg(giroTexto, coloresArte, forma.estilo === 'calido' ? 2 : 0, 960, 840)}
@@ -480,7 +492,7 @@ export function dibujarLanding(
         </div>`;
   }
 
-  const fondoPortada = portada
+  const fondoPortada = portada && !fotoEnMarco
     ? `<img class="heroe-fondo" src="${escaparAtributo(portada.src)}" alt="${escaparAtributo(portada.alt)}"${medidasAtrib(portada)}${focoAtrib(portada)} fetchpriority="high" decoding="async">
       <span class="heroe-velo" aria-hidden="true"></span>`
     : '';
@@ -489,7 +501,7 @@ export function dibujarLanding(
   const claseTitular = largoTitular > 70 ? ' heroe--titulo-muy-largo' : largoTitular > 42 ? ' heroe--titulo-largo' : '';
   // Empresas e industria: en computadora, texto sobre su color profundo y la foto a la derecha con un corte en diagonal.
   const fotoDividida = modoHeroe === 'foto' && (forma.estilo === 'empresa' || forma.estilo === 'industrial');
-  const heroeHtml = `<section id="inicio" class="heroe ${modoHeroe === 'foto' ? 'heroe--foto' : `heroe--${forma.heroe}`}${fotoDividida ? ' heroe--dividido' : ''}${modoHeroe === 'ilustrado' ? ' heroe--ilustrado' : ''}${claseTitular}">
+  const heroeHtml = `<section id="inicio" class="heroe ${modoHeroe === 'foto' && !fotoEnMarco ? 'heroe--foto' : `heroe--${forma.heroe}`}${fotoDividida ? ' heroe--dividido' : ''}${modoHeroe === 'ilustrado' ? ' heroe--ilustrado' : ''}${fotoEnMarco ? ' heroe--marco' : ''}${claseTitular}">
       ${fondoPortada}
       <div class="contenedor heroe-malla">
         <div class="heroe-texto">
@@ -1160,7 +1172,8 @@ ${
 .visual-ilustracion .ilustracion{display:block;width:100%;height:auto;aspect-ratio:8/7;border-radius:${forma.estilo === 'calido' ? `999px 999px var(--r) var(--r)` : 'var(--r)'};box-shadow:0 28px 56px ${hexARgba(c.marca, 0.2)};background:${c.tinte}}
 .vi-sello{position:absolute;left:-6px;bottom:-14px;width:84px;height:84px;border-radius:50%;background:var(--boton);color:var(--sobre-boton);display:flex;align-items:center;justify-content:center;border:4px solid var(--fondo);box-shadow:0 10px 24px ${hexARgba(c.texto, 0.18)};overflow:hidden}
 .vi-sello .sello-monograma{font-size:30px}
-.heroe--ilustrado .heroe-malla{gap:40px}
+.heroe--ilustrado .heroe-malla,.heroe--marco .heroe-malla{gap:40px}
+.visual-foto .ilustracion{object-fit:cover;color:transparent}
 
 /* Nosotros con foto o ilustración */
 .nosotros{display:grid;gap:28px;align-items:center}
@@ -1262,7 +1275,7 @@ ${
 .cotizador-resumen{background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r);padding:20px 18px;box-shadow:var(--sombra);display:flex;flex-direction:column;gap:14px;align-self:start}
 .resumen-titulo{font-size:14px;font-weight:700;color:var(--suave);text-transform:uppercase;letter-spacing:.08em}
 body.tema-oscuro .burbuja{background:#F4F0EA;border-color:#DDD6CC}
-body.tema-oscuro{--sombra:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.45)}
+body.tema-oscuro{--sombra:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.45);color-scheme:dark}
 .burbuja{position:relative;background:var(--fondo);border:1px solid var(--borde);border-radius:16px 16px 16px 4px;padding:14px 16px 26px;font-size:15px;line-height:1.55;color:#111B21}
 .burbuja--wa{background:#E7FFDB;border-color:#C9EFB5;border-radius:16px 16px 4px 16px}
 .burbuja-texto{white-space:pre-wrap;overflow-wrap:anywhere;color:#111B21}
@@ -1371,9 +1384,11 @@ body.tema-oscuro{--sombra:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.45)}
   .heroe--foto .heroe-sub{text-shadow:0 1px 12px ${hexARgba('#000000', 0.35)}}
   .heroe--foto .heroe-malla{grid-template-columns:minmax(0,1fr)}
   .heroe--foto h1{font-size:clamp(44px, 5.2vw, 68px)}
-  .heroe--dividido .heroe-fondo{left:44%;width:56%;clip-path:polygon(9% 0,100% 0,100% 100%,0 100%)}
+  .heroe--dividido .heroe-fondo{left:52%;width:48%;clip-path:polygon(10% 0,100% 0,100% 100%,0 100%)}
   .heroe--dividido .heroe-velo{background:radial-gradient(55% 80% at 18% 30%, ${hexARgba(c.marca, 0.38)} 0%, transparent 70%)}
-  .heroe--dividido .heroe-texto{max-width:560px}
+  .heroe--dividido .heroe-texto{max-width:min(560px, calc(52vw - max(32px, (100vw - 1120px) / 2 + 32px) - 40px))}
+  .heroe--dividido h1{font-size:clamp(40px, 4.4vw, 58px)}
+  .heroe--dividido .ceja--heroe{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
   .heroe--foto.heroe--titulo-largo h1,.heroe--titulo-largo h1{font-size:clamp(38px, 4.3vw, 56px)}
   .heroe--foto.heroe--titulo-muy-largo h1,.heroe--titulo-muy-largo h1{font-size:clamp(34px, 3.7vw, 48px)}
   .nosotros{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:64px}

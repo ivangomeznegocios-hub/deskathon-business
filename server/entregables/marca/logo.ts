@@ -158,6 +158,10 @@ function normalizarSimbolo(nombre: unknown, respaldo: NombreIcono): NombreIcono 
 
 /* ═══════════════════════════ Dibujo a la medida ═══════════════════════════ */
 
+/** Rehacer sin decir qué cambiar (el botón sin comentario o un «otra vez»): no pide un dibujo en especial. */
+const PEDIDO_SIN_DETALLE =
+  /^(?:hazlo de nuevo(?: con otra propuesta distinta)?|otra vez|de nuevo|otra propuesta|otras? opci[oó]n(?:es)?|otros? logos?|dame otr[oa]s?(?: opciones| propuestas| logos)?|no me gust(?:a|an|[oó])(?: ninguno| ninguna)?)[\s.!¡]*$/i;
+
 /**
  * Lo que pide el dueño manda: si quiere un dibujo que no está en el catálogo ("un castillo con forma de I"), la IA
  * lo dibuja con figuras sencillas y aquí se LIMPIA antes de usarlo: solo figuras básicas, solo los dos colores de
@@ -529,11 +533,17 @@ function conceptosDesdeIA(
   return [dato.emblema, dato.insignia, dato.sello].map((op, i) => {
     const b = base[i];
     const propio = dibujoALaMedida(op.dibujoPropio, op.cortesPropios);
-    let simbolo = normalizarSimbolo(op.simbolo, b.simbolo);
-    if (usadosDibujo.has(simbolo) || (!propio && yaVistos.has(simbolo))) {
+    const deLaIA = normalizarSimbolo(op.simbolo, b.simbolo);
+    let simbolo = deLaIA;
+    // Con dibujo a la medida, `simbolo` es solo respaldo: no le quita su dibujo a las otras propuestas.
+    if (!propio && (usadosDibujo.has(simbolo) || yaVistos.has(simbolo))) {
       simbolo = reservaDibujos.find((d) => !usadosDibujo.has(d) && !yaVistos.has(d)) ?? reservaDibujos.find((d) => !usadosDibujo.has(d)) ?? b.simbolo;
     }
-    usadosDibujo.add(simbolo);
+    if (!propio) usadosDibujo.add(simbolo);
+    // Si se cambió el dibujo que eligió la IA, su texto hablaría de otro dibujo («Un taco…» junto a un tazón):
+    // título y descripción salen del dibujo que de verdad se ve.
+    const cambiado = !propio && simbolo !== deLaIA;
+    const delDibujo = cambiado ? textosSimulados([simbolo, simbolo, simbolo], false, coloresLeidos)[i] : null;
     let fuente = resolverFuente(op.fuente, b.fuente).familia;
     if (usadasLetra.has(fuente) || (i > 0 && MANUSCRITAS.has(fuente)) || fuente === 'Pixelify Sans' && giro.clave !== 'tecnologia') {
       fuente = [b.fuente, ...base.map((x) => x.fuente), ...giro.alternas].find((f) => !usadasLetra.has(f) && !(i > 0 && MANUSCRITAS.has(f))) ?? b.fuente;
@@ -545,8 +555,8 @@ function conceptosDesdeIA(
       t.length >= min && !PALABRAS_PROHIBIDAS.test(t) && (coloresLeidos || !AFIRMA_COLOR_PROPIO.test(t));
     return {
       id: b.id,
-      titulo: textoValido(titulo, 3) ? titulo.replace(/\.$/, '') : b.titulo,
-      descripcion: textoValido(descripcion, 20) ? descripcion : b.descripcion,
+      titulo: delDibujo ? delDibujo.titulo : textoValido(titulo, 3) ? titulo.replace(/\.$/, '') : b.titulo,
+      descripcion: delDibujo ? delDibujo.descripcion : textoValido(descripcion, 20) ? descripcion : b.descripcion,
       disposicion: b.disposicion,
       simbolo,
       fuente,
@@ -732,6 +742,9 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
   const rondaDeCalidad = Boolean(partes.deCalidad);
   // En la vuelta de corrección, "lo anterior" es lo que se acaba de dibujar (el dueño no lo ha visto): no se evita.
   const vistos = pedido && !rondaDeCalidad && previo?.conceptos.length === 3 ? previo.conceptos : null;
+  // «Hazlo de nuevo» sin decir qué cambiar no es un pedido de dibujo: va con personalidad y dibujos a la medida, como
+  // la primera vez (antes se le decía a la IA que no dibujara y caía en los dibujos de siempre), sin repetir lo visto.
+  const pedidoConcreto = PEDIDO_SIN_DETALLE.test(pedido) ? '' : pedido;
   const base = conceptosBase(ctx, giro, vistos);
 
   let pregunta: string;
@@ -781,7 +794,7 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
         : []),
       '"lineaDeApoyo": solo el giro y la ciudad que vienen en los datos, máximo 28 caracteres (p. ej. "Pastelería · Puebla"). Si no hay datos claros, déjala vacía. Nunca años, teléfonos ni lemas.',
       'Nunca imites marcas conocidas.',
-      ...(pedido
+      ...(pedidoConcreto
         ? [
             '',
             'EL DUEÑO PIDIÓ CAMBIOS: lo que pide manda sobre el giro y sobre tu costumbre. Las 3 propuestas deben cumplirlo de forma que él lo reconozca a simple vista.',
@@ -795,10 +808,12 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
         : [
             '',
             'DALE PERSONALIDAD: este logo no debe parecerse al de cualquier otro negocio. ' +
-              (todasALaMedida
+              (vistos
+                ? `Ya vio otras propuestas y no le convencieron: esta vez dibuja tú, a la medida, en ${todasALaMedida ? 'las TRES propuestas' : 'AL MENOS DOS de las tres propuestas'} (en "dibujoPropio"), ideas NUEVAS que solo este negocio tendría (lo que vende, lo que dice su nombre, su oficio) y que no se parezcan a lo que ya vio; si alguna lleva un dibujo de la lista, que sea uno que no haya visto.`
+                : todasALaMedida
                 ? 'La lista no tiene un dibujo propio para lo que hace este negocio: en las TRES propuestas dibuja tú, a la medida, en "dibujoPropio", algo que solo él tendría (lo que vende, lo que dice su nombre, su oficio), cada una con una idea distinta.'
                 : 'En UNA de las tres propuestas (la que mejor le quede) dibuja tú, a la medida, en "dibujoPropio", algo que solo este negocio tendría (su producto estrella, lo que dice su nombre, su especialidad); las otras dos llevan dibujos de la lista y dejan "dibujoPropio" y "cortesPropios" vacíos.'),
-            'El dibujo a la medida sale SOLO de lo que viene en los datos (su nombre, lo que vende, a quién le vende, su ciudad): no inventes nada del negocio.',
+            'El dibujo a la medida sale SOLO de lo que viene en los datos (su nombre, lo que vende, a quién le vende, su ciudad): no inventes nada del negocio. En "titulo" y "descripcion" nunca digas que el dibujo se parece al dueño o a alguien («como Don Chuy en persona») ni le atribuyas rasgos (bigote, lentes, peinado) que nadie dijo.',
             ...COMO_SE_DIBUJA,
             'Donde dibujes a la medida, "simbolo" queda solo como respaldo (escoge de la lista el más parecido) y en "descripcion" di qué dibujaste. "colorPrincipal" y "colorDetalle" van vacíos: los colores son los de su marca.',
           ]),
@@ -829,7 +844,18 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
       });
       pregunta = recortar(dato.pregunta ?? '', 90) || simulado.pregunta;
       if (pregunta.length < 10 || PALABRAS_PROHIBIDAS.test(pregunta)) pregunta = simulado.pregunta;
-      conceptos = conceptosDesdeIA(dato, base, ctx, giro, vistos, Boolean(pedido));
+      conceptos = conceptosDesdeIA(dato, base, ctx, giro, vistos, Boolean(pedidoConcreto));
+      // Los colores que el dueño pidió antes para su logo («en rojo y amarillo») se conservan si ahora solo dice
+      // «Hazlo de nuevo»: no le cambian sin que lo pida.
+      // (En la vuelta de corrección de calidad, «lo anterior» es lo recién dibujado: también conserva esos colores.)
+      const coloresVistos = !pedidoConcreto ? (vistos ?? (rondaDeCalidad ? previo?.conceptos : null))?.find((v) => esHex(v.colorPrincipal)) : undefined;
+      if (coloresVistos) {
+        conceptos = conceptos.map((c) => ({
+          ...c,
+          colorPrincipal: coloresVistos.colorPrincipal,
+          ...(esHex(coloresVistos.colorAcento) ? { colorAcento: coloresVistos.colorAcento } : {}),
+        }));
+      }
     } catch {
       // Sin IA a tiempo: en la vuelta de corrección se conserva lo recién dibujado; si no, las 3 propuestas se
       // arman con lo que sabemos del giro (al rehacer, con dibujos que todavía no ha visto).
@@ -953,8 +979,10 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
         tono: 'info',
         texto:
           avisoIA ??
-          (conceptos.some((c) => c.dibujoPropio)
+          (pedidoConcreto && conceptos.some((c) => c.dibujoPropio)
             ? 'Dibujé lo que me pediste, de tres maneras. Toca la que más te guste y te dejo listos todos sus archivos. Si todavía no es, dime qué le cambio y lo vuelvo a dibujar.'
+            : conceptos.some((c) => c.dibujoPropio)
+            ? 'Te dibujé propuestas pensadas solo para tu negocio. Toca la que más te guste y te dejo listos todos sus archivos. Si quieres algo en especial (un dibujo, una forma o unos colores), dímelo y lo dibujo.'
             : 'Cada tarjeta enseña tu logo a color, en blanco y como foto de perfil. Toca el que más te guste y te dejamos listos todos sus archivos.') +
           (conceptos[0]?.colorPrincipal ? ' Usé en tu logo los colores que pediste; si quieres que toda tu marca los lleve, pídeselo a Marca en «Colores y tipografías».' : ''),
       },
@@ -970,7 +998,7 @@ export const construirLogo: Constructora = async (ctx): Promise<ResultadoConstru
         'Las 3 propuestas se ven claramente distintas entre sí (forma, dibujo y letra) y el dibujo tiene que ver con el giro.',
         `Todas se leen bien, con buen contraste y con el nombre "${nombre}" bien escrito.`,
         'Ninguna imita marcas conocidas.',
-        ...(pedido ? [`El dueño pidió: «${pedido}». Las 3 propuestas deben cumplirlo de forma que él lo reconozca a simple vista (dibujo y colores); un dibujo sencillo y geométrico está bien.`] : []),
+        ...(pedidoConcreto ? [`El dueño pidió: «${pedidoConcreto}». Las 3 propuestas deben cumplirlo de forma que él lo reconozca a simple vista (dibujo y colores); un dibujo sencillo y geométrico está bien.`] : []),
       ].join('\n'),
       material: tarjetas.map((t) => imagen(t.pngTarjeta, 'image/png')),
     },

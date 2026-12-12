@@ -513,7 +513,29 @@ let colaRender: Promise<unknown> = Promise.resolve();
  * Serializa los renders WASM cediendo un turno del ciclo de eventos entre cada imagen
  * para no bloquear temporizadores, HTTP ni pruebas concurrentes.
  */
-export async function componerImagenMarca(p: PeticionPlantilla): Promise<ImagenCompuesta> {
+/**
+ * Quita emojis y símbolos de dibujo de un texto que va DENTRO de una imagen: las letras de la marca no los traen y salían
+ * como un cuadrito o "≡" ("¿Tu pastel fue la estrella del día? 🎂"). En los textos para copiar sí se quedan.
+ */
+export function textoSinEmojis(t: string): string;
+export function textoSinEmojis(t: string | undefined): string | undefined;
+export function textoSinEmojis(t: string | undefined): string | undefined {
+  if (t == null) return t;
+  return t
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}]/gu, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([?!.,;:])/g, '$1')
+    .trim();
+}
+
+export async function componerImagenMarca(peticion: PeticionPlantilla): Promise<ImagenCompuesta> {
+  const p: PeticionPlantilla = {
+    ...peticion,
+    titulo: textoSinEmojis(peticion.titulo),
+    texto: textoSinEmojis(peticion.texto),
+    etiqueta: textoSinEmojis(peticion.etiqueta),
+    llamada: textoSinEmojis(peticion.llamada),
+  };
   const ejecutar = async (): Promise<ImagenCompuesta> => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     try {

@@ -5,9 +5,11 @@ es el único que decide cuándo se publica. Lee primero `AGENTS.md`; aquí va lo
 
 ## Reglas de esta vuelta (se suman a `AGENTS.md`)
 
-1. **Vercel está congelado.** El cómputo gratis de la cuenta va al 92 % y lo que queda es para los jueces.
-   Prohibido: el comando `vercel`, publicar, y **cualquier** petición a `deskant.vercel.app` (navegador, `curl`,
-   scripts, recorridos, el panel compilado para producción). **Todo se prueba en tu máquina, con tu puerto.**
+1. **Lo publicado no se toca.** Es de los jueces y solo el coordinador publica y prueba ahí. Desde las 10:06 vive
+   en `https://hormigia.vercel.app` (la dirección anterior, `deskant.vercel.app`, solo reenvía). Prohibido: el
+   comando `vercel`, publicar, y **cualquier** petición a esas dos direcciones (navegador, `curl`, scripts,
+   recorridos, el panel compilado para producción), salvo encargo expreso del coordinador.
+   **Todo se prueba en tu máquina, con tu puerto.**
 2. **Nunca la base de datos de producción.** `.env.local` trae `DATABASE_URL` (la base publicada). Para usar la IA
    de verdad sin tocar esa base, arranca así (la variable de la línea gana sobre el archivo):
    `DATABASE_URL=local PUERTO_API=<tu puerto> npx tsx --env-file=.env.local server/dev.ts`

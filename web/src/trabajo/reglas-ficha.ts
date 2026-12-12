@@ -4,6 +4,7 @@
  */
 import type { Camara, EstadoHormiga, EstadoNegocio, Evidencia } from '../../../shared/contrato';
 import { esAlTerminar } from '../../../shared/catalogo';
+import { tareasPendientes } from '../../../shared/reglas';
 import { urlCorta } from '../ui/formato';
 
 const normal = (t: string | null | undefined) => (t ?? '').trim().toLowerCase();
@@ -38,13 +39,17 @@ export function anuncioDeGoogle(plataforma: string): boolean {
 
 /**
  * Si con esta habitación su hormiguita ya terminó todas las suyas (sin contar su "Trabajo personalizado"),
- * devuelve ese "Trabajo personalizado" para ofrecer "Pídele algo más"; si no, null.
+ * devuelve ese "Trabajo personalizado" para ofrecer "Pídele algo más"; si no, null. Con una tarea tuya pendiente
+ * en cualquiera de sus habitaciones no "terminó todas" (su dock dice "?"): ahí la ficha ofrece "Sigue: …" hacia ella.
  */
 export function pedirMasTrasTerminar(estado: EstadoNegocio, camara: Camara): Camara | null {
   if (esAlTerminar(camara.clave)) return null;
   const suyas = estado.camaras.filter((c) => c.hormiga === camara.hormiga && !esAlTerminar(c.clave));
   if (!suyas.length || !suyas.every((c) => c.estado === 'listo')) return null;
-  return estado.camaras.find((c) => c.hormiga === camara.hormiga && esAlTerminar(c.clave)) ?? null;
+  const personalizado = estado.camaras.find((c) => c.hormiga === camara.hormiga && esAlTerminar(c.clave)) ?? null;
+  const tareas = estado.tareas ?? [];
+  if ([...suyas, ...(personalizado ? [personalizado] : [])].some((c) => tareasPendientes(c, tareas).length > 0)) return null;
+  return personalizado;
 }
 
 /**

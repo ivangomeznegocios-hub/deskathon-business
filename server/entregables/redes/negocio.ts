@@ -211,6 +211,16 @@ function vocabulario(a: Arquetipo, oferta: string, esProduccion: boolean): Vocab
         pregunta: '¿Para qué ocasión nos pedirías algo?',
       };
     case 'belleza':
+      // Estética de mascotas: a quien se atiende es al perro o al gato (antes: "Sales lista o listo para tu día").
+      if (/perr|canin|mascot|gato|felin|peludo/.test(normalizar(oferta))) {
+        return {
+          unidad: 'cita', tuUnidad: 'su cita', verbo: 'agendar', comoPedir: 'Cómo agendar su cita', publico: 'personas con perro o gato', cliente: 'cliente',
+          pasos: ['Escríbenos qué necesita tu peludo', 'Elegimos juntos día y hora', 'Te avisamos cuando esté listo'],
+          consejo: { titulo: 'Entre una visita y otra', puntos: ['Cepíllalo seguido en casa', 'Revisa sus orejas y sus uñas', 'Pregúntanos cada cuánto le toca'] },
+          proceso: { titulo: 'Así es su visita', antes: 'Nos cuentas cómo es tu peludo', despues: 'Sale listo, guapo y contento' },
+          pregunta: '¿Cómo se llama tu peludo?',
+        };
+      }
       return {
         unidad: 'cita', tuUnidad: 'tu cita', verbo: 'agendar', comoPedir: 'Cómo agendar tu cita', publico: 'clientas y clientes', cliente: 'cliente',
         pasos: ['Escríbenos qué servicio te interesa', 'Elegimos juntos día y hora', 'Llegas y nos encargamos del resto'],

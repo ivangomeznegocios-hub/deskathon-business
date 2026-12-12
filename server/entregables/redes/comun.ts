@@ -55,6 +55,15 @@ export function pedidoDelDueno(instruccion: string | null | undefined): string |
   return (i < 0 ? t : t.slice(0, i)).trim() || null;
 }
 
+/**
+ * ¿El pedido habla de cómo se ve (colores, letra, fotos, ilustración, oscuro o claro)? Eso lo resuelve el código en las
+ * imágenes (`./direccion.ts`); si la IA lo toma para el texto, escribe "uñas rosas" o "fondo rosa chicle y confeti".
+ */
+export function pedidoEsVisual(pedido: string | null | undefined): boolean {
+  const s = (pedido ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return /\b(color|colores|tono|tonos|cafe|cafes|marron|azul|azules|verde|verdes|rojo|rojos|rosa|rosas|rosado|rosados|morado|morados|lila|violeta|naranja|naranjas|amarillo|amarillos|dorado|dorados|gris|grises|negro|negros|turquesa|oscur\w*|clar[oa]s?|pastel\w*|letra|letras|tipografia|fuente|foto|fotos|ilustraci\w*|dibuj\w*|imagen|imagenes)\b/.test(s);
+}
+
 /** Las correcciones de la Inspectora (con su encabezado); null si esta no es una ronda de correcciones. */
 export function correccionesDeCalidad(instruccion: string | null | undefined): string | null {
   const t = instruccion ?? '';
@@ -384,6 +393,11 @@ export function construirResumenDatos(ctx: ContextoConstruccion, extra?: string)
     const deCalidad = correccionesDeCalidad(ctx.instruccion);
     lineas.push(delDueno || !deCalidad ? '\n=== AJUSTE PEDIDO POR EL DUEÑO ("HAZLO DE NUEVO") ===' : '\n=== AJUSTE DE ESTA VERSIÓN ===');
     if (delDueno) lineas.push(`Petición exacta del dueño: "${delDueno}"`);
+    if (delDueno && pedidoEsVisual(delDueno)) {
+      lineas.push(
+        'Los colores, la letra, las fotos y el estilo de las imágenes ya los cambio yo con código. En tus textos NO menciones colores ni describas cómo se ve la imagen (nada de "fondo rosa", "uñas rosas", "confeti"), y no conviertas un color en un producto o servicio. Del pedido, a ti te toca solo lo que es de texto: el tono, la longitud, qué se destaca.',
+      );
+    }
     // La ronda de correcciones de la Inspectora: se aplica, pero no es una petición del dueño.
     if (deCalidad) lineas.push(deCalidad);
     if (ctx.anterior?.comentarioDueno && ctx.anterior.comentarioDueno !== delDueno) {

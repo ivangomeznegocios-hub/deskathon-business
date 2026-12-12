@@ -20,7 +20,7 @@ import {
 import { giroSeguroDe, type Giro } from '../../render/giros';
 import { FAMILIAS_CATALOGO, FAMILIAS_CUERPO, FUENTES, resolverFuente, resolverFuenteCuerpo } from '../../render/fuentes';
 import { motorPlantillas } from '../../render';
-import { renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
+import { disenoVariado, renderizarArbolSatori, satoriDiv } from '../../render/plantillas';
 import type { Constructora, ContextoConstruccion, KitMarca, ResultadoConstruccion } from '../../tipos';
 import {
   AFIRMA_COLOR_PROPIO,
@@ -35,6 +35,7 @@ import {
   partesInstruccion,
   pedidoDelDueno,
   resumenNegocioConfirmado,
+  semillaDiseno,
   vozNegocio,
 } from './apoyo';
 
@@ -639,7 +640,8 @@ export const construirPaleta: Constructora = async (ctx): Promise<ResultadoConst
       titulo: dato.tipografias.muestraTitulo,
       texto: dato.tipografias.muestraCuerpo,
       llamada: llamadaMuestra(ctx),
-      variante: 0,
+      // La muestra no se ve igual para todos: composición y textura según el negocio, y otras al rehacer.
+      variante: disenoVariado('tipografia', semillaDiseno(ctx)),
       salida: 'png',
     }),
   ]);

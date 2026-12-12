@@ -478,57 +478,72 @@ export async function fotosLibres(o: OpcionesFotosLibres): Promise<ResultadoFoto
     todas.sort((a, b) => b.s - a.s);
     if (todas.length === 0) return { fotos: [], motivo: 'la búsqueda no trajo fotos que sirvan' };
 
-    // Las mejores, revueltas con la semilla para que no todos los negocios del giro se vean igual.
-    const mejores = barajar(todas.slice(0, 18), semillaDe(o.semilla)).slice(0, 10);
-    // Primero las horizontales (la portada las necesita).
-    mejores.sort((a, b) => Number(b.c.ancho / b.c.alto >= 1.25) - Number(a.c.ancho / a.c.alto >= 1.25));
-
-    // 2. Miniaturas chicas para la revisión.
-    const hastaMiniaturas = Math.min(o.limite - 3000, Date.now() + 7000);
-    const miniaturas = await Promise.all(mejores.map(({ c }) => bajarImagen(anchoDeMiniatura(c.url960, 330), traer, hastaMiniaturas, 200 * 1024)));
-    const aRevisar = mejores.map(({ c }, i) => ({ c, mini: miniaturas[i] })).filter((x): x is { c: CandidataFoto; mini: Uint8Array } => x.mini !== null).slice(0, 10);
-    if (aRevisar.length === 0) return { fotos: [], motivo: 'no se pudieron bajar las fotos' };
-
-    // 3. Revisión con vista.
-    if (o.limite - Date.now() < 6000) return { fotos: [], motivo: 'sin tiempo para revisarlas' };
-    const partes: ParteIA[] = [texto(`Giro del negocio: ${o.giroTexto}${o.queVende ? ` · vende: ${o.queVende}` : ''}.\nRevisa estas ${aRevisar.length} fotos, en orden:`)];
-    aRevisar.forEach(({ c, mini }, i) => {
-      partes.push(texto(`Foto ${i + 1} · título en el catálogo: «${c.titulo}»`));
-      partes.push(imagen(mini, 'image/jpeg'));
-    });
-    // Sin IA de verdad nadie ve las fotos: solo pasan las que la comunidad del catálogo ya marcó como de calidad
-    // ("Quality images", "Featured pictures"), que casi nunca traen personas ni marcas. Las demás, no.
-    const simulada: Revision = {
-      fotos: aRevisar.map(({ c }, i) => {
-        const deCalidad = /quality images|featured pictures|valued images/i.test(c.categorias);
-        return { numero: i + 1, corresponde: true, personasReconocibles: false, marcasOTexto: false, calidad: deCalidad ? 4 : 2, descripcion: c.titulo.slice(0, 100), foco: 'centro' as const };
-      }),
+    // 2 y 3. Miniaturas chicas y revisión con vista de un lote de hasta 10.
+    const revisarLote = async (lote: { c: CandidataFoto; s: number }[]) => {
+      // Primero las horizontales (la portada las necesita).
+      const mejores = [...lote].sort((a, b) => Number(b.c.ancho / b.c.alto >= 1.25) - Number(a.c.ancho / a.c.alto >= 1.25));
+      const hastaMiniaturas = Math.min(o.limite - 3000, Date.now() + 7000);
+      const miniaturas = await Promise.all(mejores.map(({ c }) => bajarImagen(anchoDeMiniatura(c.url960, 330), traer, hastaMiniaturas, 200 * 1024)));
+      const aRevisar = mejores.map(({ c }, i) => ({ c, mini: miniaturas[i] })).filter((x): x is { c: CandidataFoto; mini: Uint8Array } => x.mini !== null).slice(0, 10);
+      if (aRevisar.length === 0) return { aprobadas: [], motivo: 'no se pudieron bajar las fotos' };
+      if (o.limite - Date.now() < 6000) return { aprobadas: [], motivo: 'sin tiempo para revisarlas' };
+      const partes: ParteIA[] = [texto(`Giro del negocio: ${o.giroTexto}${o.queVende ? ` · vende: ${o.queVende}` : ''}.\nRevisa estas ${aRevisar.length} fotos, en orden:`)];
+      aRevisar.forEach(({ c, mini }, i) => {
+        partes.push(texto(`Foto ${i + 1} · título en el catálogo: «${c.titulo}»`));
+        partes.push(imagen(mini, 'image/jpeg'));
+      });
+      // Sin IA de verdad nadie ve las fotos: solo pasan las que la comunidad del catálogo ya marcó como de calidad
+      // ("Quality images", "Featured pictures"), que casi nunca traen personas ni marcas. Las demás, no.
+      const simulada: Revision = {
+        fotos: aRevisar.map(({ c }, i) => {
+          const deCalidad = /quality images|featured pictures|valued images/i.test(c.categorias);
+          return { numero: i + 1, corresponde: true, personasReconocibles: false, marcasOTexto: false, calidad: deCalidad ? 4 : 2, descripcion: c.titulo.slice(0, 100), foco: 'centro' as const };
+        }),
+      };
+      const { dato: revision } = await o.ia.generarEstructurado({
+        rol: 'revisora',
+        sistema: SISTEMA_REVISION,
+        entrada: partes,
+        esquema: EsquemaRevision,
+        esfuerzo: 'low',
+        maxTokens: 3000,
+        limite: Math.min(o.limite - 2500, Date.now() + 30_000),
+        etiqueta: 'construir:landing:fotos',
+        simulado: simulada,
+      });
+      const aprobadas = revision.fotos
+        .filter((r) => r.corresponde && !r.personasReconocibles && !r.marcasOTexto && r.calidad >= 3)
+        .map((r) => ({ ...aRevisar[r.numero - 1], revision: r }))
+        .filter((x) => x.c)
+        .sort((a, b) => b.revision.calidad - a.revision.calidad);
+      bitacora('Fotos de ambiente revisadas', {
+        revisadas: aRevisar.length,
+        aprobadas: aprobadas.length,
+        detalle: revision.fotos.slice(0, 8).map((r) => {
+          const motivo = !r.corresponde ? 'no es del giro' : r.personasReconocibles ? 'personas' : r.marcasOTexto ? 'marcas o texto' : r.calidad < 3 ? `calidad ${r.calidad}` : `sí (${r.calidad})`;
+          return `${r.numero}. ${motivo} · ${aRevisar[r.numero - 1]?.c.titulo.slice(0, 60) ?? '?'}`;
+        }),
+      });
+      return { aprobadas, motivo: aprobadas.length === 0 ? 'ninguna pasó la revisión' : null };
     };
-    const { dato: revision } = await o.ia.generarEstructurado({
-      rol: 'revisora',
-      sistema: SISTEMA_REVISION,
-      entrada: partes,
-      esquema: EsquemaRevision,
-      esfuerzo: 'low',
-      maxTokens: 3000,
-      limite: Math.min(o.limite - 2500, Date.now() + 30_000),
-      etiqueta: 'construir:landing:fotos',
-      simulado: simulada,
-    });
-    const aprobadas = revision.fotos
-      .filter((r) => r.corresponde && !r.personasReconocibles && !r.marcasOTexto && r.calidad >= 3)
-      .map((r) => ({ ...aRevisar[r.numero - 1], revision: r }))
-      .filter((x) => x.c)
-      .sort((a, b) => b.revision.calidad - a.revision.calidad);
-    bitacora('Fotos de ambiente revisadas', {
-      revisadas: aRevisar.length,
-      aprobadas: aprobadas.length,
-      detalle: revision.fotos.slice(0, 8).map((r) => {
-        const motivo = !r.corresponde ? 'no es del giro' : r.personasReconocibles ? 'personas' : r.marcasOTexto ? 'marcas o texto' : r.calidad < 3 ? `calidad ${r.calidad}` : `sí (${r.calidad})`;
-        return `${r.numero}. ${motivo} · ${aRevisar[r.numero - 1]?.c.titulo.slice(0, 60) ?? '?'}`;
-      }),
-    });
-    if (aprobadas.length === 0) return { fotos: [], motivo: 'ninguna pasó la revisión' };
+
+    // Las mejores, revueltas con la semilla para que no todos los negocios del giro se vean igual.
+    const barajadas = barajar(todas.slice(0, 18), semillaDe(o.semilla));
+    let ronda = await revisarLote(barajadas.slice(0, 10));
+    // Ninguna pasó (giros con pocas fotos limpias, como un taller mecánico): una segunda vuelta con las que siguen y
+    // con búsquedas propias de ESE negocio antes de quedarse sin fotos.
+    if (ronda.aprobadas.length === 0 && o.limite - Date.now() > 30_000) {
+      let otras = [...barajadas.slice(10), ...todas.slice(18)];
+      const nuevas = await consultasDeLaIA(o, pedido, Math.min(o.limite - 24_000, Date.now() + 9000));
+      const pendientes = [...new Set([...nuevas, ...consultas.slice(3)])].filter((q) => !consultas.slice(0, 3).includes(q)).slice(0, 3);
+      if (pendientes.length > 0 && o.limite - Date.now() > 22_000) {
+        bitacora('Fotos de ambiente: segunda búsqueda', { consultas: pendientes });
+        otras = [...(await buscarGrupo(pendientes, 60)).sort((a, b) => b.s - a.s), ...otras];
+      }
+      if (otras.length > 0 && o.limite - Date.now() > 14_000) ronda = await revisarLote(otras.slice(0, 10));
+    }
+    const aprobadas = ronda.aprobadas;
+    if (aprobadas.length === 0) return { fotos: [], motivo: ronda.motivo ?? 'ninguna pasó la revisión' };
 
     // 4. Portada: la mejor horizontal; luego las demás, sin dos de la misma serie ("Tacos 1", "Tacos 2").
     const horizontal = aprobadas.find((x) => x.c.ancho / x.c.alto >= 1.25);

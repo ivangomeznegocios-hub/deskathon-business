@@ -61,12 +61,13 @@ Además, cada carril escribe **`docs/avance/<carril>.md`** (ver §6) y sus propi
    Archivos temporales, solo en `tmp/<tu carril>/`.
 7. **Nada de servicios de pago** fuera de la API de Anthropic. Nada de CDNs ni recursos remotos en la interfaz.
 8. **No abras otros agentes** ni delegues tu carril: lo haces tú.
-9. **Vercel está congelado (sábado 09:20).** El cómputo gratis de la cuenta casi se acaba y lo que queda es para
-   los jueces. Prohibido el comando `vercel`, publicar y cualquier petición a `deskant.vercel.app` (navegador,
-   `curl`, scripts, el panel de producción). Todo se prueba en local y **nunca** con la base publicada:
-   `DATABASE_URL=local PUERTO_API=<tu puerto> npx tsx --env-file=.env.local server/dev.ts`. Tampoco corras
-   `npm run build:panel` ni `npm run build:vercel`. Los carriles de la vuelta de cierre (AH, L, D6, F6, E4, A6),
-   sus carpetas y sus puertos están en **`docs/carriles/cierre.md`**.
+9. **Lo publicado es de los jueces: solo el coordinador lo toca.** Desde el sábado 10:06 DeskANT vive en
+   `https://hormigia.vercel.app`; la dirección anterior (`deskant.vercel.app`) solo reenvía a la nueva. Prohibido
+   el comando `vercel`, publicar y cualquier petición a esas dos direcciones (navegador, `curl`, scripts, el panel
+   de producción), salvo encargo expreso del coordinador. Todo se prueba en local y **nunca** con la base
+   publicada: `DATABASE_URL=local PUERTO_API=<tu puerto> npx tsx --env-file=.env.local server/dev.ts`. Tampoco
+   corras `npm run build:panel` ni `npm run build:vercel`. Los carriles de la vuelta de cierre (AH, L, D6, F6, E4,
+   A6), sus carpetas y sus puertos están en **`docs/carriles/cierre.md`**.
 
 ## 4. Reglas del producto (valen para todo lo que escribas)
 

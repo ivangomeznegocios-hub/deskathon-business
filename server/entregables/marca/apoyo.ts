@@ -161,6 +161,27 @@ export function pedidoDelDueno(ctx: ContextoConstruccion): string {
   return (partesInstruccion(ctx.instruccion).delDueno ?? '').toLowerCase();
 }
 
+/**
+ * Semilla de diseño: fija para cada negocio (dos negocios no arrancan con la misma composición) y avanza una vez por
+ * cada versión que el dueño pide rehacer (la vuelta de corrección de calidad conserva la versión, así que no cambia).
+ */
+export function semillaDiseno(ctx: ContextoConstruccion): number {
+  const base = `${ctx.negocio.id ?? ''}|${ctx.negocio.slug ?? ''}|${ctx.negocio.nombre ?? ''}`;
+  let h = 2166136261;
+  for (let i = 0; i < base.length; i++) {
+    h ^= base.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h % 997) + Math.max(0, (ctx.version ?? 1) - 1);
+}
+
+/** Lo que el dueño ya vio y no le convenció (al rehacer, sin contar la vuelta de corrección de calidad). */
+export function anteriorVisto(ctx: ContextoConstruccion): Record<string, unknown> | null {
+  if (!ctx.anterior || partesInstruccion(ctx.instruccion).deCalidad) return null;
+  const c = ctx.anterior.contenido;
+  return c && typeof c === 'object' ? (c as Record<string, unknown>) : null;
+}
+
 /** Resume SOLO datos confirmados para pasárselos a `ctx.ia.generarEstructurado`. */
 export function resumenNegocioConfirmado(ctx: ContextoConstruccion): string {
   const n = ctx.negocio;

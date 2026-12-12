@@ -31,7 +31,7 @@ import {
   type TipoCotizador,
   type VarianteLanding,
 } from './esquema';
-import { estiloPedidoPorElDueno, kitParaPagina, paletaPagina } from './estilo';
+import { estiloDe, estiloPedidoPorElDueno, familiaPorMarca, kitParaPagina, otraFamilia, paletaPagina, pideOtraPropuesta, type EstiloLanding } from './estilo';
 import { fotosLibres, giroParaFotos, medidasImagen, ordenarFotosDelNegocio, type OpcionesFotosLibres } from './fotos-libres';
 import { esEstiloImagenes, estiloDelComentario, estiloDeOpcion, idOpcionEstilo, ilustracionSvg, pideOtrasFotos, soloPideSusFotos, svgParaArchivo } from './imagenes';
 import { fotoParaPagina } from './reducir';
@@ -1527,12 +1527,25 @@ export const construirLanding: Constructora = async (ctx): Promise<ResultadoCons
   const sinFotosParaElEstilo = estiloFinal === 'fotos' && fotosNegocio.length === 0 && ambiente.length === 0;
   if (sinFotosParaElEstilo) estiloFinal = 'ilustraciones';
   contenido.estiloImagenes = estiloFinal;
-  // El estilo que pidió el dueño al rehacer ("más oscura", "más elegante"): se guarda para conservarlo al volver a dibujar.
+  // El estilo: lo que pidió el dueño al rehacer ("más oscura", "más elegante") se guarda para conservarlo al volver a
+  // dibujar; «Hazlo de nuevo» sin comentario cambia de composición; la primera versión de un giro sin familia propia
+  // (variante general) toma la que sugiere su marca.
   {
     const previo = (ctx.anterior?.contenido ?? null) as Partial<ContenidoLanding> | null;
-    const pedidoEstilo = estiloPedidoPorElDueno(ctx.instruccion || ctx.anterior?.comentarioDueno || '');
+    // Solo lo que dijo el dueño: las notas de la revisión de calidad no cambian el estilo.
+    const ahora = comentarioDelDueno(ctx.instruccion);
+    const pedidoEstilo = estiloPedidoPorElDueno(ahora || ctx.anterior?.comentarioDueno || '');
     const tema = pedidoEstilo.tema ?? previo?.tema;
-    const familia = pedidoEstilo.estilo ?? previo?.estilo;
+    let familia: EstiloLanding | undefined = pedidoEstilo.estilo ?? previo?.estilo;
+    // La de su primera versión: la de su giro o, si su giro no trae una propia, la que sugiere su marca.
+    const deLaMarca = contenido.variante === 'general' ? familiaPorMarca(ctx.kit) : null;
+    const inicial = deLaMarca ?? estiloDe(contenido.variante).estilo;
+    if (!pedidoEstilo.estilo && previo && !plan.soloEstilo && pideOtraPropuesta(ahora)) {
+      const actual = previo.estilo ?? estiloDe(previo.variante ?? contenido.variante).estilo;
+      familia = otraFamilia(actual, inicial, ctx.version);
+    } else if (!familia && !previo && deLaMarca) {
+      familia = deLaMarca;
+    }
     if (tema) contenido.tema = tema;
     if (familia) contenido.estilo = familia;
   }
